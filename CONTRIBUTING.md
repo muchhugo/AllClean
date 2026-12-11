@@ -16,7 +16,7 @@ Obrigado por querer ajudar. Este guia explica como o projeto é feito, como comp
 | Windows | `%LOCALAPPDATA%\AllClean\logs\allclean.log` e **Visualizador de Eventos › Logs do Windows › Aplicativo** |
 | Linux | `~/.local/share/AllClean/logs/allclean.log`, ou abra `allclean` pelo terminal |
 
-Os logs guardam mensagens e o ponto do código, sem nomes dos seus arquivos. Mesmo assim, dê uma olhada antes de anexar.
+Os logs guardam avisos e o ponto do código onde algo falhou, não a lista do que a análise encontrou. Mesmo assim, dê uma olhada antes de anexar.
 
 ## Como o projeto é feito
 
@@ -126,7 +126,7 @@ Thanks for helping.
   - **Windows:** `%LOCALAPPDATA%\AllClean\logs\allclean.log` and **Event Viewer › Windows Logs › Application**.
   - **Linux:** `~/.local/share/AllClean/logs/allclean.log`, or run `allclean` from a terminal.
 
-  Logs hold messages and code locations, not your file names, but please look them over first.
+  Logs hold warnings and the code location of a failure, not the list of what a scan found, but please look them over first.
 - **Ideas:** use the [idea template](https://github.com/muchhugo/AllClean/issues/new?template=ideia.md). For a new folder worth cleaning, include the system, its path, which app creates it and whether the app recreates it.
 - **Security issues:** don't post the details in a public issue. See [SECURITY.md](SECURITY.md).
 
