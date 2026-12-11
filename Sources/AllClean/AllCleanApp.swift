@@ -93,6 +93,7 @@ private extension View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Watchdog.start()
         // No scan at launch: it starts when the person asks for it. The build's smoke test
         // sets this variable to see a scan run on a real Mac.
         if ProcessInfo.processInfo.environment["ALLCLEAN_SCAN_ON_LAUNCH"] == "1" {

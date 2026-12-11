@@ -148,6 +148,10 @@ struct DiskUsage: View {
     @EnvironmentObject private var model: AppModel
 
     private var usage: (used: Int64, total: Int64)? {
+        // The build's smoke test sets this to make the slow reading easy to see.
+        if let seconds = Double(ProcessInfo.processInfo.environment["ALLCLEAN_TEST_SLOW_DISK"] ?? "") {
+            Thread.sleep(forTimeInterval: min(seconds, 30))
+        }
         let url = URL(fileURLWithPath: "/")
         guard let v = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey,
                                                         .volumeAvailableCapacityForImportantUsageKey]),

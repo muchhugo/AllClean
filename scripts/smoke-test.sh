@@ -23,6 +23,11 @@ run() {
   osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null
   sleep 2
   shot "$name-start"
+  # Switching away and back redraws the window, which once ran slow work on the main thread.
+  for _ in 1 2 3; do
+    osascript -e 'tell application "Finder" to activate' 2>/dev/null
+    osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null
+  done
   # The main thread must answer: a frozen app makes this sample show it stuck in one place.
   sleep "$seconds"
   if kill -0 "$pid" 2>/dev/null; then
@@ -35,7 +40,13 @@ run() {
     awk '/^Call graph:/{on=1} on&&/Thread_[0-9]+.*main-thread/{t=1} t{print; n++} n>=14{exit}' \
       "$OUT/$name-sample.txt" | cut -c1-160
     echo "$name: app log:"
-    grep -E "AllClean (scan|engine)" "$OUT/$name.log" || echo "  (no scan lines)"
+    grep -E "AllClean (scan|engine|main thread)" "$OUT/$name.log" || echo "  (no scan lines)"
+    # The app logs every time its main thread stops answering. Two seconds is when macOS
+    # starts showing the spinning wheel, so a block that long fails the test.
+    if awk '/main thread blocked for/{ if ($(NF-1) + 0 >= 2) bad=1 } END{ exit !bad }' "$OUT/$name.log"; then
+      echo "$name: the main thread was blocked, the window would not answer clicks"
+      failed=1
+    fi
   else
     echo "$name: app exited early"
     failed=1
@@ -44,6 +55,8 @@ run() {
 
 defaults delete "$DOMAIN" >/dev/null 2>&1
 run welcome 4
+# Pretends the free space takes 5 s to read, as it can on a Mac with local snapshots.
+run slow-disk 8 ALLCLEAN_TEST_SLOW_DISK=5
 run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1
 defaults write "$DOMAIN" appearance dark
 run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1
