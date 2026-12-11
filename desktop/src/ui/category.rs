@@ -1,0 +1,391 @@
+//! One category: filter chips, search, the item list and the floating action bar.
+
+use std::ops::Range;
+
+use allclean_engine::{Category, Item, TagKind};
+use gpui::{
+    Context, FontWeight, IntoElement, Role, SharedString, Window, div, prelude::*, px, uniform_list,
+};
+
+use crate::app::{
+    Confirm, Filter, Root, category_subtitle, category_title, file_manager, trash_name,
+};
+use crate::i18n::{self, tr};
+use crate::theme::{Theme, space, text_size};
+use crate::ui::icons::Icon;
+use crate::ui::kit::{self, Kind};
+
+pub const ROW_HEIGHT: f32 = 52.0;
+pub const SIZE_COLUMN: f32 = 86.0;
+/// Room under the list so the floating bar never covers the last row.
+pub const BAR_ROOM: f32 = 84.0;
+
+impl Root {
+    pub(super) fn category_page(
+        &self,
+        category: Category,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let visible = self.visible_items(category, cx);
+        let all: Vec<&Item> = self.items_in(category).collect();
+        let all_on = !visible.is_empty() && visible.iter().all(|i| self.selected.contains(&i.path));
+        let has_old = all.iter().any(|i| i.tag_kind == TagKind::Old);
+        let has_gone = all.iter().any(|i| i.tag_kind == TagKind::Gone);
+        let visible_paths: Vec<String> = visible.iter().map(|i| i.path.clone()).collect();
+
+        let header = div()
+            .px(px(space::XL))
+            .pt(px(space::XL))
+            .pb(px(space::M))
+            .flex()
+            .items_start()
+            .gap(px(space::L))
+            .child(kit::page_header(
+                category_title(category),
+                category_subtitle(category),
+                theme,
+            ))
+            .when(!visible.is_empty(), |d| {
+                d.child(
+                    kit::button(
+                        "select-all",
+                        if all_on {
+                            tr("Desmarcar todos", "Deselect all")
+                        } else {
+                            tr("Marcar todos", "Select all")
+                        },
+                        Kind::Secondary,
+                        true,
+                        theme,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_all(visible_paths.clone(), !all_on, cx)
+                    })),
+                )
+            });
+
+        let filter_chip =
+            |id: &'static str, label: String, filter: Filter, cx: &mut Context<Self>| {
+                kit::segment(id, label, self.filter == filter, theme).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.filter = filter;
+                        cx.notify();
+                    },
+                ))
+            };
+        let mut chips = kit::segments("filters", tr("Mostrar", "Show"), theme).child(filter_chip(
+            "filter-all",
+            tr(
+                &format!("Todos ({})", all.len()),
+                &format!("All ({})", all.len()),
+            ),
+            Filter::All,
+            cx,
+        ));
+        if has_old {
+            chips = chips.child(filter_chip(
+                "filter-old",
+                tr("Sem uso há tempo", "Unused for a while"),
+                Filter::Unused,
+                cx,
+            ));
+        }
+        if has_gone {
+            chips = chips.child(filter_chip(
+                "filter-gone",
+                tr("De apps removidos", "From removed apps"),
+                Filter::Removed,
+                cx,
+            ));
+        }
+        let toolbar = div()
+            .px(px(space::XL))
+            .pb(px(space::S))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::M))
+            .child(chips)
+            .child(
+                div()
+                    .w(px(240.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S))
+                    .child(kit::icon(Icon::Search, 14.0, theme.text_tertiary))
+                    .child(self.search.clone()),
+            );
+
+        let body = if visible.is_empty() {
+            let query = self.search.read(cx).text().to_string();
+            let message = kit::state_message(theme);
+            if self.scanning {
+                message
+                    .child(kit::spinner("category-spinner", theme))
+                    .child(tr("Analisando…", "Scanning…"))
+                    .into_any_element()
+            } else if self.never_scanned() {
+                message
+                    .child(tr(
+                        "Analise o computador para ver o que há aqui.",
+                        "Scan this computer to see what is here.",
+                    ))
+                    .child(
+                        kit::button_with_icon(
+                            "category-scan",
+                            Icon::Search,
+                            tr("Analisar agora", "Scan now"),
+                            kit::Kind::Secondary,
+                            true,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
+                    )
+                    .into_any_element()
+            } else if !query.is_empty() {
+                message
+                    .child(tr(
+                        &format!("Nenhum item com “{query}”."),
+                        &format!("No items match “{query}”."),
+                    ))
+                    .into_any_element()
+            } else {
+                message
+                    .child(tr(
+                        "Nenhum item encontrado nesta categoria.",
+                        "No items found in this category.",
+                    ))
+                    .into_any_element()
+            }
+        } else {
+            let count = visible.len();
+            uniform_list(
+                "items",
+                count,
+                cx.processor(move |this, range: Range<usize>, _window: &mut Window, cx| {
+                    let theme = Theme::get(cx).clone();
+                    let visible = this.visible_items(category, cx);
+                    visible[range.start.min(visible.len())..range.end.min(visible.len())]
+                        .iter()
+                        .map(|item| this.item_row(item, &theme, cx).into_any_element())
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.list_scroll)
+            .flex_1()
+            .pb(px(BAR_ROOM))
+            .into_any_element()
+        };
+
+        let (chosen, chosen_size) = self.chosen_in(category);
+        let bar = (!all.is_empty()).then(|| {
+            self.action_bar(
+                format!("{} · {}", i18n::selected(chosen), i18n::bytes(chosen_size)),
+                Some(tr(
+                    &format!(
+                        "Vai para a {}. Dá para restaurar pelo {}.",
+                        trash_name(),
+                        file_manager()
+                    ),
+                    &format!(
+                        "Goes to the {}. You can restore it from the {}.",
+                        trash_name(),
+                        file_manager()
+                    ),
+                )),
+                chosen > 0 && !self.trashing,
+                Confirm::Items,
+                theme,
+                cx,
+            )
+        });
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .relative()
+            .child(header)
+            .child(toolbar)
+            .child(body)
+            .children(bar)
+    }
+
+    fn item_row(&self, item: &Item, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let checked = self.selected.contains(&item.path);
+        let path = item.path.clone();
+        let name = item.name.clone();
+        let tag_color = match item.tag_kind {
+            TagKind::Old => theme.warning,
+            TagKind::Gone => theme.brand,
+            TagKind::Cache | TagKind::Info => theme.text_secondary,
+        };
+        let shown_path = crate::settings::tilde(std::path::Path::new(&item.path));
+        let id = SharedString::from(item.path.clone());
+        div()
+            .id(id.clone())
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .px(px(space::XL))
+            .flex()
+            .items_center()
+            .gap(px(space::M))
+            .child(
+                kit::checkbox(
+                    SharedString::from(format!("check:{}", item.path)),
+                    checked,
+                    true,
+                    item.name.clone(),
+                    theme,
+                )
+                .on_click(cx.listener({
+                    let path = path.clone();
+                    move |this, _, _, cx| this.set_selected(&path, !checked, cx)
+                })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(item.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .font_family(theme.mono.clone())
+                            .text_size(px(text_size::CAPTION))
+                            .text_color(theme.text_secondary)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis_middle()
+                            .child(shown_path),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(text_size::CAPTION))
+                    .text_color(tag_color)
+                    .child(item.tag.clone()),
+            )
+            .child(
+                div()
+                    .w(px(SIZE_COLUMN))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(i18n::bytes(item.size)),
+            )
+            .child(
+                kit::icon_button(
+                    SharedString::from(format!("reveal:{}", item.path)),
+                    Icon::Folder,
+                    tr(
+                        &format!("Mostrar {} na pasta", item.name),
+                        &format!("Show {} in its folder", item.name),
+                    ),
+                    theme,
+                )
+                .on_click(cx.listener({
+                    let path = path.clone();
+                    move |_, _, _, cx| cx.reveal_path(std::path::Path::new(&path))
+                })),
+            )
+            .child(
+                kit::icon_button(
+                    SharedString::from(format!("protect:{}", item.path)),
+                    Icon::Shield,
+                    tr(
+                        &format!("Nunca apagar {name}"),
+                        &format!("Never delete {name}"),
+                    ),
+                    theme,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.protect(&path, &name, cx))),
+            )
+    }
+
+    /// The bar that floats at the bottom of a list with the count and the Trash button.
+    pub(super) fn action_bar(
+        &self,
+        summary: String,
+        detail: Option<String>,
+        enabled: bool,
+        confirm: Confirm,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .absolute()
+            .bottom(px(space::L))
+            .left(px(space::XL))
+            .right(px(space::XL))
+            .child(
+                kit::floating(theme)
+                    .occlude()
+                    .pl(px(space::L))
+                    .pr(px(space::S))
+                    .py(px(space::S))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::L))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .id("selection-summary")
+                                    .role(Role::Status)
+                                    .aria_label(SharedString::from(summary.clone()))
+                                    .text_size(px(text_size::SECTION))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(summary),
+                            )
+                            .when_some(detail, |d, detail| {
+                                d.child(
+                                    div()
+                                        .text_size(px(text_size::CAPTION))
+                                        .text_color(theme.text_secondary)
+                                        .child(detail),
+                                )
+                            }),
+                    )
+                    .child(if self.trashing {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::S))
+                            .px(px(space::M))
+                            .child(kit::spinner("trash-spinner", theme))
+                            .child(tr("Movendo…", "Moving…"))
+                            .into_any_element()
+                    } else {
+                        kit::button(
+                            "move-to-trash",
+                            tr("Mover à Lixeira…", &format!("Move to {}…", trash_name())),
+                            Kind::Primary,
+                            enabled,
+                            theme,
+                        )
+                        .when(enabled, |b| {
+                            b.on_click(cx.listener(move |this, _, window, cx| {
+                                this.ask_confirm(confirm, window, cx)
+                            }))
+                        })
+                        .into_any_element()
+                    }),
+            )
+    }
+}

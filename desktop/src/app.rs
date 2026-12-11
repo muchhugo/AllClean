@@ -1,0 +1,993 @@
+//! The app's state and everything the user can do. Views in `ui` only read it
+//! and call these methods. Slow work (scan, search, trash, update check) runs on
+//! a worker thread; the UI polls for its result and never waits.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+use allclean_engine::{
+    Category, Item, LargeFile, LargeFilesRequest, ScanRequest, TrashRequest, TrashTarget,
+    find_large_files, move_to_trash, scan_cancellable,
+};
+use gpui::{
+    App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, Subscription,
+    UniformListScrollHandle, Window,
+};
+
+use crate::i18n::{self, tr};
+use crate::input::{InputEvent, TextInput};
+use crate::settings::{Appearance, Settings};
+use crate::system;
+use crate::theme::Theme;
+use crate::tray::{self, Tray};
+use crate::update::{self, Outcome, Release};
+
+pub const CATEGORIES: [Category; 6] = [
+    Category::System,
+    Category::Browsers,
+    Category::Ai,
+    Category::Orphans,
+    Category::Developer,
+    Category::OldFiles,
+];
+
+/// Sizes offered on the large files page.
+pub const LARGE_SIZES: [u64; 4] = [100_000_000, 500_000_000, 1_000_000_000, 5_000_000_000];
+const TOAST_SECONDS: u64 = 5;
+const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const POLL: Duration = Duration::from_millis(80);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Overview,
+    Category(Category),
+    LargeFiles,
+    Protection,
+    Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SettingsTab {
+    General,
+    NeverDelete,
+    Updates,
+    About,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Filter {
+    All,
+    Unused,
+    Removed,
+}
+
+/// The question on screen before anything goes to the Trash.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Confirm {
+    Items,
+    LargeFiles,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Idle,
+    Loading,
+    Loaded,
+    Failed,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum UpdateStatus {
+    NotChecked,
+    Checking,
+    UpToDate,
+    Available(Release),
+    Failed,
+}
+
+pub struct LargeFiles {
+    pub min_size: u64,
+    pub items: Vec<LargeFile>,
+    pub selected: HashSet<String>,
+    pub phase: Phase,
+    pub progress: String,
+    generation: u64,
+}
+
+pub struct Root {
+    pub settings: Settings,
+    pub page: Page,
+    pub settings_tab: SettingsTab,
+
+    pub items: Vec<Item>,
+    pub selected: HashSet<String>,
+    pub scanning: bool,
+    pub progress: String,
+    pub last_scan: Option<SystemTime>,
+    pub last_scan_secs: u64,
+    pub scan_failed: bool,
+    scan_generation: u64,
+    scan_cancel: Option<Arc<AtomicBool>>,
+
+    pub filter: Filter,
+    pub search: Entity<TextInput>,
+    pub pattern: Entity<TextInput>,
+    pub list_scroll: UniformListScrollHandle,
+
+    pub large: LargeFiles,
+    pub trashing: bool,
+    pub confirm: Option<Confirm>,
+
+    pub update: UpdateStatus,
+    pub update_checked: Option<SystemTime>,
+    pub update_dismissed: bool,
+
+    pub toast: Option<String>,
+    toast_id: u64,
+    pub disk: Option<(u64, u64)>,
+    tray: Option<Tray>,
+    pub focus: FocusHandle,
+    pub dialog_focus: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// Latest progress line from a worker thread.
+#[derive(Clone, Default)]
+pub struct Progress(Arc<Mutex<Option<String>>>);
+
+impl Progress {
+    pub fn set(&self, message: &str) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(message.to_string());
+        }
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().ok().and_then(|mut slot| slot.take())
+    }
+}
+
+impl Root {
+    pub fn new(cx: &mut Context<Self>) -> Root {
+        let settings = Settings::load();
+        let search =
+            cx.new(|cx| TextInput::new(tr("Buscar", "Search"), tr("Buscar", "Search"), cx));
+        let pattern = cx.new(|cx| {
+            TextInput::new(
+                tr("Padrão de nome, ex.: *.psd", "Name pattern, e.g. *.psd"),
+                tr("Padrão de nome", "Name pattern"),
+                cx,
+            )
+        });
+        let subscriptions = vec![
+            cx.subscribe(&search, |this: &mut Root, _, event, cx| {
+                if matches!(event, InputEvent::Changed) {
+                    this.list_scroll
+                        .scroll_to_item(0, gpui::ScrollStrategy::Top);
+                    cx.notify();
+                }
+            }),
+            cx.subscribe(&pattern, |this: &mut Root, _, event, cx| {
+                if matches!(event, InputEvent::Submitted) {
+                    this.add_pattern(cx);
+                }
+            }),
+        ];
+        let mut root = Root {
+            settings,
+            page: Page::Overview,
+            settings_tab: SettingsTab::General,
+            items: Vec::new(),
+            selected: HashSet::new(),
+            scanning: false,
+            progress: String::new(),
+            last_scan: None,
+            last_scan_secs: 0,
+            scan_failed: false,
+            scan_generation: 0,
+            scan_cancel: None,
+            filter: Filter::All,
+            search,
+            pattern,
+            list_scroll: UniformListScrollHandle::new(),
+            large: LargeFiles {
+                min_size: LARGE_SIZES[1],
+                items: Vec::new(),
+                selected: HashSet::new(),
+                phase: Phase::Idle,
+                progress: String::new(),
+                generation: 0,
+            },
+            trashing: false,
+            confirm: None,
+            update: UpdateStatus::NotChecked,
+            update_checked: None,
+            update_dismissed: false,
+            toast: None,
+            toast_id: 0,
+            disk: None,
+            tray: None,
+            focus: cx.focus_handle(),
+            dialog_focus: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        };
+        root.refresh_disk();
+        root.apply_tray(cx);
+        root.schedule_update_checks(cx);
+        root
+    }
+
+    // Totals
+
+    pub fn total(&self) -> u64 {
+        self.items.iter().map(|i| i.size).sum()
+    }
+
+    pub fn items_in(&self, category: Category) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(move |i| i.category == category)
+    }
+
+    pub fn total_in(&self, category: Category) -> u64 {
+        self.items_in(category).map(|i| i.size).sum()
+    }
+
+    pub fn never_scanned(&self) -> bool {
+        self.last_scan.is_none()
+    }
+
+    /// Items of the open category after the filter chips and the search box.
+    pub fn visible_items(&self, category: Category, cx: &App) -> Vec<Item> {
+        let query = self.search.read(cx).text().to_lowercase();
+        self.items_in(category)
+            .filter(|i| match self.filter {
+                Filter::All => true,
+                Filter::Unused => i.tag_kind == allclean_engine::TagKind::Old,
+                Filter::Removed => i.tag_kind == allclean_engine::TagKind::Gone,
+            })
+            .filter(|i| {
+                query.is_empty()
+                    || i.name.to_lowercase().contains(&query)
+                    || i.path.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn chosen_in(&self, category: Category) -> (usize, u64) {
+        self.items_in(category)
+            .filter(|i| self.selected.contains(&i.path))
+            .fold((0, 0), |(n, s), i| (n + 1, s + i.size))
+    }
+
+    pub fn chosen_large(&self) -> (usize, u64) {
+        self.large
+            .items
+            .iter()
+            .filter(|f| !f.protected && self.large.selected.contains(&f.path))
+            .fold((0, 0), |(n, s), f| (n + 1, s + f.size))
+    }
+
+    // Navigation
+
+    pub fn open(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page != page {
+            self.filter = Filter::All;
+            self.search.update(cx, |input, cx| input.clear(cx));
+            self.list_scroll
+                .scroll_to_item(0, gpui::ScrollStrategy::Top);
+        }
+        self.page = page;
+        self.confirm = None;
+        cx.notify();
+    }
+
+    pub fn open_settings(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        self.settings_tab = tab;
+        self.open(Page::Settings, cx);
+    }
+
+    // Scan
+
+    pub fn scan(&mut self, cx: &mut Context<Self>) {
+        if self.scanning {
+            return;
+        }
+        self.scan_generation += 1;
+        let generation = self.scan_generation;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.scan_cancel = Some(cancel.clone());
+        self.scanning = true;
+        self.scan_failed = false;
+        self.progress = tr("Começando…", "Starting…");
+        let settings = self.settings.clone();
+        let started = Instant::now();
+
+        self.run(
+            cx,
+            move |progress| {
+                let request = ScanRequest {
+                    lang: i18n::lang(),
+                    rules: settings.engine_rules(),
+                    skip_recent_days: settings.skip_recent_days,
+                    skip_dirty_worktrees: settings.skip_dirty_worktrees,
+                    skip_running_apps: settings.skip_running_apps,
+                    dev_roots: settings.dev_roots.clone(),
+                    running: system::running_apps(),
+                    home: None,
+                    temp_dir: None,
+                };
+                scan_cancellable(&request, &mut |m| progress.set(m), &cancel)
+            },
+            move |this, message, cx| {
+                if this.scan_generation == generation {
+                    this.progress = message;
+                    cx.notify();
+                }
+            },
+            move |this, result, cx| {
+                if this.scan_generation != generation {
+                    return;
+                }
+                this.scanning = false;
+                this.scan_cancel = None;
+                this.progress.clear();
+                match result {
+                    Some(result) if result.cancelled => {}
+                    Some(result) => {
+                        this.selected = result
+                            .items
+                            .iter()
+                            .filter(|i| i.preselect)
+                            .map(|i| i.path.clone())
+                            .collect();
+                        this.items = result.items;
+                        this.last_scan = Some(SystemTime::now());
+                        this.last_scan_secs = started.elapsed().as_secs_f64().round() as u64;
+                    }
+                    None => this.scan_failed = true,
+                }
+                this.after_change(cx);
+            },
+        );
+        cx.notify();
+    }
+
+    /// Stops the running scan. Results from the last finished scan stay on screen.
+    pub fn cancel_scan(&mut self, cx: &mut Context<Self>) {
+        if !self.scanning {
+            return;
+        }
+        if let Some(cancel) = self.scan_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.scan_generation += 1;
+        self.scanning = false;
+        self.progress.clear();
+        self.show_toast(tr("Análise cancelada.", "Scan cancelled."), cx);
+    }
+
+    pub fn set_selected(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.selected.insert(path.to_string());
+        } else {
+            self.selected.remove(path);
+        }
+        cx.notify();
+    }
+
+    pub fn set_all(&mut self, paths: Vec<String>, on: bool, cx: &mut Context<Self>) {
+        for path in paths {
+            if on {
+                self.selected.insert(path);
+            } else {
+                self.selected.remove(&path);
+            }
+        }
+        cx.notify();
+    }
+
+    // Trash
+
+    pub fn ask_confirm(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        let count = match confirm {
+            Confirm::Items => match self.page {
+                Page::Category(c) => self.chosen_in(c).0,
+                _ => 0,
+            },
+            Confirm::LargeFiles => self.chosen_large().0,
+        };
+        if count > 0 && !self.trashing {
+            self.confirm = Some(confirm);
+            // Safe choice first: Enter on the dialog cancels until the user moves focus.
+            window.focus(&self.dialog_focus, cx);
+            cx.notify();
+        }
+    }
+
+    pub fn dismiss_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub fn confirm_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(confirm) = self.confirm.take() else {
+            return;
+        };
+        window.focus(&self.focus, cx);
+        let targets: Vec<(TrashTarget, u64)> = match confirm {
+            Confirm::Items => {
+                let Page::Category(category) = self.page else {
+                    return;
+                };
+                self.items_in(category)
+                    .filter(|i| self.selected.contains(&i.path))
+                    .map(|i| {
+                        let target = TrashTarget {
+                            path: i.path.clone(),
+                            git_repo: i.git_repo.clone(),
+                        };
+                        (target, i.size)
+                    })
+                    .collect()
+            }
+            Confirm::LargeFiles => self
+                .large
+                .items
+                .iter()
+                .filter(|f| !f.protected && self.large.selected.contains(&f.path))
+                .map(|f| {
+                    let target = TrashTarget {
+                        path: f.path.clone(),
+                        git_repo: None,
+                    };
+                    (target, f.size)
+                })
+                .collect(),
+        };
+        if targets.is_empty() {
+            cx.notify();
+            return;
+        }
+        let sizes: Vec<(String, u64)> = targets.iter().map(|(t, s)| (t.path.clone(), *s)).collect();
+        let request = TrashRequest {
+            items: targets.into_iter().map(|(t, _)| t).collect(),
+            rules: self.settings.engine_rules(),
+            home: None,
+            temp_dir: None,
+        };
+        let asked = sizes.len();
+        self.trashing = true;
+        self.run(
+            cx,
+            move |_| move_to_trash(&request),
+            |_, _, _| {},
+            move |this, result, cx| {
+                this.trashing = false;
+                let Some(result) = result else {
+                    this.show_toast(trash_message(0, asked), cx);
+                    return;
+                };
+                let done: HashSet<&String> = result.done.iter().collect();
+                let freed: u64 = sizes
+                    .iter()
+                    .filter(|(p, _)| done.contains(p))
+                    .map(|(_, s)| s)
+                    .sum();
+                this.items.retain(|i| !done.contains(&i.path));
+                this.selected.retain(|p| !done.contains(p));
+                this.large.items.retain(|f| !done.contains(&f.path));
+                this.large.selected.retain(|p| !done.contains(p));
+                let not_moved = result.failed.len() + result.refused.len();
+                this.show_toast(trash_message(freed, not_moved), cx);
+                this.after_change(cx);
+            },
+        );
+        cx.notify();
+    }
+
+    // Never delete
+
+    pub fn protect(&mut self, path: &str, name: &str, cx: &mut Context<Self>) {
+        let note = tr(
+            &format!("Adicionado por você em {}", i18n::today()),
+            &format!("Added by you on {}", i18n::today()),
+        );
+        self.settings.protect_path(&PathBuf::from(path), note);
+        self.settings.save();
+        self.items.retain(|i| i.path != path);
+        self.selected.remove(path);
+        self.show_toast(
+            tr(
+                &format!("{name} não vai mais aparecer."),
+                &format!("{name} won't show up again."),
+            ),
+            cx,
+        );
+        self.after_change(cx);
+    }
+
+    pub fn remove_rule(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.settings.rules.len() {
+            self.settings.rules.remove(index);
+            self.settings.save();
+            cx.notify();
+        }
+    }
+
+    pub fn restore_default_rules(&mut self, cx: &mut Context<Self>) {
+        self.settings.restore_default_rules();
+        self.settings.save();
+        cx.notify();
+    }
+
+    pub fn add_pattern(&mut self, cx: &mut Context<Self>) {
+        let text = self.pattern.read(cx).text().to_string();
+        if self.settings.protect_pattern(&text) {
+            self.settings.save();
+            self.pattern.update(cx, |input, cx| input.clear(cx));
+        }
+        cx.notify();
+    }
+
+    /// Opens the system picker and adds what the user chose.
+    pub fn pick_protected(&mut self, cx: &mut Context<Self>) {
+        self.pick_paths(true, cx, |this, paths, cx| {
+            for path in paths {
+                let note = tr(
+                    &format!("Adicionado por você em {}", i18n::today()),
+                    &format!("Added by you on {}", i18n::today()),
+                );
+                this.settings.protect_path(&path, note);
+            }
+            this.settings.save();
+            cx.notify();
+        });
+    }
+
+    pub fn pick_dev_root(&mut self, cx: &mut Context<Self>) {
+        self.pick_paths(false, cx, |this, paths, cx| {
+            for path in paths {
+                this.settings.add_dev_root(&path);
+            }
+            this.settings.save();
+            cx.notify();
+        });
+    }
+
+    pub fn remove_dev_root(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.settings.dev_roots.len() {
+            self.settings.dev_roots.remove(index);
+            self.settings.save();
+            cx.notify();
+        }
+    }
+
+    fn pick_paths(
+        &mut self,
+        files: bool,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Root, Vec<PathBuf>, &mut Context<Root>) + 'static,
+    ) {
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files,
+            directories: true,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = answer.await {
+                this.update(cx, |this, cx| done(this, paths, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    // Protection settings
+
+    pub fn set_skip_days(&mut self, days: i64, cx: &mut Context<Self>) {
+        self.settings.skip_recent_days = days.clamp(0, crate::settings::MAX_SKIP_DAYS);
+        self.settings.save();
+        cx.notify();
+    }
+
+    pub fn toggle_dirty_worktrees(&mut self, cx: &mut Context<Self>) {
+        self.settings.skip_dirty_worktrees = !self.settings.skip_dirty_worktrees;
+        self.settings.save();
+        cx.notify();
+    }
+
+    pub fn toggle_running_apps(&mut self, cx: &mut Context<Self>) {
+        self.settings.skip_running_apps = !self.settings.skip_running_apps;
+        self.settings.save();
+        cx.notify();
+    }
+
+    // Large files
+
+    pub fn set_large_min(&mut self, size: u64, cx: &mut Context<Self>) {
+        self.large.min_size = size;
+        cx.notify();
+    }
+
+    pub fn find_large(&mut self, cx: &mut Context<Self>) {
+        if self.large.phase == Phase::Loading {
+            return;
+        }
+        self.large.generation += 1;
+        let generation = self.large.generation;
+        self.large.phase = Phase::Loading;
+        self.large.selected.clear();
+        self.large.progress.clear();
+        let request = LargeFilesRequest {
+            lang: i18n::lang(),
+            rules: self.settings.engine_rules(),
+            min_size_bytes: self.large.min_size,
+            ..LargeFilesRequest::default()
+        };
+        self.run(
+            cx,
+            move |progress| find_large_files(&request, &mut |m| progress.set(m)),
+            move |this, message, cx| {
+                if this.large.generation == generation {
+                    this.large.progress = message;
+                    cx.notify();
+                }
+            },
+            move |this, result, cx| {
+                if this.large.generation != generation {
+                    return;
+                }
+                this.large.progress.clear();
+                match result {
+                    Some(result) => {
+                        this.large.items = result.items;
+                        this.large.phase = Phase::Loaded;
+                    }
+                    None => {
+                        this.large.items.clear();
+                        this.large.phase = Phase::Failed;
+                    }
+                }
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    pub fn set_large_selected(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.large.selected.insert(path.to_string());
+        } else {
+            self.large.selected.remove(path);
+        }
+        cx.notify();
+    }
+
+    // Settings
+
+    pub fn set_appearance(
+        &mut self,
+        appearance: Appearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.appearance = appearance;
+        self.settings.save();
+        Theme::refresh(appearance, window, cx);
+        cx.notify();
+    }
+
+    pub fn toggle_tray(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_tray = !self.settings.show_tray;
+        self.settings.save();
+        self.apply_tray(cx);
+        cx.notify();
+    }
+
+    pub fn tray_running(&self) -> bool {
+        self.tray.is_some()
+    }
+
+    pub fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {
+        self.settings.check_for_updates = !self.settings.check_for_updates;
+        self.settings.save();
+        cx.notify();
+    }
+
+    // Updates
+
+    pub fn check_for_update(&mut self, cx: &mut Context<Self>) {
+        if self.update == UpdateStatus::Checking {
+            return;
+        }
+        self.update = UpdateStatus::Checking;
+        self.run(
+            cx,
+            |_| update::check(),
+            |_, _, _| {},
+            |this, result, cx| {
+                this.update = match result.flatten() {
+                    Some(Outcome::UpToDate) => UpdateStatus::UpToDate,
+                    Some(Outcome::Available(release)) => UpdateStatus::Available(release),
+                    None => UpdateStatus::Failed,
+                };
+                this.update_checked = Some(SystemTime::now());
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    pub fn available_release(&self) -> Option<&Release> {
+        match &self.update {
+            UpdateStatus::Available(release) => Some(release),
+            _ => None,
+        }
+    }
+
+    /// Opens the release page. Only pages already checked to be this
+    /// repository's releases on github.com get here.
+    pub fn open_release(&self, cx: &mut Context<Self>) {
+        if let Some(release) = self.available_release()
+            && update::is_trusted_release_page(&release.page)
+        {
+            cx.open_url(&release.page);
+        }
+    }
+
+    fn schedule_update_checks(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let wanted = this
+                    .update(cx, |this, cx| {
+                        if this.settings.check_for_updates {
+                            this.check_for_update(cx);
+                        }
+                    })
+                    .is_ok();
+                if !wanted {
+                    break;
+                }
+                cx.background_executor().timer(UPDATE_EVERY).await;
+            }
+        })
+        .detach();
+    }
+
+    // Tray
+
+    fn apply_tray(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.show_tray {
+            self.tray = None;
+            return;
+        }
+        if self.tray.is_some() {
+            return;
+        }
+        let Some((tray, events)) = Tray::start(self.tray_total()) else {
+            return;
+        };
+        self.tray = Some(tray);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                if this.upgrade().is_none() {
+                    return;
+                }
+                let mut open = false;
+                loop {
+                    match events.try_recv() {
+                        Ok(tray::Event::Open) => open = true,
+                        Ok(tray::Event::Quit) => {
+                            cx.update(|cx| cx.quit());
+                            return;
+                        }
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return,
+                    }
+                }
+                if open {
+                    cx.update(crate::show_window);
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn tray_total(&self) -> String {
+        if self.never_scanned() {
+            String::new()
+        } else {
+            i18n::bytes(self.total())
+        }
+    }
+
+    // Shared
+
+    fn after_change(&mut self, cx: &mut Context<Self>) {
+        self.refresh_disk();
+        if let Some(tray) = &self.tray {
+            tray.set_total(self.tray_total());
+        }
+        cx.notify();
+    }
+
+    fn refresh_disk(&mut self) {
+        self.disk = system::disk_space(&allclean_engine::fsutil::home());
+    }
+
+    pub fn show_toast(&mut self, message: String, cx: &mut Context<Self>) {
+        self.toast_id += 1;
+        let id = self.toast_id;
+        self.toast = Some(message);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(TOAST_SECONDS))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.toast_id == id {
+                    this.toast = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Runs `work` on its own thread. `progress` gets the latest line now and then;
+    /// `done` gets the result, or None if the work panicked.
+    fn run<R: Send + 'static>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&Progress) -> R + Send + 'static,
+        progress: impl Fn(&mut Root, String, &mut Context<Root>) + 'static,
+        done: impl FnOnce(&mut Root, Option<R>, &mut Context<Root>) + 'static,
+    ) {
+        let shared = Progress::default();
+        let (tx, rx) = mpsc::channel();
+        let worker = shared.clone();
+        let spawned = std::thread::Builder::new()
+            .name("allclean-work".into())
+            .spawn(move || {
+                let _ = tx.send(work(&worker));
+            });
+        let mut done = Some(done);
+        if spawned.is_err() {
+            if let Some(done) = done.take() {
+                done(self, None, cx);
+            }
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                if let Some(message) = shared.take()
+                    && this
+                        .update(cx, |this, cx| progress(this, message, cx))
+                        .is_err()
+                {
+                    return;
+                }
+                let result = match rx.try_recv() {
+                    Ok(result) => Some(result),
+                    Err(TryRecvError::Disconnected) => None,
+                    Err(TryRecvError::Empty) => continue,
+                };
+                if let Some(done) = done.take() {
+                    this.update(cx, |this, cx| done(this, result, cx)).ok();
+                }
+                return;
+            }
+        })
+        .detach();
+    }
+}
+
+pub fn trash_message(freed: u64, not_moved: usize) -> String {
+    let mut message = tr(
+        &format!("{} foram para a Lixeira.", i18n::bytes(freed)),
+        &format!("{} moved to the {}.", i18n::bytes(freed), trash_name_en()),
+    );
+    if not_moved > 0 {
+        message.push(' ');
+        message.push_str(&tr(
+            &format!("{not_moved} itens não puderam ser movidos."),
+            &format!("{not_moved} items couldn't be moved."),
+        ));
+    }
+    message
+}
+
+/// "Recycle Bin" on Windows, "Trash" elsewhere. Portuguese says "Lixeira" on both.
+pub fn trash_name_en() -> &'static str {
+    if cfg!(windows) {
+        "Recycle Bin"
+    } else {
+        "Trash"
+    }
+}
+
+pub fn trash_name() -> String {
+    tr("Lixeira", trash_name_en())
+}
+
+pub fn file_manager() -> String {
+    if cfg!(windows) {
+        tr("Explorador de Arquivos", "File Explorer")
+    } else {
+        tr("gerenciador de arquivos", "file manager")
+    }
+}
+
+pub fn category_title(category: Category) -> String {
+    match category {
+        Category::System => tr("Lixo do sistema", "System junk"),
+        Category::Browsers => tr("Navegadores", "Browsers"),
+        Category::Ai => tr("Ferramentas de IA", "AI tools"),
+        Category::Orphans => tr("Apps removidos", "Removed apps"),
+        Category::Developer => tr("Desenvolvimento", "Developer"),
+        Category::OldFiles => tr("Arquivos antigos", "Old files"),
+    }
+}
+
+pub fn category_subtitle(category: Category) -> String {
+    match category {
+        Category::System => tr(
+            "Caches de apps, logs e arquivos temporários.",
+            "App caches, logs and temporary files.",
+        ),
+        Category::Browsers => tr(
+            "Cache dos navegadores. Favoritos, senhas e histórico ficam.",
+            "Browser caches. Bookmarks, passwords and history stay.",
+        ),
+        Category::Ai => tr(
+            "Modelos, caches e pastas de ferramentas de IA que ficaram para trás.",
+            "Models, caches and folders left behind by AI tools.",
+        ),
+        Category::Orphans => tr(
+            "Pastas de apps que não estão mais instalados.",
+            "Folders from apps that are no longer installed.",
+        ),
+        Category::Developer => tr(
+            "Worktrees velhas, node_modules parados e caches de pacotes e editores.",
+            "Stale worktrees, idle node_modules, package and editor caches.",
+        ),
+        Category::OldFiles => tr(
+            "Instaladores e arquivos grandes esquecidos em Downloads.",
+            "Installers and big forgotten files in Downloads.",
+        ),
+    }
+}
+
+pub fn category_icon(category: Category) -> crate::ui::icons::Icon {
+    use crate::ui::icons::Icon;
+    match category {
+        Category::System => Icon::Trash,
+        Category::Browsers => Icon::Globe,
+        Category::Ai => Icon::Sparkles,
+        Category::Orphans => Icon::AppDashed,
+        Category::Developer => Icon::Hammer,
+        Category::OldFiles => Icon::History,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trash_message_counts_what_stayed() {
+        let message = trash_message(2_000_000, 0);
+        assert!(message.contains("2 MB"));
+        assert!(trash_message(0, 3).contains('3'));
+    }
+}

@@ -1,0 +1,317 @@
+//! The window: sidebar on the left, the open page on the right, and the
+//! toast, confirmation and update banner drawn over them.
+
+mod category;
+pub mod icons;
+pub mod kit;
+mod large_files;
+mod overlays;
+mod overview;
+mod protection;
+mod settings_page;
+
+use gpui::{
+    App, Context, Decorations, FontWeight, IntoElement, KeyBinding, Render, Role, SharedString,
+    Window, actions, div, prelude::*, px,
+};
+
+use crate::app::{CATEGORIES, Page, Root, SettingsTab, category_icon, category_title};
+use crate::i18n::{self, tr};
+use crate::theme::{Theme, space, text_size};
+use icons::Icon;
+use kit::icon;
+
+actions!(allclean, [Tab, TabPrev, Scan, Escape, OpenSettings, Quit]);
+
+pub const SIDEBAR_WIDTH: f32 = 240.0;
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("tab", Tab, None),
+        KeyBinding::new("shift-tab", TabPrev, None),
+        KeyBinding::new("ctrl-r", Scan, None),
+        KeyBinding::new("f5", Scan, None),
+        KeyBinding::new("escape", Escape, None),
+        KeyBinding::new("ctrl-,", OpenSettings, None),
+        KeyBinding::new("ctrl-q", Quit, None),
+    ]);
+}
+
+impl Render for Root {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::get(cx).clone();
+        let client_frame = matches!(window.window_decorations(), Decorations::Client { .. });
+        let page: gpui::AnyElement = match self.page {
+            Page::Overview => self.overview(&theme, cx).into_any_element(),
+            Page::Category(category) => self.category_page(category, &theme, cx).into_any_element(),
+            Page::LargeFiles => self.large_files_page(&theme, cx).into_any_element(),
+            Page::Protection => self.protection_page(&theme, cx).into_any_element(),
+            Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
+        };
+
+        div()
+            .id("root")
+            .role(Role::Application)
+            .aria_label("AllClean")
+            .key_context("AllClean")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|_, _: &Tab, window, cx| window.focus_next(cx)))
+            .on_action(cx.listener(|_, _: &TabPrev, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|this, _: &Scan, _, cx| this.scan(cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+                this.open_settings(SettingsTab::General, cx)
+            }))
+            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.confirm.is_some() {
+                    this.dismiss_confirm(window, cx);
+                } else if this.scanning {
+                    this.cancel_scan(cx);
+                }
+            }))
+            .size_full()
+            .flex()
+            .font_family(theme.font.clone())
+            .text_size(px(text_size::BODY))
+            .text_color(theme.text)
+            .when(!theme.translucent, |d| d.bg(theme.window))
+            .child(self.sidebar(&theme, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .bg(theme.window)
+                    .when(client_frame, |d| {
+                        d.child(overlays::title_bar(&theme, window))
+                    })
+                    .children(self.update_banner(&theme, cx))
+                    .child(div().flex_1().min_h_0().flex().flex_col().child(page)),
+            )
+            .children(self.toast_view(&theme))
+            .children(self.confirm_view(&theme, cx))
+            .when(client_frame, |d| d.children(overlays::resize_edges()))
+    }
+}
+
+impl Root {
+    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let section = |label: String| {
+            div()
+                .px(px(space::M))
+                .pt(px(space::L))
+                .pb(px(space::XS))
+                .text_size(px(text_size::CAPTION))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_tertiary)
+                .child(label)
+        };
+        let mut nav = div()
+            .id("sidebar-list")
+            .role(Role::Navigation)
+            .aria_label(tr("Seções", "Sections"))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(space::S))
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .child(self.nav_row(
+                "nav-overview",
+                Page::Overview,
+                Icon::Gauge,
+                tr("Visão geral", "Overview"),
+                self.total(),
+                theme,
+                cx,
+            ))
+            .child(section(tr("Limpeza", "Cleanup")));
+        for category in CATEGORIES {
+            nav = nav.child(self.nav_row(
+                SharedString::from(format!("nav-{category:?}")),
+                Page::Category(category),
+                category_icon(category),
+                category_title(category),
+                self.total_in(category),
+                theme,
+                cx,
+            ));
+        }
+        nav = nav
+            .child(section(tr("Ferramentas", "Tools")))
+            .child(self.nav_row(
+                "nav-large",
+                Page::LargeFiles,
+                Icon::FileLarge,
+                tr("Arquivos grandes", "Large files"),
+                0,
+                theme,
+                cx,
+            ))
+            .child(section(tr("Proteção", "Protection")))
+            .child(self.nav_row(
+                "nav-protection",
+                Page::Protection,
+                Icon::Shield,
+                tr("Nunca apagar", "Never delete"),
+                0,
+                theme,
+                cx,
+            ));
+
+        div()
+            .w(px(SIDEBAR_WIDTH))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(theme.sidebar)
+            .border_r_1()
+            .border_color(theme.separator)
+            .child(
+                div()
+                    .id("brand")
+                    .role(Role::Heading)
+                    .aria_label("AllClean")
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S))
+                    .px(px(space::L))
+                    .pt(px(space::L))
+                    .pb(px(space::S))
+                    .child(kit::brand_tile(26.0))
+                    .child(
+                        div()
+                            .text_size(px(text_size::SECTION))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("AllClean"),
+                    ),
+            )
+            .child(nav)
+            .child(div().px(px(space::S)).pb(px(space::XS)).child(self.nav_row(
+                "nav-settings",
+                Page::Settings,
+                Icon::Settings,
+                tr("Ajustes", "Settings"),
+                0,
+                theme,
+                cx,
+            )))
+            .child(self.disk_usage(theme))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn nav_row(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        page: Page,
+        glyph: Icon,
+        title: String,
+        size: u64,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.page == page;
+        let hover = theme.text.opacity(0.06);
+        let title = SharedString::from(title);
+        div()
+            .id(id)
+            .focusable()
+            .tab_stop(true)
+            .role(Role::Tab)
+            .aria_label(title.clone())
+            .aria_selected(selected)
+            .h(px(space::XL + space::S))
+            .px(px(space::S))
+            .flex()
+            .items_center()
+            .gap(px(space::S))
+            .rounded(px(crate::theme::radius::CONTROL))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .focus_visible(|s| s.border_color(theme.brand))
+            .cursor_pointer()
+            .when(selected, |d| d.bg(theme.brand.opacity(0.14)))
+            .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(page, cx)))
+            .child(icon(
+                glyph,
+                16.0,
+                if selected {
+                    theme.brand
+                } else {
+                    theme.text_secondary
+                },
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(selected, |d| {
+                        d.font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.brand_deep)
+                    })
+                    .when(selected && theme.dark, |d| d.text_color(theme.text))
+                    .child(title),
+            )
+            .when(size > 0, |d| {
+                d.child(
+                    div()
+                        .text_size(px(text_size::CAPTION))
+                        .text_color(theme.text_secondary)
+                        .child(i18n::bytes(size)),
+                )
+            })
+    }
+
+    fn disk_usage(&self, theme: &Theme) -> impl IntoElement {
+        div()
+            .p(px(space::M))
+            .mx(px(space::S))
+            .mb(px(space::S))
+            .when_some(self.disk, |d, (free, total)| {
+                let used = total.saturating_sub(free);
+                let fraction = used as f32 / total.max(1) as f32;
+                let tint = if fraction > 0.9 {
+                    theme.warning
+                } else {
+                    theme.brand
+                };
+                d.flex()
+                    .flex_col()
+                    .gap(px(space::XS))
+                    .child(
+                        div()
+                            .text_size(px(text_size::CAPTION))
+                            .text_color(theme.text_secondary)
+                            .child(tr("Disco", "Disk")),
+                    )
+                    .child(div().text_size(px(text_size::CALLOUT)).child(tr(
+                        &format!("{} livres de {}", i18n::bytes(free), i18n::bytes(total)),
+                        &format!("{} free of {}", i18n::bytes(free), i18n::bytes(total)),
+                    )))
+                    .child(
+                        div()
+                            .id("disk-bar")
+                            .role(Role::ProgressIndicator)
+                            .aria_label(tr("Espaço usado", "Space used"))
+                            .aria_numeric_value((fraction * 100.0).round() as f64)
+                            .w_full()
+                            .h(px(space::XS + 1.0))
+                            .rounded_full()
+                            .bg(theme.text.opacity(0.08))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(tint)
+                                    .w(gpui::relative(fraction)),
+                            ),
+                    )
+            })
+    }
+}

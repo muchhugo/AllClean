@@ -1,0 +1,77 @@
+[package]
+name = "allclean-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "Finds caches and leftovers and moves only what you choose to the Trash."
+authors = ["Hugo Masuk"]
+license = "MIT"
+repository = "https://github.com/muchhugo/AllClean"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "allclean"
+path = "src/main.rs"
+
+[dependencies]
+allclean_engine = { path = "../engine" }
+dirs = "7.0.0"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sys-locale = "0.3.2"
+tray-icon = "0.28.0"
+unicode-segmentation = "1.14.0"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19.0"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+serde_json = "1.0.157"
+winresource = "0.1.34"
+
+[package.metadata.deb]
+name = "allclean"
+maintainer = "Hugo Masuk"
+copyright = "2026 AllClean contributors"
+license-file = ["../LICENSE", "0"]
+extended-description = """\
+AllClean finds caches, leftovers from removed apps, idle project folders and \
+large files, and moves only what you choose to the Trash."""
+section = "utils"
+priority = "optional"
+depends = "$auto"
+recommends = "libayatana-appindicator3-1"
+assets = [
+    ["target/release/allclean", "usr/bin/", "755"],
+    ["../packaging/linux/allclean.desktop", "usr/share/applications/", "644"],
+    ["../packaging/linux/icons/hicolor/16x16/apps/allclean.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/24x24/apps/allclean.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/32x32/apps/allclean.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/48x48/apps/allclean.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/64x64/apps/allclean.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/128x128/apps/allclean.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/256x256/apps/allclean.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/512x512/apps/allclean.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["../packaging/linux/icons/hicolor/scalable/apps/allclean.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["NOTICE", "usr/share/doc/allclean/", "644"],
+    ["LICENSE-APACHE-gpui", "usr/share/doc/allclean/", "644"],
+]
+
+[profile.release]
+strip = true
+lto = "thin"

@@ -1,0 +1,253 @@
+//! Settings saved as JSON in the user's config folder
+//! (~/.config/AllClean on Linux, %APPDATA%\AllClean on Windows).
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use allclean_engine::{Rule, RuleKind, catalog};
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::{self, tr};
+
+/// A settings file bigger than this is not ours.
+const MAX_FILE_BYTES: u64 = 1_000_000;
+const MAX_RULES: usize = 2_000;
+pub const MAX_SKIP_DAYS: i64 = 90;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    pub fn title(self) -> String {
+        match self {
+            Appearance::System => tr("Automático", "Automatic"),
+            Appearance::Light => tr("Claro", "Light"),
+            Appearance::Dark => tr("Escuro", "Dark"),
+        }
+    }
+}
+
+/// One "never delete" entry, as shown in the list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleEntry {
+    pub kind: RuleKind,
+    pub value: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub rules: Vec<RuleEntry>,
+    pub skip_recent_days: i64,
+    pub skip_dirty_worktrees: bool,
+    pub skip_running_apps: bool,
+    pub dev_roots: Vec<String>,
+    pub appearance: Appearance,
+    pub show_tray: bool,
+    pub check_for_updates: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            rules: default_rules(),
+            skip_recent_days: 7,
+            skip_dirty_worktrees: true,
+            skip_running_apps: true,
+            dev_roots: catalog::default_dev_roots(),
+            appearance: Appearance::System,
+            show_tray: true,
+            check_for_updates: true,
+        }
+    }
+}
+
+pub fn default_rules() -> Vec<RuleEntry> {
+    catalog::default_rules(i18n::lang())
+        .into_iter()
+        .map(|r| RuleEntry {
+            kind: r.kind,
+            value: r.value,
+            note: r.note,
+            is_default: true,
+        })
+        .collect()
+}
+
+pub fn file_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("AllClean").join("settings.json"))
+}
+
+impl Settings {
+    /// Reads the saved settings. A missing file gives the defaults; a broken one is
+    /// set aside as settings.json.broken so the user's list is never silently lost.
+    pub fn load() -> Settings {
+        let Some(path) = file_path() else {
+            return Settings::default();
+        };
+        match read_limited(&path) {
+            Ok(Some(text)) => match serde_json::from_str::<Settings>(&text) {
+                Ok(settings) => settings.sanitized(),
+                Err(error) => {
+                    eprintln!("settings unreadable, using defaults: {error}");
+                    let _ = fs::rename(&path, path.with_extension("json.broken"));
+                    Settings::default()
+                }
+            },
+            Ok(None) => Settings::default(),
+            Err(error) => {
+                eprintln!("settings unreadable, using defaults: {error}");
+                Settings::default()
+            }
+        }
+    }
+
+    /// Writes to a temporary file first, so a crash never leaves half a file.
+    pub fn save(&self) {
+        let Some(path) = file_path() else { return };
+        if let Err(error) = write_atomic(&path, self) {
+            eprintln!("could not save settings: {error}");
+        }
+    }
+
+    fn sanitized(mut self) -> Settings {
+        self.skip_recent_days = self.skip_recent_days.clamp(0, MAX_SKIP_DAYS);
+        self.rules.retain(|r| !r.value.trim().is_empty());
+        self.rules.truncate(MAX_RULES);
+        self.dev_roots.retain(|r| !r.trim().is_empty());
+        self.dev_roots.truncate(MAX_RULES);
+        self
+    }
+
+    /// The rules in the form the engine takes.
+    pub fn engine_rules(&self) -> Vec<Rule> {
+        self.rules
+            .iter()
+            .map(|r| Rule {
+                kind: r.kind,
+                value: r.value.clone(),
+                note: String::new(),
+            })
+            .collect()
+    }
+
+    /// Adds a folder or file to "never delete". Returns false if it was there already.
+    pub fn protect_path(&mut self, path: &Path, note: String) -> bool {
+        let value = tilde(path);
+        if self
+            .rules
+            .iter()
+            .any(|r| r.kind == RuleKind::Path && r.value == value)
+        {
+            return false;
+        }
+        self.rules.push(RuleEntry {
+            kind: RuleKind::Path,
+            value,
+            note,
+            is_default: false,
+        });
+        true
+    }
+
+    pub fn protect_pattern(&mut self, pattern: &str) -> bool {
+        let value = pattern.trim();
+        if value.is_empty()
+            || self
+                .rules
+                .iter()
+                .any(|r| r.kind == RuleKind::Pattern && r.value == value)
+        {
+            return false;
+        }
+        self.rules.push(RuleEntry {
+            kind: RuleKind::Pattern,
+            value: value.to_string(),
+            note: tr(
+                "Padrão de nome, vale em qualquer pasta",
+                "Name pattern, applies anywhere",
+            ),
+            is_default: false,
+        });
+        true
+    }
+
+    pub fn restore_default_rules(&mut self) {
+        for rule in default_rules() {
+            if !self.rules.iter().any(|r| r.value == rule.value) {
+                self.rules.push(rule);
+            }
+        }
+    }
+
+    pub fn add_dev_root(&mut self, path: &Path) {
+        let value = tilde(path);
+        if !self.dev_roots.contains(&value) {
+            self.dev_roots.push(value);
+        }
+    }
+}
+
+fn read_limited(path: &Path) -> std::io::Result<Option<String>> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut text = String::new();
+    file.take(MAX_FILE_BYTES).read_to_string(&mut text)?;
+    Ok(Some(text))
+}
+
+fn write_atomic(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, text)?;
+    fs::rename(&temp, path)
+}
+
+/// Writes a path under the home folder as "~/…", like the Mac app.
+pub fn tilde(path: &Path) -> String {
+    allclean_engine::fsutil::tilde(path, &allclean_engine::fsutil::home())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_values_are_clamped() {
+        let s: Settings = serde_json::from_str(
+            r#"{"skipRecentDays": 9999, "rules": [{"kind":"path","value":"  "}]}"#,
+        )
+        .unwrap();
+        let s = s.sanitized();
+        assert_eq!(s.skip_recent_days, MAX_SKIP_DAYS);
+        assert!(s.rules.is_empty());
+    }
+
+    #[test]
+    fn patterns_are_not_added_twice() {
+        let mut s = Settings::default();
+        assert!(s.protect_pattern(" *.psd "));
+        assert!(!s.protect_pattern("*.psd"));
+        assert!(!s.protect_pattern("   "));
+    }
+}

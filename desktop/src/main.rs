@@ -1,0 +1,122 @@
+// No console window behind the app in Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+//! AllClean for Windows and Linux, built on GPUI. The cleaning itself is the
+//! shared Rust engine (`allclean_engine`), the same one the Mac app uses.
+
+mod app;
+mod assets;
+mod i18n;
+mod input;
+mod settings;
+mod system;
+mod theme;
+mod tokens;
+mod tray;
+mod ui;
+mod update;
+
+use gpui::{
+    AnyWindowHandle, App, AppContext, Bounds, Entity, Global, SharedString, Subscription,
+    TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px, size,
+};
+
+use app::Root;
+use assets::Assets;
+use theme::Theme;
+
+/// The one app state, kept while the window is closed to the tray.
+struct Main {
+    root: Entity<Root>,
+    window: Option<AnyWindowHandle>,
+    _appearance: Option<Subscription>,
+}
+
+impl Global for Main {}
+
+fn main() {
+    // HTTPS for the update check uses rustls with ring: it builds for every
+    // target without extra tools. The check only reads a public version number.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    gpui_platform::application()
+        .with_assets(Assets)
+        .run(|cx: &mut App| {
+            ui::bind_keys(cx);
+            input::bind_keys(cx);
+            let translucent = !matches!(
+                system::window_background(),
+                gpui::WindowBackgroundAppearance::Opaque
+            );
+            cx.set_global(Theme::new(
+                false,
+                translucent,
+                SharedString::from(system::ui_font()),
+                SharedString::from(system::mono_font()),
+            ));
+            let root = cx.new(Root::new);
+            cx.set_global(Main {
+                root,
+                window: None,
+                _appearance: None,
+            });
+
+            // With the tray icon on, closing the window keeps AllClean running there.
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    let keep = cx.global::<Main>().root.read(cx).tray_running();
+                    cx.global_mut::<Main>().window = None;
+                    if !keep {
+                        cx.quit();
+                    }
+                }
+            })
+            .detach();
+
+            show_window(cx);
+            cx.activate(true);
+        });
+}
+
+/// Brings the window forward, or opens it again after it was closed to the tray.
+pub fn show_window(cx: &mut App) {
+    if let Some(handle) = cx.global::<Main>().window
+        && handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+    let root = cx.global::<Main>().root.clone();
+    let bounds = Bounds::centered(None, size(px(1080.0), px(720.0)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("AllClean".into()),
+            ..Default::default()
+        }),
+        window_background: system::window_background(),
+        window_decorations: Some(WindowDecorations::Server),
+        window_min_size: Some(size(px(820.0), px(560.0))),
+        app_id: Some("allclean".into()),
+        ..Default::default()
+    };
+    cx.open_window(options, move |window, cx| {
+        let appearance = root.read(cx).settings.appearance;
+        Theme::refresh(appearance, window, cx);
+        let watched = root.clone();
+        let subscription = window.observe_window_appearance(move |window, cx| {
+            let appearance = watched.read(cx).settings.appearance;
+            Theme::refresh(appearance, window, cx);
+            window.refresh();
+        });
+        let main = cx.global_mut::<Main>();
+        main.window = Some(window.window_handle());
+        main._appearance = Some(subscription);
+        let focus = root.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        root
+    })
+    .detach();
+}
