@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use glob::MatchOptions;
+use unicode_normalization::UnicodeNormalization;
+
 use crate::fsutil;
 use crate::model::{Rule, RuleKind};
 
@@ -19,8 +22,8 @@ impl Exclusions {
             .iter()
             .filter(|r| !r.value.trim().is_empty())
             .filter_map(|r| match r.kind {
-                RuleKind::Path => Some(Compiled::Path(fsutil::expand(&r.value, home))),
-                RuleKind::Pattern => glob::Pattern::new(r.value.trim())
+                RuleKind::Path => Some(Compiled::Path(fold(&fsutil::expand(r.value.trim(), home)))),
+                RuleKind::Pattern => glob::Pattern::new(&r.value.trim().nfc().collect::<String>())
                     .ok()
                     .map(Compiled::Pattern),
             })
@@ -31,22 +34,42 @@ impl Exclusions {
     /// True when the item is protected, lives inside something protected,
     /// or contains something protected.
     pub fn is_excluded(&self, path: &Path) -> bool {
-        let name = fsutil::file_name(path);
+        let folded = fold(path);
+        let name = fsutil::file_name(path).nfc().collect::<String>();
         self.rules.iter().any(|rule| match rule {
-            Compiled::Path(p) => path.starts_with(p) || p.starts_with(path),
-            Compiled::Pattern(g) => g.matches(&name),
+            Compiled::Path(p) => folded.starts_with(p) || p.starts_with(&folded),
+            Compiled::Pattern(g) => g.matches_with(&name, IGNORE_CASE),
         })
     }
 
     /// True when the folder is protected or lives inside something protected.
     /// Used while walking project folders, where a root may contain a protected folder.
     pub fn is_inside_excluded(&self, path: &Path) -> bool {
-        let name = fsutil::file_name(path);
+        let folded = fold(path);
+        let name = fsutil::file_name(path).nfc().collect::<String>();
         self.rules.iter().any(|rule| match rule {
-            Compiled::Path(p) => path.starts_with(p),
-            Compiled::Pattern(g) => g.matches(&name),
+            Compiled::Path(p) => folded.starts_with(p),
+            Compiled::Pattern(g) => g.matches_with(&name, IGNORE_CASE),
         })
     }
+}
+
+const IGNORE_CASE: MatchOptions = MatchOptions {
+    case_sensitive: false,
+    require_literal_separator: false,
+    require_literal_leading_dot: false,
+};
+
+/// Mac and Windows disks ignore case, and a name typed by hand may use another Unicode form
+/// than the one on disk. Rules and paths are compared in this one form so neither slips through.
+/// On disks that do care about case this only protects more, never less.
+fn fold(path: &Path) -> PathBuf {
+    PathBuf::from(
+        path.to_string_lossy()
+            .nfc()
+            .collect::<String>()
+            .to_lowercase(),
+    )
 }
 
 #[cfg(test)]
@@ -82,5 +105,21 @@ mod tests {
         assert!(ex.is_excluded(Path::new("/Users/a/Downloads/art.psd")));
         assert!(!ex.is_inside_excluded(Path::new("/Users/a")));
         assert!(ex.is_inside_excluded(Path::new("/Users/a/Documents/code")));
+    }
+
+    #[test]
+    fn ignores_case_and_unicode_form() {
+        let home = PathBuf::from("/Users/a");
+        let ex = Exclusions::new(
+            &[
+                rule(RuleKind::Path, "~/projects/Café"),
+                rule(RuleKind::Pattern, "*.psd"),
+            ],
+            &home,
+        );
+        // "Cafe\u{301}" is how the Mac disk writes "Café".
+        assert!(ex.is_excluded(Path::new("/Users/a/Projects/Cafe\u{301}/node_modules")));
+        assert!(ex.is_excluded(Path::new("/Users/a/Downloads/ART.PSD")));
+        assert!(!ex.is_excluded(Path::new("/Users/a/Projects/Cafeteria")));
     }
 }

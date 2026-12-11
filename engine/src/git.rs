@@ -40,7 +40,13 @@ pub fn is_available() -> bool {
 fn run(args: &[&std::ffi::OsStr]) -> Option<String> {
     let git = git_path()?;
     let mut cmd = Command::new(git);
-    cmd.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+    // A repo found on disk may come from anywhere. Its config must not make git run a program
+    // (core.fsmonitor), and a scan must not take locks other tools are waiting on.
+    cmd.args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

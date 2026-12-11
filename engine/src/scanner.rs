@@ -141,11 +141,8 @@ impl Scanner<'_, '_> {
             return;
         }
         // Recent changes are left alone, except caches the app recreates anyway.
-        if !opts.cache
-            && !opts.app_gone
-            && self.req.skip_recent_days > 0
-            && age < self.req.skip_recent_days
-        {
+        // A folder whose app looks gone gets the same care: the app may live somewhere we don't look.
+        if !opts.cache && self.req.skip_recent_days > 0 && age < self.req.skip_recent_days {
             return;
         }
 
@@ -183,7 +180,7 @@ impl Scanner<'_, '_> {
             safe_cache: opts.cache,
             preselect: opts
                 .preselect
-                .unwrap_or(opts.cache || opts.app_gone || age >= 90),
+                .unwrap_or(opts.cache || (opts.app_gone && age >= 30) || age >= 90),
             git_repo: opts.git_repo.map(|p| p.to_string_lossy().into_owned()),
         });
     }
@@ -282,10 +279,11 @@ impl Scanner<'_, '_> {
                     &child,
                     format!("{display} ({label})"),
                     Category::Orphans,
+                    // Never a "safe cache": WebKit and network data hold logins, and the
+                    // app may only be installed somewhere we don't look.
                     Add {
-                        cache: safe,
                         app_gone: true,
-                        preselect: Some(safe),
+                        preselect: if safe { None } else { Some(false) },
                         ..Add::default()
                     },
                 );

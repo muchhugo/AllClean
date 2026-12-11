@@ -90,6 +90,14 @@ fn apps_with_their_leftovers() {
         1_000,
     );
     write(&lib.join("Application Support/Other/data.db"), 30_000);
+    write(
+        &lib.join("Preferences/ByHost/com.example.sketchpad.0A1B-2C3D.plist"),
+        1_000,
+    );
+    write(
+        &lib.join("Preferences/ByHost/com.example.sketchpad.beta.0A1B-2C3D.plist"),
+        1_000,
+    );
 
     let request = serde_json::json!({
         "home": home.to_string_lossy(),
@@ -112,11 +120,28 @@ fn apps_with_their_leftovers() {
                 .replace(&lib.to_string_lossy().into_owned(), "~")
         })
         .collect();
-    assert_eq!(leftovers.len(), 3, "{leftovers:?}");
+    assert_eq!(leftovers.len(), 4, "{leftovers:?}");
     assert!(
         !leftovers
             .iter()
-            .any(|p| p.contains("sketchpadpro") || p.contains("Other"))
+            .any(|p| p.contains("sketchpadpro") || p.contains("Other") || p.contains(".beta."))
+    );
+
+    // A second copy of the app shares its data, so neither copy offers it.
+    let copies = base.join("More");
+    fake_app(&copies, "Sketchpad", "com.example.sketchpad");
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "appDirs": [apps.to_string_lossy(), copies.to_string_lossy()],
+        "ownBundleId": "io.github.muchhugo.allclean",
+    });
+    let value = call(allclean_list_apps, &request.to_string());
+    let list = value["apps"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{value}");
+    assert!(
+        list.iter()
+            .all(|a| a["leftovers"].as_array().unwrap().is_empty()),
+        "{value}"
     );
     let _ = fs::remove_dir_all(&base);
 }

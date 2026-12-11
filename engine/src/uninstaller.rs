@@ -10,10 +10,10 @@ pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsR
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::path::{Path, PathBuf};
 
-    use crate::apps::normalize;
+    use crate::apps::{normalize, read_info_plist};
     use crate::fsutil;
     use crate::model::{AppsRequest, AppsResult, InstalledApp, Leftover};
     use crate::options::Exclusions;
@@ -60,6 +60,15 @@ mod platform {
             collect_bundles(root, 1, &mut bundles);
         }
 
+        // Two copies of an app (or a "Foo" and "Foo 2") share one set of data, so data
+        // claimed by more than one bundle is never offered with either of them.
+        let mut id_count: HashMap<String, usize> = HashMap::new();
+        let mut name_count: HashMap<String, usize> = HashMap::new();
+        for bundle in &bundles {
+            *id_count.entry(bundle.bundle_id.to_lowercase()).or_default() += 1;
+            *name_count.entry(normalize(&bundle.name)).or_default() += 1;
+        }
+
         let mut apps = Vec::new();
         for bundle in bundles {
             let id = bundle.bundle_id.to_lowercase();
@@ -71,7 +80,15 @@ mod platform {
             }
             progress(&bundle.name);
             let (size, _) = fsutil::measure(&bundle.path);
-            let leftovers: Vec<Leftover> = leftover_paths(&home, &bundle)
+            let shared = Shared {
+                id: id_count.get(&id).copied().unwrap_or(0) > 1,
+                name: name_count
+                    .get(&normalize(&bundle.name))
+                    .copied()
+                    .unwrap_or(0)
+                    > 1,
+            };
+            let leftovers: Vec<Leftover> = leftover_paths(&home, &bundle, shared)
                 .into_iter()
                 .filter(|p| !exclusions.is_excluded(p))
                 .map(|p| Leftover {
@@ -117,7 +134,7 @@ mod platform {
         if !fsutil::is_real_dir(path) {
             return None;
         }
-        let info = plist::Value::from_file(path.join("Contents/Info.plist")).ok()?;
+        let info = read_info_plist(path)?;
         let dict = info.as_dictionary()?;
         let text = |key: &str| dict.get(key).and_then(|v| v.as_string()).map(str::to_owned);
         let stem = path.file_stem()?.to_string_lossy().into_owned();
@@ -126,14 +143,55 @@ mod platform {
             name: text("CFBundleDisplayName")
                 .or_else(|| text("CFBundleName"))
                 .unwrap_or(stem),
-            bundle_id: text("CFBundleIdentifier")?,
+            bundle_id: text("CFBundleIdentifier").filter(|id| is_safe_bundle_id(id))?,
             version: text("CFBundleShortVersionString"),
         })
     }
 
-    fn leftover_paths(home: &Path, bundle: &Bundle) -> Vec<PathBuf> {
+    /// A bundle id becomes part of a path, so it may only hold the characters Apple allows.
+    pub(super) fn is_safe_bundle_id(id: &str) -> bool {
+        !id.is_empty()
+            && !id.starts_with('.')
+            && !id.contains("..")
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    }
+
+    #[derive(Clone, Copy)]
+    struct Shared {
+        id: bool,
+        name: bool,
+    }
+
+    fn leftover_paths(home: &Path, bundle: &Bundle, shared: Shared) -> Vec<PathBuf> {
         let lib = home.join("Library");
         let id = bundle.bundle_id.as_str();
+        let mut candidates = Vec::new();
+        if !shared.id {
+            candidates = by_id(&lib, id);
+        }
+
+        let name_key = normalize(&bundle.name);
+        if !shared.name && name_key.len() >= 3 && !SHARED_NAMES.contains(&name_key.as_str()) {
+            for folder in ["Application Support", "Caches", "Logs"] {
+                candidates.extend(
+                    fsutil::children(&lib.join(folder))
+                        .into_iter()
+                        .filter(|p| normalize(&fsutil::file_name(p)) == name_key),
+                );
+            }
+        }
+
+        let mut seen = HashSet::new();
+        candidates
+            .into_iter()
+            .filter(|p| fsutil::exists(p))
+            .filter(|p| seen.insert(p.clone()))
+            .collect()
+    }
+
+    fn by_id(lib: &Path, id: &str) -> Vec<PathBuf> {
         let mut candidates = vec![
             lib.join("Application Support").join(id),
             lib.join("Caches").join(id),
@@ -150,28 +208,14 @@ mod platform {
         ];
         let by_host = lib.join("Preferences/ByHost");
         let prefix = format!("{id}.");
+        // ByHost files are "<id>.<host id>.plist". A longer id ("<id>.beta") is another app.
         candidates.extend(fsutil::children(&by_host).into_iter().filter(|p| {
             let name = fsutil::file_name(p);
-            name.starts_with(&prefix) && name.ends_with(".plist")
+            name.strip_prefix(&prefix)
+                .and_then(|rest| rest.strip_suffix(".plist"))
+                .is_some_and(|host| !host.is_empty() && !host.contains('.'))
         }));
-
-        let name_key = normalize(&bundle.name);
-        if name_key.len() >= 3 && !SHARED_NAMES.contains(&name_key.as_str()) {
-            for folder in ["Application Support", "Caches", "Logs"] {
-                candidates.extend(
-                    fsutil::children(&lib.join(folder))
-                        .into_iter()
-                        .filter(|p| normalize(&fsutil::file_name(p)) == name_key),
-                );
-            }
-        }
-
-        let mut seen = HashSet::new();
         candidates
-            .into_iter()
-            .filter(|p| fsutil::exists(p))
-            .filter(|p| seen.insert(p.clone()))
-            .collect()
     }
 }
 

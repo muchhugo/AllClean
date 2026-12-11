@@ -107,6 +107,9 @@ impl InstalledApps {
 }
 
 #[cfg(target_os = "macos")]
+pub use platform::read_info_plist;
+
+#[cfg(target_os = "macos")]
 mod platform {
     use super::*;
 
@@ -120,7 +123,7 @@ mod platform {
                 if let Some(stem) = p.file_stem() {
                     apps.names.insert(normalize(&stem.to_string_lossy()));
                 }
-                if let Ok(info) = plist::Value::from_file(p.join("Contents/Info.plist"))
+                if let Some(info) = read_info_plist(&p)
                     && let Some(dict) = info.as_dictionary()
                 {
                     if let Some(id) = dict.get("CFBundleIdentifier").and_then(|v| v.as_string()) {
@@ -134,6 +137,24 @@ mod platform {
                 visit(apps, &p, depth - 1);
             }
         }
+    }
+
+    /// A Mac app keeps its Info.plist in Contents. An iPhone or iPad app installed on a Mac
+    /// keeps it inside a wrapped bundle instead.
+    pub fn read_info_plist(app: &Path) -> Option<plist::Value> {
+        let mut candidates = vec![
+            app.join("Contents/Info.plist"),
+            app.join("WrappedBundle/Info.plist"),
+        ];
+        candidates.extend(
+            fsutil::children(&app.join("Wrapper"))
+                .into_iter()
+                .filter(|p| fsutil::extension(p) == "app")
+                .map(|p| p.join("Info.plist")),
+        );
+        candidates
+            .into_iter()
+            .find_map(|p| plist::Value::from_file(p).ok())
     }
 
     pub fn collect(apps: &mut InstalledApps, home: &Path) {
@@ -151,8 +172,18 @@ mod platform {
             &home.join(".local/bin"),
             &home.join(".bun/bin"),
             &home.join(".npm-global/bin"),
+            &home.join(".volta/bin"),
+            &home.join(".cargo/bin"),
+            &home.join(".deno/bin"),
+            &home.join(".claude/local"),
+            &home.join("bin"),
+            Path::new("/opt/local/bin"),
         ] {
             apps.add_binaries_in(dir);
+        }
+        // Node versions installed with nvm each have their own bin folder.
+        for version in fsutil::children(&home.join(".nvm/versions/node")) {
+            apps.add_binaries_in(&version.join("bin"));
         }
     }
 }

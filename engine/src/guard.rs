@@ -29,21 +29,37 @@ const KEPT_HOME_FOLDERS: &[&str] = &[
     ".local",
 ];
 
+/// Places in the home folder that hold keys, passwords, mail, messages or synced files.
+/// Nothing inside them is ever moved, even if the user removed them from the "never delete" list.
+const ALWAYS_KEPT: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    "Library/Keychains",
+    "Library/Mail",
+    "Library/Messages",
+    "Library/Mobile Documents",
+    "Library/CloudStorage",
+];
+
 /// Folders where installed apps live (macOS). Apps inside can be moved, the folder itself never.
 const APP_FOLDERS: &[&str] = &["/Applications"];
 
 pub struct Guard {
     exclusions: Exclusions,
-    home: PathBuf,
-    temp: PathBuf,
+    home: Option<PathBuf>,
+    temp: Option<PathBuf>,
 }
 
 impl Guard {
+    /// A home or temporary folder that is empty, relative or the disk's root is not used,
+    /// so a bad value can never open up the whole disk.
     pub fn new(exclusions: Exclusions, home: &Path, temp: &Path) -> Guard {
+        let usable =
+            |p: &Path| (p.is_absolute() && p.parent().is_some()).then(|| canonical_or_same(p));
         Guard {
             exclusions,
-            home: canonical_or_same(home),
-            temp: canonical_or_same(temp),
+            home: usable(home),
+            temp: usable(temp),
         }
     }
 
@@ -64,7 +80,11 @@ impl Guard {
     }
 
     fn inside_allowed_place(&self, path: &Path) -> bool {
-        if strictly_inside(path, &self.temp) {
+        if self
+            .temp
+            .as_deref()
+            .is_some_and(|t| strictly_inside(path, t))
+        {
             return true;
         }
         if APP_FOLDERS
@@ -73,9 +93,15 @@ impl Guard {
         {
             return fsutil::extension(path) == "app";
         }
-        let Ok(rest) = path.strip_prefix(&self.home) else {
+        let Some(rest) = self.home.as_deref().and_then(|h| path.strip_prefix(h).ok()) else {
             return false;
         };
+        if ALWAYS_KEPT
+            .iter()
+            .any(|kept| starts_with_ignoring_case(rest, Path::new(kept)))
+        {
+            return false;
+        }
         let mut parts = rest.components();
         let Some(first) = parts.next() else {
             return false;
@@ -87,6 +113,17 @@ impl Guard {
                 .iter()
                 .any(|k| k.eq_ignore_ascii_case(&first)))
     }
+}
+
+fn starts_with_ignoring_case(path: &Path, prefix: &Path) -> bool {
+    let mut parts = path.components();
+    prefix.components().all(|want| {
+        parts.next().is_some_and(|have| {
+            have.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&want.as_os_str().to_string_lossy())
+        })
+    })
 }
 
 fn has_parent_steps(path: &Path) -> bool {
@@ -164,5 +201,30 @@ mod tests {
             assert!(!g.allows(&link.join("bin")));
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn keeps_keys_mail_and_synced_files_without_rules() {
+        let home = Path::new("/Users/a");
+        let g = guard(home, Path::new("/tmp/allclean-none"), &[]);
+        assert!(g.allows(&home.join("Library/Caches/x")));
+        assert!(!g.allows(&home.join(".ssh/id_ed25519")));
+        assert!(!g.allows(&home.join("Library/keychains/login.keychain-db")));
+        assert!(!g.allows(&home.join("Library/Mobile Documents/com~apple~CloudDocs/a")));
+    }
+
+    #[test]
+    fn a_bad_home_or_temp_never_opens_the_disk() {
+        for bad in ["", "/", "relative"] {
+            let g = guard(Path::new(bad), Path::new(bad), &[]);
+            assert!(
+                !g.allows(Path::new("/System/Library/x")),
+                "home and temp = {bad:?}"
+            );
+            assert!(
+                !g.allows(Path::new("/Users/a/Library/Caches/x")),
+                "home and temp = {bad:?}"
+            );
+        }
     }
 }
