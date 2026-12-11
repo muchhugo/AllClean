@@ -4,12 +4,12 @@ import SwiftUI
 /// Design tokens. Every view takes colors, spacing and corner sizes from here.
 extension Color {
     /// Main accent. A lighter blue in dark mode keeps text on it readable.
-    static let brand = Color(light: 0x2463EB, dark: 0x4C82F5)
-    static let brandDeep = Color(light: 0x153EBB, dark: 0x2463EB)
-    static let brandLight = Color(light: 0xBBD8FF, dark: 0x2A3F6B)
-    static let brandIce = Color(light: 0xF5F8FF, dark: 0x16203A)
+    static let brand = Color(light: Tokens.Colors.brandLight, dark: Tokens.Colors.brandDark)
+    static let brandDeep = Color(light: Tokens.Colors.brandDeepLight, dark: Tokens.Colors.brandDeepDark)
+    static let brandLight = Color(light: Tokens.Colors.brandLightLight, dark: Tokens.Colors.brandLightDark)
+    static let brandIce = Color(light: Tokens.Colors.brandIceLight, dark: Tokens.Colors.brandIceDark)
     /// The light blue of the logo, for marks drawn on black (the notch).
-    static let brandOnBlack = Color(nsColor: NSColor(hex: 0xBBD8FF))
+    static let brandOnBlack = Color(nsColor: NSColor(hex: Tokens.Colors.brandLightLight))
 
     init(light: UInt32, dark: UInt32) {
         self.init(nsColor: NSColor(name: nil) { appearance in
@@ -28,20 +28,8 @@ extension NSColor {
     }
 }
 
-enum Space {
-    static let xs: CGFloat = 4
-    static let s: CGFloat = 8
-    static let m: CGFloat = 12
-    static let l: CGFloat = 16
-    static let xl: CGFloat = 24
-    static let xxl: CGFloat = 32
-}
-
-enum Radius {
-    static let control: CGFloat = 8
-    static let panel: CGFloat = 12
-    static let floating: CGFloat = 20
-}
+typealias Space = Tokens.Space
+typealias Radius = Tokens.Radius
 
 /// The brush from the logo, for use in the interface.
 struct BrushShape: Shape {
@@ -63,11 +51,11 @@ struct BrandTile: View {
     var body: some View {
         ZStack {
             Path(BrushPath.tile(in: CGRect(x: 0, y: 0, width: size, height: size)))
-                .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x3476F4)),
-                                              Color(nsColor: NSColor(hex: 0x153EBB))],
+                .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: Tokens.Colors.iconGradientStart)),
+                                              Color(nsColor: NSColor(hex: Tokens.Colors.iconGradientEnd))],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
-            BrushShape(part: .handle).fill(Color(nsColor: NSColor(hex: 0xF5F8FF)))
-            BrushShape(part: .bristles).fill(Color(nsColor: NSColor(hex: 0xBBD8FF)))
+            BrushShape(part: .handle).fill(Color(nsColor: NSColor(hex: Tokens.Colors.brandIceLight)))
+            BrushShape(part: .bristles).fill(Color(nsColor: NSColor(hex: Tokens.Colors.brandLightLight)))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
