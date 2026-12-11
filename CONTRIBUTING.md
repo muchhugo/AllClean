@@ -111,7 +111,7 @@ O GitHub Actions compila e testa o motor no Mac, no Windows e no Linux, compila 
 
 ## Versões
 
-Uma versão nova sai quando o número no arquivo `VERSION` muda na `main`. O GitHub Actions compila tudo e publica o release com os dois DMGs (Apple silicon e Intel), o instalador do Windows, o .deb, o AppImage e o `SHA256SUMS.txt`.
+Uma versão nova sai quando o número no arquivo `VERSION` muda na `main`. O GitHub Actions compila tudo e publica o release com os dois DMGs (Apple silicon e Intel), o instalador do Windows, o .deb, o AppImage e o `SHA256SUMS.txt`. Se o release for apagado, rode o workflow Build na `main` pela aba Actions (Run workflow) para publicar de novo.
 
 ---
 
@@ -152,4 +152,4 @@ Open an issue first for big changes. Run `cargo fmt --check`, `cargo clippy --al
 
 ### Releases
 
-A new version is published when `VERSION` changes on `main`, with both DMGs, the Windows installer, the .deb, the AppImage and `SHA256SUMS.txt`.
+A new version is published when `VERSION` changes on `main`, with both DMGs, the Windows installer, the .deb, the AppImage and `SHA256SUMS.txt`. If the release is deleted, run the Build workflow on `main` from the Actions tab (Run workflow) to publish it again.
