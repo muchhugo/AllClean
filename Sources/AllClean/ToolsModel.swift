@@ -62,13 +62,20 @@ final class ToolsModel: ObservableObject {
                                        "Quit \(app.name) before uninstalling it.")
             return
         }
-        let targets = ([app.path] + app.leftovers.map(\.path)).map { Engine.TrashTarget(path: $0, gitRepo: nil) }
-        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules)
-        let done = Set(result.done)
-        let appGone = done.contains(app.path)
-        let freed = (appGone ? app.size : 0)
-            + app.leftovers.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-        let notMoved = result.failed.count + (result.refused?.count ?? 0)
+        // The app goes first. Its data follows only once the app itself is in the Trash,
+        // so an app that can't be moved never loses its data.
+        let rules = SettingsStore.shared.rules
+        let first = Engine.moveToTrash([Engine.TrashTarget(path: app.path, gitRepo: nil)], rules: rules)
+        let appGone = first.done.contains(app.path)
+        var freed: Int64 = appGone ? app.size : 0
+        var notMoved = 0
+        if appGone {
+            let rest = Engine.moveToTrash(app.leftovers.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
+                                          rules: rules)
+            let done = Set(rest.done)
+            freed += app.leftovers.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
+            notMoved = rest.failed.count + (rest.refused?.count ?? 0)
+        }
 
         if appGone {
             apps.removeAll { $0.id == app.id }
