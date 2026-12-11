@@ -124,3 +124,67 @@ pub fn unix_seconds(date: Option<SystemTime>) -> Option<f64> {
     date.and_then(|d| d.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map(|d| d.as_secs_f64())
 }
+
+/// The path with links, junctions and short names resolved, in the plain form
+/// other paths use. Parts that don't exist yet are kept as written, so a rule
+/// for a folder that isn't there still lines up with the real path once it is.
+pub fn real_path(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut current = path;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(current) {
+            let mut out = strip_verbatim(real);
+            out.extend(missing.iter().rev());
+            return out;
+        }
+        match (current.parent(), current.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                current = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// Windows returns `\\?\C:\…` from canonicalize; everything else uses `C:\…`,
+/// and `Path::starts_with` treats the two as different.
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\")
+        && rest.as_bytes().get(1) == Some(&b':')
+    {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_path_keeps_missing_parts_and_plain_windows_form() {
+        let base = std::env::temp_dir();
+        let real_base = real_path(&base);
+        assert_eq!(
+            real_path(&base.join("allclean-missing/a/b")),
+            real_base.join("allclean-missing/a/b")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\C:\Users\a")),
+            PathBuf::from(r"C:\Users\a")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\UNC\srv\share\x")),
+            PathBuf::from(r"\\srv\share\x")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\Volume{1}\x")),
+            PathBuf::from(r"\\?\Volume{1}\x")
+        );
+    }
+}

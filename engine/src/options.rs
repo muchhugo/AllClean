@@ -18,17 +18,29 @@ pub struct Exclusions {
 
 impl Exclusions {
     pub fn new(rules: &[Rule], home: &Path) -> Exclusions {
-        let rules = rules
-            .iter()
-            .filter(|r| !r.value.trim().is_empty())
-            .filter_map(|r| match r.kind {
-                RuleKind::Path => Some(Compiled::Path(fold(&fsutil::expand(r.value.trim(), home)))),
-                RuleKind::Pattern => glob::Pattern::new(&r.value.trim().nfc().collect::<String>())
-                    .ok()
-                    .map(Compiled::Pattern),
-            })
-            .collect();
-        Exclusions { rules }
+        let mut compiled = Vec::new();
+        for rule in rules.iter().filter(|r| !r.value.trim().is_empty()) {
+            match rule.kind {
+                RuleKind::Path => {
+                    // Keep the rule as written and as it really is on disk, so a link,
+                    // junction or short name in either the rule or the item can't miss it.
+                    let written = fsutil::expand(rule.value.trim(), home);
+                    let real = fold(&fsutil::real_path(&written));
+                    let written = fold(&written);
+                    if real != written {
+                        compiled.push(Compiled::Path(real));
+                    }
+                    compiled.push(Compiled::Path(written));
+                }
+                RuleKind::Pattern => {
+                    if let Ok(g) = glob::Pattern::new(&rule.value.trim().nfc().collect::<String>())
+                    {
+                        compiled.push(Compiled::Pattern(g));
+                    }
+                }
+            }
+        }
+        Exclusions { rules: compiled }
     }
 
     /// True when the item is protected, lives inside something protected,

@@ -90,6 +90,15 @@ impl Guard {
         if self.exclusions.is_excluded(&real) {
             return false;
         }
+        // The item itself, unless it is a link (the Trash moves the link, not its target):
+        // catches a short name like DOCUME~1 for a protected folder.
+        let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+        if !is_link {
+            let full = fsutil::real_path(path);
+            if self.exclusions.is_excluded(&full) || !self.inside_allowed_place(&full) {
+                return false;
+            }
+        }
         self.inside_allowed_place(&real)
     }
 
@@ -150,7 +159,7 @@ fn strictly_inside(path: &Path, root: &Path) -> bool {
 }
 
 fn canonical_or_same(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    fsutil::real_path(path)
 }
 
 /// The path with its parent folder resolved, leaving the last part as it is
@@ -255,5 +264,36 @@ mod tests {
                 "home and temp = {bad:?}"
             );
         }
+    }
+
+    /// A link partway along the path, or a home folder reached through a link
+    /// (like /home -> /var/home), must still meet the user's own "never delete" rules.
+    #[cfg(unix)]
+    #[test]
+    fn user_rules_hold_through_links() {
+        use std::os::unix::fs::symlink;
+        let base =
+            std::env::temp_dir().join(format!("allclean-guard-links-{}", std::process::id()));
+        let real_home = base.join("real-home");
+        let home = base.join("home");
+        let temp = base.join("tmp");
+        std::fs::create_dir_all(real_home.join("Projects/keep")).unwrap();
+        std::fs::create_dir_all(real_home.join("Downloads")).unwrap();
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(real_home.join("Projects/keep/report.txt"), b"x").unwrap();
+        symlink(&real_home, &home).unwrap();
+        symlink(real_home.join("Projects/keep"), temp.join("j")).unwrap();
+        symlink(real_home.join("Projects/keep"), home.join("Downloads/j")).unwrap();
+        let g = guard(&home, &temp, &["~/Projects/keep"]);
+
+        assert!(!g.allows(&home.join("Projects/keep/report.txt")));
+        assert!(!g.allows(&real_home.join("Projects/keep/report.txt")));
+        assert!(!g.allows(&temp.join("j/report.txt")));
+        assert!(!g.allows(&home.join("Downloads/j/report.txt")));
+        // The link itself is fine to move; it isn't the protected folder.
+        assert!(g.allows(&temp.join("j")));
+        assert!(g.allows(&home.join("Downloads/setup.dmg")));
+
+        std::fs::remove_dir_all(&base).ok();
     }
 }
