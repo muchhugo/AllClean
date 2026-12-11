@@ -52,11 +52,11 @@ pub fn scan_cancellable(
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    progress(
-        request
-            .lang
-            .tr("Procurando apps instalados", "Looking for installed apps"),
-    );
+    progress(request.lang.tr(
+        "Procurando apps instalados",
+        "Looking for installed apps",
+        "Buscando apps instaladas",
+    ));
     let apps = InstalledApps::load(&request.running, &home);
     let mut s = Scanner {
         req: request,
@@ -72,17 +72,29 @@ pub fn scan_cancellable(
         last_report: None,
         cancel,
     };
-    s.phase("Caches e pastas conhecidas", "Known caches and folders");
+    s.phase(
+        "Caches e pastas conhecidas",
+        "Known caches and folders",
+        "Cachés y carpetas conocidas",
+    );
     s.scan_catalog();
-    s.phase("Pastas de projetos", "Project folders");
+    s.phase(
+        "Pastas de projetos",
+        "Project folders",
+        "Carpetas de proyectos",
+    );
     s.scan_developer_folders();
     if cfg!(target_os = "macos") {
-        s.phase("Restos de apps removidos", "Leftovers from removed apps");
+        s.phase(
+            "Restos de apps removidos",
+            "Leftovers from removed apps",
+            "Restos de apps eliminadas",
+        );
         s.scan_orphans();
     }
-    s.phase("Lixo do sistema", "System junk");
+    s.phase("Lixo do sistema", "System junk", "Basura del sistema");
     s.scan_system_junk();
-    s.phase("Downloads", "Downloads");
+    s.phase("Downloads", "Downloads", "Descargas");
     s.scan_downloads();
 
     if s.stopped() {
@@ -128,8 +140,13 @@ struct Scanner<'r, 'p> {
 }
 
 impl Scanner<'_, '_> {
-    fn tr(&self, pt: &'static str, en: &'static str) -> &'static str {
-        self.lang.tr(pt, en)
+    fn tr(&self, pt: &'static str, en: &'static str, es: &'static str) -> &'static str {
+        self.lang.tr(pt, en, es)
+    }
+
+    /// "Cache" as a tag and as the start of a name.
+    fn cache_word(&self) -> &'static str {
+        self.tr("Cache", "Cache", "Caché")
     }
 
     fn stopped(&self) -> bool {
@@ -137,9 +154,9 @@ impl Scanner<'_, '_> {
     }
 
     /// Names the step that starts now. Not throttled, so the screen never sits on an old message.
-    fn phase(&mut self, pt: &'static str, en: &'static str) {
+    fn phase(&mut self, pt: &'static str, en: &'static str, es: &'static str) {
         if !self.stopped() {
-            let text = self.tr(pt, en);
+            let text = self.tr(pt, en, es);
             (self.progress)(text);
             self.last_report = Some(Instant::now());
         }
@@ -194,7 +211,8 @@ impl Scanner<'_, '_> {
 
         let (tag, kind) = if opts.app_gone {
             (
-                self.tr("App removido", "App removed").to_string(),
+                self.tr("App removido", "App removed", "App eliminada")
+                    .to_string(),
                 TagKind::Gone,
             )
         } else if let Some(custom) = opts.custom_tag {
@@ -207,11 +225,14 @@ impl Scanner<'_, '_> {
                 },
             )
         } else if opts.cache {
-            ("Cache".to_string(), TagKind::Cache)
+            (self.cache_word().to_string(), TagKind::Cache)
         } else if age >= 30 {
             (self.lang.age(age), TagKind::Old)
         } else {
-            (self.tr("Em uso", "In use").to_string(), TagKind::Info)
+            (
+                self.tr("Em uso", "In use", "En uso").to_string(),
+                TagKind::Info,
+            )
         };
 
         self.items.push(Item {
@@ -264,32 +285,46 @@ impl Scanner<'_, '_> {
     // Apps that are gone (Mac)
 
     fn scan_orphans(&mut self) {
-        let places: [(&str, &str, &str, bool); 7] = [
-            ("Library/Application Support", "dados", "data", false),
-            ("Library/Containers", "contêiner", "container", false),
-            ("Library/Caches", "cache", "cache", true),
+        let places: [(&str, &str, &str, &str, bool); 7] = [
+            (
+                "Library/Application Support",
+                "dados",
+                "data",
+                "datos",
+                false,
+            ),
+            (
+                "Library/Containers",
+                "contêiner",
+                "container",
+                "contenedor",
+                false,
+            ),
+            ("Library/Caches", "cache", "cache", "caché", true),
             (
                 "Library/Saved Application State",
                 "estado salvo",
                 "saved state",
+                "estado guardado",
                 true,
             ),
             (
                 "Library/HTTPStorages",
                 "dados de rede",
                 "network data",
+                "datos de red",
                 true,
             ),
-            ("Library/WebKit", "WebKit", "WebKit", true),
-            ("Library/Logs", "logs", "logs", true),
+            ("Library/WebKit", "WebKit", "WebKit", "WebKit", true),
+            ("Library/Logs", "logs", "logs", "registros", true),
         ];
         // Reading other apps' containers without Full Disk Access makes macOS ask again and again.
         let can_read_containers = has_full_disk_access_in(&self.home);
-        for (path, pt, en, safe) in places {
+        for (path, pt, en, es, safe) in places {
             if path.ends_with("Containers") && !can_read_containers {
                 continue;
             }
-            let label = self.lang.tr(pt, en);
+            let label = self.lang.tr(pt, en, es);
             for child in children(&self.home.join(path)) {
                 let mut base = fsutil::file_name(&child);
                 if let Some(stem) = base.strip_suffix(".savedState") {
@@ -373,7 +408,7 @@ impl Scanner<'_, '_> {
                 };
                 self.add(
                     &child,
-                    format!("Cache: {display}"),
+                    format!("{}: {display}", self.cache_word()),
                     Category::System,
                     Add {
                         cache: true,
@@ -388,13 +423,14 @@ impl Scanner<'_, '_> {
                 if name.starts_with('.') {
                     continue;
                 }
+                let logs = self.tr("Logs", "Logs", "Registros");
                 self.add(
                     &child,
-                    format!("Logs: {name}"),
+                    format!("{logs}: {name}"),
                     Category::System,
                     Add {
                         cache: true,
-                        custom_tag: Some("Logs"),
+                        custom_tag: Some(logs),
                         ..Add::default()
                     },
                 );
@@ -405,7 +441,7 @@ impl Scanner<'_, '_> {
             self.scan_flatpak_caches();
         }
         // The per-user temporary folder. Only things untouched for 3+ days.
-        let temp_label = self.tr("Temporário", "Temporary");
+        let temp_label = self.tr("Temporário", "Temporary", "Temporal");
         for child in children(&self.temp.clone()) {
             let name = fsutil::file_name(&child);
             if name.starts_with('.') || name.starts_with("com.apple") {
@@ -429,7 +465,7 @@ impl Scanner<'_, '_> {
     /// caches inside their own folder in Application Support. The app builds them again on
     /// its next launch, and an open app is left alone.
     fn scan_app_caches(&mut self) {
-        let label = self.tr("cache", "cache");
+        let label = self.tr("cache", "cache", "caché");
         for app in children(&self.home.join("Library/Application Support")) {
             let name = fsutil::file_name(&app);
             if name.starts_with('.')
@@ -477,6 +513,7 @@ impl Scanner<'_, '_> {
             let name = self.tr(
                 "Anexos baixados pelo Mail",
                 "Attachments downloaded by Mail",
+                "Adjuntos descargados por Mail",
             );
             self.add(
                 &mail,
@@ -501,7 +538,7 @@ impl Scanner<'_, '_> {
             if is_real_dir(&caches) {
                 self.add(
                     &caches,
-                    format!("Cache: {}", apps::friendly_name(&id)),
+                    format!("{}: {}", self.cache_word(), apps::friendly_name(&id)),
                     Category::System,
                     Add {
                         cache: true,
@@ -521,7 +558,11 @@ impl Scanner<'_, '_> {
         for profile in children(&profiles) {
             let cache = profile.join("cache2");
             if is_real_dir(&cache) {
-                let name = format!("Firefox: cache ({})", fsutil::file_name(&profile));
+                let name = format!(
+                    "Firefox: {} ({})",
+                    self.tr("cache", "cache", "caché"),
+                    fsutil::file_name(&profile)
+                );
                 self.add(
                     &cache,
                     name,
@@ -546,7 +587,7 @@ impl Scanner<'_, '_> {
             if is_real_dir(&cache) {
                 self.add(
                     &cache,
-                    format!("Cache: {}", apps::friendly_name(&id)),
+                    format!("{}: {}", self.cache_word(), apps::friendly_name(&id)),
                     Category::System,
                     Add {
                         cache: true,
@@ -674,7 +715,7 @@ impl Scanner<'_, '_> {
 
     fn scan_downloads(&mut self) {
         let installers = catalog::installer_extensions();
-        let label = self.tr("Instalador antigo", "Old installer");
+        let label = self.tr("Instalador antigo", "Old installer", "Instalador antiguo");
         for child in children(&self.home.join("Downloads")) {
             let name = fsutil::file_name(&child);
             if name.starts_with('.') {

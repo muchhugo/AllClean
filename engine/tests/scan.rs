@@ -182,6 +182,48 @@ fn json_round_trip_through_c() {
 }
 
 #[test]
+fn speaks_spanish() {
+    assert_eq!(Lang::from_tag("es-MX"), Lang::Es);
+
+    let (home, temp) = sandbox("es");
+    let mb = 1_000_000;
+    big_file(&home.join(".cargo/registry/cache/crate.tar"), 2 * mb);
+    let ext = catalog::installer_extensions()[0];
+    let old = home.join(format!("Downloads/old-setup.{ext}"));
+    big_file(&old, 2 * mb);
+    age(&old, 30);
+
+    let req = ScanRequest {
+        lang: Lang::Es,
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let mut steps = Vec::new();
+    let result = scan(&req, &mut |p: &str| steps.push(p.to_string()));
+    let find = |end: &str| {
+        result
+            .items
+            .iter()
+            .find(|i| i.path.replace('\\', "/").ends_with(end))
+    };
+
+    let cache = find("registry/cache").expect("cargo cache");
+    assert_eq!(cache.name, "Caché de Cargo");
+    assert_eq!(cache.tag, "Caché");
+    let inst = find(&format!("old-setup.{ext}")).expect("old installer");
+    assert_eq!(inst.tag, "Instalador antiguo");
+    assert!(steps.iter().any(|s| s == "Cachés y carpetas conocidas"));
+    assert!(
+        catalog::default_rules(Lang::Es)
+            .iter()
+            .any(|r| r.note == "Claves SSH")
+    );
+
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn dedupe_keeps_the_outer_folder() {
     use allclean_engine::Item;
     let item = |p: &str, size| Item {

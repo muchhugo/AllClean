@@ -1,8 +1,8 @@
 //! Small command line tool around the engine, handy for testing on any system.
 //!
-//!   allclean scan [--pt] [--home DIR]   prints what could be cleaned
-//!   allclean scan --json                prints the raw result
-//!   allclean defaults                   prints the default rules
+//!   allclean scan [--pt|--es] [--home DIR]   prints what could be cleaned
+//!   allclean scan --json                     prints the raw result
+//!   allclean defaults                        prints the default rules
 //!
 //! It never moves or deletes anything.
 
@@ -23,6 +23,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let lang = if args.iter().any(|a| a == "--pt") {
         Lang::Pt
+    } else if args.iter().any(|a| a == "--es") {
+        Lang::Es
     } else {
         Lang::En
     };
@@ -65,6 +67,8 @@ fn main() {
             };
             println!("{}", serde_json::to_string_pretty(&d).unwrap_or_default());
         }
-        _ => eprintln!("usage: allclean scan [--pt] [--json] [--home DIR] | allclean defaults"),
+        _ => {
+            eprintln!("usage: allclean scan [--pt|--es] [--json] [--home DIR] | allclean defaults")
+        }
     }
 }

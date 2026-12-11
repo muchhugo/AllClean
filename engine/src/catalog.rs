@@ -9,6 +9,7 @@ use Category::*;
 pub struct Location {
     pub name_pt: &'static str,
     pub name_en: &'static str,
+    pub name_es: &'static str,
     /// Starts with "~/" for the home folder.
     pub path: &'static str,
     pub category: Category,
@@ -20,13 +21,14 @@ pub struct Location {
 
 impl Location {
     pub fn name(&self, lang: Lang) -> &'static str {
-        lang.tr(self.name_pt, self.name_en)
+        lang.tr(self.name_pt, self.name_en, self.name_es)
     }
 }
 
 const fn l(
     name_pt: &'static str,
     name_en: &'static str,
+    name_es: &'static str,
     path: &'static str,
     category: Category,
     cache: bool,
@@ -35,6 +37,7 @@ const fn l(
     Location {
         name_pt,
         name_en,
+        name_es,
         path,
         category,
         cache,
@@ -66,6 +69,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Google Chrome",
             "Google Chrome",
+            "Google Chrome",
             "~/Library/Caches/Google/Chrome",
             Browsers,
             true,
@@ -74,6 +78,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Chrome: cache de service workers",
             "Chrome: service worker cache",
+            "Chrome: caché de service workers",
             "~/Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage",
             Browsers,
             true,
@@ -82,12 +87,14 @@ pub fn mac() -> Vec<Location> {
         l(
             "Chrome: cache de código",
             "Chrome: code cache",
+            "Chrome: caché de código",
             "~/Library/Application Support/Google/Chrome/Default/Code Cache",
             Browsers,
             true,
             CHROME,
         ),
         l(
+            "Safari",
             "Safari",
             "Safari",
             "~/Library/Caches/com.apple.Safari",
@@ -98,6 +105,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Firefox",
             "Firefox",
+            "Firefox",
             "~/Library/Caches/Firefox",
             Browsers,
             true,
@@ -106,21 +114,32 @@ pub fn mac() -> Vec<Location> {
         l(
             "Brave",
             "Brave",
+            "Brave",
             "~/Library/Caches/BraveSoftware",
             Browsers,
             true,
             &["com.brave.Browser", "Brave Browser"],
         ),
-        l("Arc", "Arc", "~/Library/Caches/Arc", Browsers, true, ARC),
+        l(
+            "Arc",
+            "Arc",
+            "Arc",
+            "~/Library/Caches/Arc",
+            Browsers,
+            true,
+            ARC,
+        ),
         l(
             "Arc: cache de páginas",
             "Arc: page cache",
+            "Arc: caché de páginas",
             "~/Library/Caches/company.thebrowser.Browser",
             Browsers,
             true,
             ARC,
         ),
         l(
+            "Microsoft Edge",
             "Microsoft Edge",
             "Microsoft Edge",
             "~/Library/Caches/Microsoft Edge",
@@ -131,6 +150,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Opera",
             "Opera",
+            "Opera",
             "~/Library/Caches/com.operasoftware.Opera",
             Browsers,
             true,
@@ -139,12 +159,14 @@ pub fn mac() -> Vec<Location> {
         l(
             "Vivaldi",
             "Vivaldi",
+            "Vivaldi",
             "~/Library/Caches/Vivaldi",
             Browsers,
             true,
             &["com.vivaldi.Vivaldi", "Vivaldi"],
         ),
         l(
+            "Dia",
             "Dia",
             "Dia",
             "~/Library/Caches/company.thebrowser.dia",
@@ -156,6 +178,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Modelos do Ollama",
             "Ollama models",
+            "Modelos de Ollama",
             "~/.ollama/models",
             Ai,
             false,
@@ -164,6 +187,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Ollama: cache do app",
             "Ollama: app cache",
+            "Ollama: caché de la app",
             "~/Library/Caches/com.electron.ollama",
             Ai,
             true,
@@ -172,6 +196,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Hugging Face",
             "Hugging Face cache",
+            "Caché de Hugging Face",
             "~/.cache/huggingface",
             Ai,
             false,
@@ -180,6 +205,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Modelos do LM Studio",
             "LM Studio models",
+            "Modelos de LM Studio",
             "~/.lmstudio/models",
             Ai,
             false,
@@ -188,6 +214,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "LM Studio: dados",
             "LM Studio: data",
+            "LM Studio: datos",
             "~/Library/Application Support/LM Studio",
             Ai,
             false,
@@ -196,6 +223,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "LM Studio: cache",
             "LM Studio: cache",
+            "LM Studio: caché",
             "~/.cache/lm-studio",
             Ai,
             false,
@@ -204,6 +232,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cursor: cache",
             "Cursor: cache",
+            "Cursor: caché",
             "~/Library/Application Support/Cursor/Cache",
             Ai,
             true,
@@ -212,6 +241,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cursor: dados em cache",
             "Cursor: cached data",
+            "Cursor: datos en caché",
             "~/Library/Application Support/Cursor/CachedData",
             Ai,
             true,
@@ -220,6 +250,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cursor: extensões",
             "Cursor: extensions",
+            "Cursor: extensiones",
             "~/.cursor/extensions",
             Ai,
             false,
@@ -228,6 +259,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Claude Code: conversas antigas",
             "Claude Code: old conversations",
+            "Claude Code: conversaciones antiguas",
             "~/.claude/projects",
             Ai,
             false,
@@ -236,6 +268,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Claude (app): cache",
             "Claude (app): cache",
+            "Claude (app): caché",
             "~/Library/Application Support/Claude/Cache",
             Ai,
             true,
@@ -244,6 +277,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Claude (app): cache de código",
             "Claude (app): code cache",
+            "Claude (app): caché de código",
             "~/Library/Application Support/Claude/Code Cache",
             Ai,
             true,
@@ -252,6 +286,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "ChatGPT (app): cache",
             "ChatGPT (app): cache",
+            "ChatGPT (app): caché",
             "~/Library/Caches/com.openai.chat",
             Ai,
             true,
@@ -260,6 +295,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Sessões do Codex",
             "Codex sessions",
+            "Sesiones de Codex",
             "~/.codex/sessions",
             Ai,
             false,
@@ -268,6 +304,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Windsurf: cache",
             "Windsurf: cache",
+            "Windsurf: caché",
             "~/Library/Application Support/Windsurf/Cache",
             Ai,
             true,
@@ -276,6 +313,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Windsurf: dados em cache",
             "Windsurf: cached data",
+            "Windsurf: datos en caché",
             "~/Library/Application Support/Windsurf/CachedData",
             Ai,
             true,
@@ -284,6 +322,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Gemini CLI: temporários",
             "Gemini CLI: temp files",
+            "Gemini CLI: archivos temporales",
             "~/.gemini/tmp",
             Ai,
             true,
@@ -292,6 +331,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do PyTorch",
             "PyTorch cache",
+            "Caché de PyTorch",
             "~/.cache/torch",
             Ai,
             false,
@@ -300,12 +340,14 @@ pub fn mac() -> Vec<Location> {
         l(
             "Modelos do Whisper",
             "Whisper models",
+            "Modelos de Whisper",
             "~/.cache/whisper",
             Ai,
             false,
             &[],
         ),
         l(
+            "DiffusionBee",
             "DiffusionBee",
             "DiffusionBee",
             "~/.diffusionbee",
@@ -317,6 +359,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Xcode: DerivedData",
             "Xcode: DerivedData",
+            "Xcode: DerivedData",
             "~/Library/Developer/Xcode/DerivedData",
             Developer,
             true,
@@ -325,6 +368,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Xcode: suporte a iPhone antigo",
             "Xcode: old iOS device support",
+            "Xcode: soporte para iPhone antiguos",
             "~/Library/Developer/Xcode/iOS DeviceSupport",
             Developer,
             false,
@@ -333,6 +377,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Xcode: builds arquivados",
             "Xcode: archives",
+            "Xcode: compilaciones archivadas",
             "~/Library/Developer/Xcode/Archives",
             Developer,
             false,
@@ -341,6 +386,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Simuladores: caches",
             "Simulators: caches",
+            "Simuladores: cachés",
             "~/Library/Developer/CoreSimulator/Caches",
             Developer,
             true,
@@ -349,6 +395,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "VS Code: cache",
             "VS Code: cache",
+            "VS Code: caché",
             "~/Library/Application Support/Code/Cache",
             Developer,
             true,
@@ -357,6 +404,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "VS Code: dados em cache",
             "VS Code: cached data",
+            "VS Code: datos en caché",
             "~/Library/Application Support/Code/CachedData",
             Developer,
             true,
@@ -365,6 +413,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do npm",
             "npm cache",
+            "Caché de npm",
             "~/.npm/_cacache",
             Developer,
             true,
@@ -373,6 +422,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Yarn",
             "Yarn cache",
+            "Caché de Yarn",
             "~/Library/Caches/Yarn",
             Developer,
             true,
@@ -381,6 +431,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Loja do pnpm",
             "pnpm store",
+            "Almacén de pnpm",
             "~/Library/pnpm/store",
             Developer,
             true,
@@ -389,6 +440,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Bun",
             "Bun cache",
+            "Caché de Bun",
             "~/.bun/install/cache",
             Developer,
             true,
@@ -397,6 +449,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do pip",
             "pip cache",
+            "Caché de pip",
             "~/Library/Caches/pip",
             Developer,
             true,
@@ -405,6 +458,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do uv",
             "uv cache",
+            "Caché de uv",
             "~/.cache/uv",
             Developer,
             true,
@@ -413,6 +467,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Homebrew",
             "Homebrew cache",
+            "Caché de Homebrew",
             "~/Library/Caches/Homebrew",
             Developer,
             true,
@@ -421,6 +476,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do CocoaPods",
             "CocoaPods cache",
+            "Caché de CocoaPods",
             "~/Library/Caches/CocoaPods",
             Developer,
             true,
@@ -429,6 +485,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Gradle",
             "Gradle cache",
+            "Caché de Gradle",
             "~/.gradle/caches",
             Developer,
             true,
@@ -437,6 +494,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Cargo",
             "Cargo cache",
+            "Caché de Cargo",
             "~/.cargo/registry/cache",
             Developer,
             true,
@@ -445,6 +503,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache de build do Go",
             "Go build cache",
+            "Caché de compilación de Go",
             "~/Library/Caches/go-build",
             Developer,
             true,
@@ -453,6 +512,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do node-gyp",
             "node-gyp cache",
+            "Caché de node-gyp",
             "~/Library/Caches/node-gyp",
             Developer,
             true,
@@ -461,6 +521,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Navegadores do Playwright",
             "Playwright browsers",
+            "Navegadores de Playwright",
             "~/Library/Caches/ms-playwright",
             Developer,
             false,
@@ -469,6 +530,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do Electron",
             "Electron cache",
+            "Caché de Electron",
             "~/Library/Caches/electron",
             Developer,
             true,
@@ -477,6 +539,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Xcode: suporte a Apple Watch antigo",
             "Xcode: old watchOS device support",
+            "Xcode: soporte para Apple Watch antiguos",
             "~/Library/Developer/Xcode/watchOS DeviceSupport",
             Developer,
             false,
@@ -485,6 +548,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Xcode: suporte a Vision Pro antigo",
             "Xcode: old visionOS device support",
+            "Xcode: soporte para Vision Pro antiguos",
             "~/Library/Developer/Xcode/visionOS DeviceSupport",
             Developer,
             false,
@@ -493,6 +557,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Xcode: prévias do SwiftUI",
             "Xcode: SwiftUI previews",
+            "Xcode: previsualizaciones de SwiftUI",
             "~/Library/Developer/Xcode/UserData/Previews",
             Developer,
             true,
@@ -501,6 +566,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Repositório local do Maven",
             "Maven local repository",
+            "Repositorio local de Maven",
             "~/.m2/repository",
             Developer,
             true,
@@ -509,6 +575,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Pacotes do Dart e Flutter",
             "Dart and Flutter packages",
+            "Paquetes de Dart y Flutter",
             "~/.pub-cache",
             Developer,
             true,
@@ -517,6 +584,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Especificações do CocoaPods",
             "CocoaPods specs",
+            "Especificaciones de CocoaPods",
             "~/.cocoapods/repos",
             Developer,
             true,
@@ -525,6 +593,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Pacotes do NuGet",
             "NuGet packages",
+            "Paquetes de NuGet",
             "~/.nuget/packages",
             Developer,
             true,
@@ -533,6 +602,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Cache do pre-commit",
             "pre-commit cache",
+            "Caché de pre-commit",
             "~/.cache/pre-commit",
             Developer,
             true,
@@ -542,6 +612,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Atualizações antigas de iPhone",
             "Old iPhone updates",
+            "Actualizaciones antiguas de iPhone",
             "~/Library/iTunes/iPhone Software Updates",
             System,
             false,
@@ -550,6 +621,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Atualizações antigas de iPad",
             "Old iPad updates",
+            "Actualizaciones antiguas de iPad",
             "~/Library/iTunes/iPad Software Updates",
             System,
             false,
@@ -558,6 +630,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Relatórios de falhas",
             "Crash reports",
+            "Informes de fallos",
             "~/Library/Logs/DiagnosticReports",
             System,
             true,
@@ -566,6 +639,7 @@ pub fn mac() -> Vec<Location> {
         l(
             "Relatórios de falhas antigos",
             "Old crash reports",
+            "Informes de fallos antiguos",
             "~/Library/Application Support/CrashReporter",
             System,
             true,
@@ -580,6 +654,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Google Chrome",
             "Google Chrome",
+            "Google Chrome",
             "~/AppData/Local/Google/Chrome/User Data/Default/Cache",
             Browsers,
             true,
@@ -588,12 +663,14 @@ pub fn windows() -> Vec<Location> {
         l(
             "Chrome: cache de código",
             "Chrome: code cache",
+            "Chrome: caché de código",
             "~/AppData/Local/Google/Chrome/User Data/Default/Code Cache",
             Browsers,
             true,
             &["Google Chrome", "Chrome"],
         ),
         l(
+            "Microsoft Edge",
             "Microsoft Edge",
             "Microsoft Edge",
             "~/AppData/Local/Microsoft/Edge/User Data/Default/Cache",
@@ -604,12 +681,14 @@ pub fn windows() -> Vec<Location> {
         l(
             "Edge: cache de código",
             "Edge: code cache",
+            "Edge: caché de código",
             "~/AppData/Local/Microsoft/Edge/User Data/Default/Code Cache",
             Browsers,
             true,
             EDGE,
         ),
         l(
+            "Brave",
             "Brave",
             "Brave",
             "~/AppData/Local/BraveSoftware/Brave-Browser/User Data/Default/Cache",
@@ -620,6 +699,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Modelos do Ollama",
             "Ollama models",
+            "Modelos de Ollama",
             "~/.ollama/models",
             Ai,
             false,
@@ -628,6 +708,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do Hugging Face",
             "Hugging Face cache",
+            "Caché de Hugging Face",
             "~/.cache/huggingface",
             Ai,
             false,
@@ -636,6 +717,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Modelos do LM Studio",
             "LM Studio models",
+            "Modelos de LM Studio",
             "~/.lmstudio/models",
             Ai,
             false,
@@ -644,6 +726,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cursor: cache",
             "Cursor: cache",
+            "Cursor: caché",
             "~/AppData/Roaming/Cursor/Cache",
             Ai,
             true,
@@ -652,6 +735,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cursor: dados em cache",
             "Cursor: cached data",
+            "Cursor: datos en caché",
             "~/AppData/Roaming/Cursor/CachedData",
             Ai,
             true,
@@ -660,6 +744,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Claude Code: conversas antigas",
             "Claude Code: old conversations",
+            "Claude Code: conversaciones antiguas",
             "~/.claude/projects",
             Ai,
             false,
@@ -668,6 +753,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Sessões do Codex",
             "Codex sessions",
+            "Sesiones de Codex",
             "~/.codex/sessions",
             Ai,
             false,
@@ -676,6 +762,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do PyTorch",
             "PyTorch cache",
+            "Caché de PyTorch",
             "~/.cache/torch",
             Ai,
             false,
@@ -684,6 +771,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "VS Code: cache",
             "VS Code: cache",
+            "VS Code: caché",
             "~/AppData/Roaming/Code/Cache",
             Developer,
             true,
@@ -692,6 +780,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "VS Code: dados em cache",
             "VS Code: cached data",
+            "VS Code: datos en caché",
             "~/AppData/Roaming/Code/CachedData",
             Developer,
             true,
@@ -700,6 +789,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do npm",
             "npm cache",
+            "Caché de npm",
             "~/AppData/Local/npm-cache/_cacache",
             Developer,
             true,
@@ -708,6 +798,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do Yarn",
             "Yarn cache",
+            "Caché de Yarn",
             "~/AppData/Local/Yarn/Cache",
             Developer,
             true,
@@ -716,6 +807,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do pip",
             "pip cache",
+            "Caché de pip",
             "~/AppData/Local/pip/Cache",
             Developer,
             true,
@@ -724,6 +816,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do uv",
             "uv cache",
+            "Caché de uv",
             "~/AppData/Local/uv/cache",
             Developer,
             true,
@@ -732,6 +825,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do Gradle",
             "Gradle cache",
+            "Caché de Gradle",
             "~/.gradle/caches",
             Developer,
             true,
@@ -740,6 +834,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do Cargo",
             "Cargo cache",
+            "Caché de Cargo",
             "~/.cargo/registry/cache",
             Developer,
             true,
@@ -748,6 +843,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache de build do Go",
             "Go build cache",
+            "Caché de compilación de Go",
             "~/AppData/Local/go-build",
             Developer,
             true,
@@ -756,6 +852,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Navegadores do Playwright",
             "Playwright browsers",
+            "Navegadores de Playwright",
             "~/AppData/Local/ms-playwright",
             Developer,
             false,
@@ -764,6 +861,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Relatórios de falhas",
             "Crash reports",
+            "Informes de fallos",
             "~/AppData/Local/CrashDumps",
             System,
             true,
@@ -772,12 +870,14 @@ pub fn windows() -> Vec<Location> {
         l(
             "Brave: cache de código",
             "Brave: code cache",
+            "Brave: caché de código",
             "~/AppData/Local/BraveSoftware/Brave-Browser/User Data/Default/Code Cache",
             Browsers,
             true,
             &["BraveSoftware", "Brave-Browser"],
         ),
         l(
+            "Vivaldi",
             "Vivaldi",
             "Vivaldi",
             "~/AppData/Local/Vivaldi/User Data/Default/Cache",
@@ -788,6 +888,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Opera",
             "Opera",
+            "Opera",
             "~/AppData/Local/Opera Software/Opera Stable/Cache",
             Browsers,
             true,
@@ -796,6 +897,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache da internet do Windows",
             "Windows internet cache",
+            "Caché de internet de Windows",
             "~/AppData/Local/Microsoft/Windows/INetCache",
             System,
             true,
@@ -804,6 +906,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache de shaders do DirectX",
             "DirectX shader cache",
+            "Caché de sombreadores de DirectX",
             "~/AppData/Local/D3DSCache",
             System,
             true,
@@ -812,6 +915,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache de shaders da NVIDIA",
             "NVIDIA shader cache",
+            "Caché de sombreadores de NVIDIA",
             "~/AppData/Local/NVIDIA/DXCache",
             System,
             true,
@@ -820,6 +924,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache OpenGL da NVIDIA",
             "NVIDIA OpenGL cache",
+            "Caché de OpenGL de NVIDIA",
             "~/AppData/Local/NVIDIA/GLCache",
             System,
             true,
@@ -828,6 +933,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache de shaders da AMD",
             "AMD shader cache",
+            "Caché de sombreadores de AMD",
             "~/AppData/Local/AMD/DxCache",
             System,
             true,
@@ -836,6 +942,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Relatórios de erro arquivados",
             "Archived error reports",
+            "Informes de errores archivados",
             "~/AppData/Local/Microsoft/Windows/WER/ReportArchive",
             System,
             true,
@@ -844,6 +951,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Discord: cache",
             "Discord: cache",
+            "Discord: caché",
             "~/AppData/Roaming/discord/Cache",
             System,
             true,
@@ -852,6 +960,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Slack: cache",
             "Slack: cache",
+            "Slack: caché",
             "~/AppData/Roaming/Slack/Cache",
             System,
             true,
@@ -860,6 +969,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Spotify: músicas em cache",
             "Spotify: cached music",
+            "Spotify: música en caché",
             "~/AppData/Local/Spotify/Storage",
             System,
             true,
@@ -868,6 +978,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Modelos do LM Studio",
             "LM Studio models",
+            "Modelos de LM Studio",
             "~/.cache/lm-studio/models",
             Ai,
             false,
@@ -876,6 +987,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do NuGet",
             "NuGet cache",
+            "Caché de NuGet",
             "~/AppData/Local/NuGet/v3-cache",
             Developer,
             true,
@@ -884,6 +996,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Pacotes do NuGet",
             "NuGet packages",
+            "Paquetes de NuGet",
             "~/.nuget/packages",
             Developer,
             true,
@@ -892,6 +1005,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Loja do pnpm",
             "pnpm store",
+            "Almacén de pnpm",
             "~/AppData/Local/pnpm/store",
             Developer,
             true,
@@ -900,6 +1014,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do Bun",
             "Bun cache",
+            "Caché de Bun",
             "~/.bun/install/cache",
             Developer,
             true,
@@ -908,6 +1023,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Repositório do Maven",
             "Maven repository",
+            "Repositorio de Maven",
             "~/.m2/repository",
             Developer,
             true,
@@ -916,6 +1032,7 @@ pub fn windows() -> Vec<Location> {
         l(
             "Cache do Electron",
             "Electron cache",
+            "Caché de Electron",
             "~/AppData/Local/electron/Cache",
             Developer,
             true,
@@ -929,12 +1046,14 @@ pub fn linux() -> Vec<Location> {
         l(
             "Google Chrome",
             "Google Chrome",
+            "Google Chrome",
             "~/.cache/google-chrome",
             Browsers,
             true,
             &["google-chrome", "bin:google-chrome"],
         ),
         l(
+            "Firefox",
             "Firefox",
             "Firefox",
             "~/.cache/mozilla",
@@ -945,6 +1064,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Modelos do Ollama",
             "Ollama models",
+            "Modelos de Ollama",
             "~/.ollama/models",
             Ai,
             false,
@@ -953,6 +1073,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do Hugging Face",
             "Hugging Face cache",
+            "Caché de Hugging Face",
             "~/.cache/huggingface",
             Ai,
             false,
@@ -961,6 +1082,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Claude Code: conversas antigas",
             "Claude Code: old conversations",
+            "Claude Code: conversaciones antiguas",
             "~/.claude/projects",
             Ai,
             false,
@@ -969,6 +1091,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Sessões do Codex",
             "Codex sessions",
+            "Sesiones de Codex",
             "~/.codex/sessions",
             Ai,
             false,
@@ -977,6 +1100,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do PyTorch",
             "PyTorch cache",
+            "Caché de PyTorch",
             "~/.cache/torch",
             Ai,
             false,
@@ -985,6 +1109,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do npm",
             "npm cache",
+            "Caché de npm",
             "~/.npm/_cacache",
             Developer,
             true,
@@ -993,6 +1118,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do pip",
             "pip cache",
+            "Caché de pip",
             "~/.cache/pip",
             Developer,
             true,
@@ -1001,6 +1127,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do uv",
             "uv cache",
+            "Caché de uv",
             "~/.cache/uv",
             Developer,
             true,
@@ -1009,6 +1136,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do Gradle",
             "Gradle cache",
+            "Caché de Gradle",
             "~/.gradle/caches",
             Developer,
             true,
@@ -1017,6 +1145,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do Cargo",
             "Cargo cache",
+            "Caché de Cargo",
             "~/.cargo/registry/cache",
             Developer,
             true,
@@ -1025,12 +1154,14 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache de build do Go",
             "Go build cache",
+            "Caché de compilación de Go",
             "~/.cache/go-build",
             Developer,
             true,
             &[],
         ),
         l(
+            "Chromium",
             "Chromium",
             "Chromium",
             "~/.cache/chromium",
@@ -1046,12 +1177,14 @@ pub fn linux() -> Vec<Location> {
         l(
             "Brave",
             "Brave",
+            "Brave",
             "~/.cache/BraveSoftware",
             Browsers,
             true,
             &["brave-browser", "bin:brave-browser"],
         ),
         l(
+            "Microsoft Edge",
             "Microsoft Edge",
             "Microsoft Edge",
             "~/.cache/microsoft-edge",
@@ -1062,12 +1195,14 @@ pub fn linux() -> Vec<Location> {
         l(
             "Vivaldi",
             "Vivaldi",
+            "Vivaldi",
             "~/.cache/vivaldi",
             Browsers,
             true,
             &["vivaldi-stable", "bin:vivaldi"],
         ),
         l(
+            "Opera",
             "Opera",
             "Opera",
             "~/.cache/opera",
@@ -1078,6 +1213,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Miniaturas",
             "Thumbnails",
+            "Miniaturas",
             "~/.cache/thumbnails",
             System,
             true,
@@ -1086,6 +1222,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache de shaders do Mesa",
             "Mesa shader cache",
+            "Caché de sombreadores de Mesa",
             "~/.cache/mesa_shader_cache",
             System,
             true,
@@ -1094,6 +1231,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache OpenGL da NVIDIA",
             "NVIDIA OpenGL cache",
+            "Caché de OpenGL de NVIDIA",
             "~/.cache/nvidia/GLCache",
             System,
             true,
@@ -1102,6 +1240,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Discord: cache",
             "Discord: cache",
+            "Discord: caché",
             "~/.config/discord/Cache",
             System,
             true,
@@ -1110,6 +1249,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Slack: cache",
             "Slack: cache",
+            "Slack: caché",
             "~/.config/Slack/Cache",
             System,
             true,
@@ -1118,6 +1258,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Spotify: músicas em cache",
             "Spotify: cached music",
+            "Spotify: música en caché",
             "~/.cache/spotify",
             System,
             true,
@@ -1126,6 +1267,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "VS Code: cache",
             "VS Code: cache",
+            "VS Code: caché",
             "~/.config/Code/Cache",
             Developer,
             true,
@@ -1134,6 +1276,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "VS Code: dados em cache",
             "VS Code: cached data",
+            "VS Code: datos en caché",
             "~/.config/Code/CachedData",
             Developer,
             true,
@@ -1142,6 +1285,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cursor: cache",
             "Cursor: cache",
+            "Cursor: caché",
             "~/.config/Cursor/Cache",
             Ai,
             true,
@@ -1150,6 +1294,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cursor: dados em cache",
             "Cursor: cached data",
+            "Cursor: datos en caché",
             "~/.config/Cursor/CachedData",
             Ai,
             true,
@@ -1158,6 +1303,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Modelos do LM Studio",
             "LM Studio models",
+            "Modelos de LM Studio",
             "~/.lmstudio/models",
             Ai,
             false,
@@ -1166,6 +1312,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do JetBrains",
             "JetBrains cache",
+            "Caché de JetBrains",
             "~/.cache/JetBrains",
             Developer,
             true,
@@ -1174,6 +1321,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do Yarn",
             "Yarn cache",
+            "Caché de Yarn",
             "~/.cache/yarn",
             Developer,
             true,
@@ -1182,6 +1330,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Loja do pnpm",
             "pnpm store",
+            "Almacén de pnpm",
             "~/.local/share/pnpm/store",
             Developer,
             true,
@@ -1190,6 +1339,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do Bun",
             "Bun cache",
+            "Caché de Bun",
             "~/.bun/install/cache",
             Developer,
             true,
@@ -1198,6 +1348,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Repositório do Maven",
             "Maven repository",
+            "Repositorio de Maven",
             "~/.m2/repository",
             Developer,
             true,
@@ -1206,6 +1357,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Navegadores do Playwright",
             "Playwright browsers",
+            "Navegadores de Playwright",
             "~/.cache/ms-playwright",
             Developer,
             true,
@@ -1214,6 +1366,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do Electron",
             "Electron cache",
+            "Caché de Electron",
             "~/.cache/electron",
             Developer,
             true,
@@ -1222,6 +1375,7 @@ pub fn linux() -> Vec<Location> {
         l(
             "Cache do node-gyp",
             "node-gyp cache",
+            "Caché de node-gyp",
             "~/.cache/node-gyp",
             Developer,
             true,
@@ -1282,11 +1436,11 @@ pub fn installer_extensions() -> &'static [&'static str] {
     }
 }
 
-fn rule(value: &str, pt: &str, en: &str, lang: Lang) -> Rule {
+fn rule(value: &str, pt: &str, en: &str, es: &str, lang: Lang) -> Rule {
     Rule {
         kind: RuleKind::Path,
         value: value.into(),
-        note: lang.tr(pt, en).into(),
+        note: lang.tr(pt, en, es).into(),
     }
 }
 
@@ -1297,17 +1451,25 @@ pub fn default_rules(lang: Lang) -> Vec<Rule> {
             "~/Documents",
             "Documentos nunca entram na busca",
             "Documents are never scanned",
+            "Los documentos nunca se analizan",
             lang,
         ),
         rule(
             "~/Desktop",
             "Mesa nunca entra na busca",
             "Desktop is never scanned",
+            "El escritorio nunca se analiza",
             lang,
         ),
-        rule("~/Pictures", "Fotos e imagens", "Photos and pictures", lang),
-        rule("~/Movies", "Vídeos", "Videos", lang),
-        rule("~/Music", "Música", "Music", lang),
+        rule(
+            "~/Pictures",
+            "Fotos e imagens",
+            "Photos and pictures",
+            "Fotos e imágenes",
+            lang,
+        ),
+        rule("~/Movies", "Vídeos", "Videos", "Videos", lang),
+        rule("~/Music", "Música", "Music", "Música", lang),
     ];
     if cfg!(target_os = "macos") {
         list.extend([
@@ -1315,76 +1477,103 @@ pub fn default_rules(lang: Lang) -> Vec<Rule> {
                 "~/Library/Mobile Documents",
                 "iCloud Drive",
                 "iCloud Drive",
+                "iCloud Drive",
                 lang,
             ),
-            rule("~/Library/Mail", "Mail", "Mail", lang),
-            rule("~/Library/Messages", "Mensagens", "Messages", lang),
-            rule("~/Library/Keychains", "Chaves e senhas", "Keychains", lang),
+            rule("~/Library/Mail", "Mail", "Mail", "Mail", lang),
+            rule(
+                "~/Library/Messages",
+                "Mensagens",
+                "Messages",
+                "Mensajes",
+                lang,
+            ),
+            rule(
+                "~/Library/Keychains",
+                "Chaves e senhas",
+                "Keychains",
+                "Llaveros",
+                lang,
+            ),
         ]);
     }
     if cfg!(windows) {
         list.extend([
-            rule("~/Videos", "Vídeos", "Videos", lang),
-            rule("~/OneDrive", "OneDrive", "OneDrive", lang),
+            rule("~/Videos", "Vídeos", "Videos", "Videos", lang),
+            rule("~/OneDrive", "OneDrive", "OneDrive", "OneDrive", lang),
             rule(
                 "~/AppData/Roaming/Microsoft/Credentials",
                 "Senhas salvas",
                 "Saved credentials",
+                "Credenciales guardadas",
                 lang,
             ),
             rule(
                 "~/AppData/Roaming/Microsoft/Protect",
                 "Chaves de criptografia do Windows",
                 "Windows encryption keys",
+                "Claves de cifrado de Windows",
                 lang,
             ),
             rule(
                 "~/AppData/Roaming/Microsoft/Crypto",
                 "Certificados e chaves",
                 "Certificates and keys",
+                "Certificados y claves",
                 lang,
             ),
             rule(
                 "~/AppData/Roaming/Thunderbird",
                 "E-mails do Thunderbird",
                 "Thunderbird mail",
+                "Correo de Thunderbird",
                 lang,
             ),
             rule(
                 "~/AppData/Roaming/Mozilla",
                 "Perfis do Firefox",
                 "Firefox profiles",
+                "Perfiles de Firefox",
                 lang,
             ),
         ]);
     }
     if cfg!(all(unix, not(target_os = "macos"))) {
         list.extend([
-            rule("~/Videos", "Vídeos", "Videos", lang),
+            rule("~/Videos", "Vídeos", "Videos", "Videos", lang),
             rule(
                 "~/.local/share/keyrings",
                 "Chaves e senhas",
                 "Keyrings",
+                "Llaveros",
                 lang,
             ),
             rule(
                 "~/.password-store",
                 "Senhas do pass",
                 "pass passwords",
+                "Contraseñas de pass",
                 lang,
             ),
             rule(
                 "~/.thunderbird",
                 "E-mails do Thunderbird",
                 "Thunderbird mail",
+                "Correo de Thunderbird",
                 lang,
             ),
-            rule("~/.mozilla", "Perfis do Firefox", "Firefox profiles", lang),
+            rule(
+                "~/.mozilla",
+                "Perfis do Firefox",
+                "Firefox profiles",
+                "Perfiles de Firefox",
+                lang,
+            ),
         ]);
     }
     list.extend([
-        rule("~/.ssh", "Chaves SSH", "SSH keys", lang),
-        rule("~/.gnupg", "Chaves GPG", "GPG keys", lang),
+        rule("~/.ssh", "Chaves SSH", "SSH keys", "Claves SSH", lang),
+        rule("~/.gnupg", "Chaves GPG", "GPG keys", "Claves GPG", lang),
     ]);
     if cfg!(target_os = "macos") {
         list.extend([
@@ -1392,12 +1581,14 @@ pub fn default_rules(lang: Lang) -> Vec<Rule> {
                 "~/Library/Application Support/AddressBook",
                 "Contatos",
                 "Contacts",
+                "Contactos",
                 lang,
             ),
             rule(
                 "~/Library/Application Support/MobileSync",
                 "Backups do iPhone",
                 "iPhone backups",
+                "Copias de seguridad del iPhone",
                 lang,
             ),
         ]);
@@ -1438,7 +1629,9 @@ mod tests {
         for list in [mac(), windows(), linux()] {
             for loc in list {
                 assert!(loc.path.starts_with("~/"), "{}", loc.path);
-                assert!(!loc.name_pt.is_empty() && !loc.name_en.is_empty());
+                assert!(
+                    !loc.name_pt.is_empty() && !loc.name_en.is_empty() && !loc.name_es.is_empty()
+                );
             }
         }
         assert!(app_support_owners("Slack").is_some());
