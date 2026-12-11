@@ -34,6 +34,7 @@ enum Tokens {
     enum Typography {
         static let title: CGFloat = 26
         static let hero: CGFloat = 48
+        static let heading: CGFloat = 18
         static let section: CGFloat = 15
         static let body: CGFloat = 13
         static let callout: CGFloat = 12

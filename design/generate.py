@@ -3,7 +3,9 @@
 
 The Mac app (Swift) and the Windows/Linux app (desktop/, Rust) read the same
 colors and sizes from tokens.json. Rust reads it at build time (desktop/build.rs);
-Swift gets this generated file. Run it after changing tokens.json:
+Swift gets this generated file. The "neutral" colors are only read by desktop/:
+macOS already gives the Mac app its window, text and separator colors.
+Run it after changing tokens.json:
 
     python3 design/generate.py          # write the file
     python3 design/generate.py --check  # fail if the file is out of date
