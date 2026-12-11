@@ -146,35 +146,29 @@ struct SidebarView: View {
 
 struct DiskUsage: View {
     @EnvironmentObject private var model: AppModel
-
-    private var usage: (used: Int64, total: Int64)? {
-        // The build's smoke test sets this to make the slow reading easy to see.
-        if let seconds = Double(ProcessInfo.processInfo.environment["ALLCLEAN_TEST_SLOW_DISK"] ?? "") {
-            Thread.sleep(forTimeInterval: min(seconds, 30))
-        }
-        let url = URL(fileURLWithPath: "/")
-        guard let v = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey,
-                                                        .volumeAvailableCapacityForImportantUsageKey]),
-              let total = v.volumeTotalCapacity,
-              let free = v.volumeAvailableCapacityForImportantUsage else { return nil }
-        return (Int64(total) - free, Int64(total))
-    }
+    @ObservedObject private var space = DiskSpace.shared
 
     var body: some View {
-        if let usage {
-            let fraction = Double(usage.used) / Double(max(usage.total, 1))
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(tr("Disco", "Disk")).font(.caption).foregroundStyle(.secondary)
-                Text(tr("\(Fmt.bytes(usage.total - usage.used)) livres de \(Fmt.bytes(usage.total))",
-                        "\(Fmt.bytes(usage.total - usage.used)) free of \(Fmt.bytes(usage.total))"))
-                    .font(.callout)
-                    .monospacedDigit()
-                ProgressView(value: fraction)
-                    .tint(fraction > 0.9 ? .orange : .brand)
-                    .accessibilityLabel(Text(tr("Espaço usado", "Space used")))
+        Group {
+            if let usage = space.usage {
+                let used = usage.total - usage.free
+                let fraction = Double(used) / Double(max(usage.total, 1))
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(tr("Disco", "Disk")).font(.caption).foregroundStyle(.secondary)
+                    Text(tr("\(Fmt.bytes(usage.free)) livres de \(Fmt.bytes(usage.total))",
+                            "\(Fmt.bytes(usage.free)) free of \(Fmt.bytes(usage.total))"))
+                        .font(.callout)
+                        .monospacedDigit()
+                    ProgressView(value: fraction)
+                        .tint(fraction > 0.9 ? .orange : .brand)
+                        .accessibilityLabel(Text(tr("Espaço usado", "Space used")))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(model.lastScan)
         }
+        // Read again after a scan and after anything goes to the Trash (each one shows a toast).
+        .onAppear { space.refresh() }
+        .onChange(of: model.lastScan) { space.refresh() }
+        .onChange(of: model.toast) { space.refresh() }
     }
 }
