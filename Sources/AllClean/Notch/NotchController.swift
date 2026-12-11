@@ -70,6 +70,9 @@ final class NotchController {
             .environmentObject(SettingsStore.shared)
         let hover = HoverView { [weak self] inside in self?.hoverChanged(inside) }
         let host = NSHostingView(rootView: content)
+        // The panel's frame is set by hand below. Without this the hosting view also tries to
+        // size the panel from the content, and the two can keep undoing each other.
+        host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
         hover.addSubview(host)
         NSLayoutConstraint.activate([
