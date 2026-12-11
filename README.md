@@ -94,7 +94,7 @@ O AllClean é de código aberto, e toda ajuda é bem-vinda.
 
 ## Licença
 
-[MIT](LICENSE). Feito por [Hugo Masuki](https://github.com/muchhugo).
+[MIT](LICENSE). Feito por [Hugo Masuk](https://github.com/muchhugo).
 
 ---
 
@@ -147,4 +147,4 @@ Found a bug or have an idea? [Open an issue](https://github.com/muchhugo/AllClea
 
 ### License
 
-[MIT](LICENSE). Made by [Hugo Masuki](https://github.com/muchhugo).
+[MIT](LICENSE). Made by [Hugo Masuk](https://github.com/muchhugo).

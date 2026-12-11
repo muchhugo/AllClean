@@ -101,7 +101,7 @@ struct AboutView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
             VStack(spacing: Space.xs) {
-                Text(tr("Feito por Hugo Masuki", "Made by Hugo Masuki")).font(.body.weight(.medium))
+                Text(tr("Feito por Hugo Masuk", "Made by Hugo Masuk")).font(.body.weight(.medium))
                 Link("github.com/muchhugo/AllClean", destination: Self.repository)
             }
             Text(tr("Licença MIT", "MIT License"))
