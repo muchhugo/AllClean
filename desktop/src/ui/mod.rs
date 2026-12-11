@@ -111,7 +111,7 @@ impl Root {
         let mut nav = div()
             .id("sidebar-list")
             .role(Role::Navigation)
-            .aria_label(tr("Seções", "Sections"))
+            .aria_label(tr("Seções", "Sections", "Secciones"))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -123,12 +123,12 @@ impl Root {
                 "nav-overview",
                 Page::Overview,
                 Icon::Gauge,
-                tr("Visão geral", "Overview"),
+                tr("Visão geral", "Overview", "Resumen"),
                 self.total(),
                 theme,
                 cx,
             ))
-            .child(section(tr("Limpeza", "Cleanup")));
+            .child(section(tr("Limpeza", "Cleanup", "Limpieza")));
         for category in CATEGORIES {
             nav = nav.child(self.nav_row(
                 SharedString::from(format!("nav-{category:?}")),
@@ -141,22 +141,22 @@ impl Root {
             ));
         }
         nav = nav
-            .child(section(tr("Ferramentas", "Tools")))
+            .child(section(tr("Ferramentas", "Tools", "Herramientas")))
             .child(self.nav_row(
                 "nav-large",
                 Page::LargeFiles,
                 Icon::FileLarge,
-                tr("Arquivos grandes", "Large files"),
+                tr("Arquivos grandes", "Large files", "Archivos grandes"),
                 0,
                 theme,
                 cx,
             ))
-            .child(section(tr("Proteção", "Protection")))
+            .child(section(tr("Proteção", "Protection", "Protección")))
             .child(self.nav_row(
                 "nav-protection",
                 Page::Protection,
                 Icon::Shield,
-                tr("Nunca apagar", "Never delete"),
+                tr("Nunca apagar", "Never delete", "Nunca borrar"),
                 0,
                 theme,
                 cx,
@@ -195,7 +195,7 @@ impl Root {
                 "nav-settings",
                 Page::Settings,
                 Icon::Settings,
-                tr("Ajustes", "Settings"),
+                tr("Ajustes", "Settings", "Ajustes"),
                 0,
                 theme,
                 cx,
@@ -288,17 +288,18 @@ impl Root {
                         div()
                             .text_size(px(text_size::CAPTION))
                             .text_color(theme.text_secondary)
-                            .child(tr("Disco", "Disk")),
+                            .child(tr("Disco", "Disk", "Disco")),
                     )
                     .child(div().text_size(px(text_size::CALLOUT)).child(tr(
                         &format!("{} livres de {}", i18n::bytes(free), i18n::bytes(total)),
                         &format!("{} free of {}", i18n::bytes(free), i18n::bytes(total)),
+                        &format!("{} libres de {}", i18n::bytes(free), i18n::bytes(total)),
                     )))
                     .child(
                         div()
                             .id("disk-bar")
                             .role(Role::ProgressIndicator)
-                            .aria_label(tr("Espaço usado", "Space used"))
+                            .aria_label(tr("Espaço usado", "Space used", "Espacio usado"))
                             .aria_numeric_value((fraction * 100.0).round() as f64)
                             .w_full()
                             .h(px(space::XS + 1.0))

@@ -42,11 +42,11 @@ impl Root {
                                 .child(
                                     div().flex_1().text_size(px(text_size::CALLOUT)).child(tr(
                                         "A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
-                                        "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.",
+                                        "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.", "El análisis no terminó. Inténtalo de nuevo; si sigue pasando, abre un issue en el GitHub del proyecto.",
                                     )),
                                 )
                                 .child(
-                                    kit::button("retry-scan", tr("Analisar de novo", "Scan again"), Kind::Secondary, true, theme)
+                                    kit::button("retry-scan", tr("Analisar de novo", "Scan again", "Analizar de nuevo"), Kind::Secondary, true, theme)
                                         .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
                                 ),
                         )
@@ -60,12 +60,16 @@ impl Root {
     fn scan_button(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let label = if self.never_scanned() {
             if cfg!(windows) {
-                tr("Analisar o PC", "Scan this PC")
+                tr("Analisar o PC", "Scan this PC", "Analizar este PC")
             } else {
-                tr("Analisar o computador", "Scan this computer")
+                tr(
+                    "Analisar o computador",
+                    "Scan this computer",
+                    "Analizar este equipo",
+                )
             }
         } else {
-            tr("Analisar de novo", "Scan again")
+            tr("Analisar de novo", "Scan again", "Analizar de nuevo")
         };
         kit::button_with_icon(
             "scan",
@@ -101,12 +105,12 @@ impl Root {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(tr(
                                 "Encontre o que você pode mover à Lixeira",
-                                &format!("Find what you can move to the {}", crate::app::trash_name_en()),
+                                &format!("Find what you can move to the {}", crate::app::trash_name_en()), &format!("Encuentra lo que puedes mover a la {}", crate::app::trash_name_es()),
                             )),
                     )
                     .child(div().text_color(theme.text_secondary).child(tr(
                         "O AllClean olha caches, restos de apps, pastas de projetos e Downloads. Nada é removido sem a sua confirmação.",
-                        "AllClean looks at caches, app leftovers, project folders and Downloads. Nothing is removed without your confirmation.",
+                        "AllClean looks at caches, app leftovers, project folders and Downloads. Nothing is removed without your confirmation.", "AllClean revisa cachés, restos de apps, carpetas de proyectos y Descargas. No se elimina nada sin tu confirmación.",
                     )))
                     .child(div().pt(px(space::S)).flex().child(self.scan_button(theme, cx))),
             )
@@ -114,9 +118,13 @@ impl Root {
 
     fn results(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = if self.scanning {
-            tr("Analisando", "Scanning")
+            tr("Analisando", "Scanning", "Analizando")
         } else {
-            tr("Espaço que dá para liberar", "Space you can free")
+            tr(
+                "Espaço que dá para liberar",
+                "Space you can free",
+                "Espacio que puedes liberar",
+            )
         };
         let total = i18n::bytes(self.total());
         let big = if self.scanning {
@@ -140,7 +148,7 @@ impl Root {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .child(if self.progress.is_empty() {
-                            tr("Começando…", "Starting…")
+                            tr("Começando…", "Starting…", "Empezando…")
                         } else {
                             self.progress.clone()
                         }),
@@ -151,6 +159,7 @@ impl Root {
                 .aria_label(tr(
                     &format!("{total} para liberar"),
                     &format!("{total} can be freed"),
+                    &format!("{total} para liberar"),
                 ))
                 .text_size(px(text_size::HERO))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -160,7 +169,7 @@ impl Root {
         let action = if self.scanning {
             kit::button(
                 "cancel-scan",
-                tr("Cancelar", "Cancel"),
+                tr("Cancelar", "Cancel", "Cancelar"),
                 Kind::Secondary,
                 true,
                 theme,
@@ -211,6 +220,11 @@ impl Root {
                                         i18n::relative(last),
                                         self.last_scan_secs
                                     ),
+                                    &format!(
+                                        "Último análisis {}, en {} s.",
+                                        i18n::relative(last),
+                                        self.last_scan_secs
+                                    ),
                                 )),
                         )
                     }),
@@ -224,6 +238,10 @@ impl Root {
                         &format!(
                             "Nothing leaves unless you choose it. What you check goes to the {}.",
                             crate::app::trash_name_en()
+                        ),
+                        &format!(
+                            "No se va nada sin que lo elijas. Lo que marques va a la {}.",
+                            crate::app::trash_name_es()
                         ),
                     )),
             )
@@ -257,12 +275,17 @@ impl Root {
         let trailing = if self.scanning && size == 0 {
             "…".to_string()
         } else if count == 0 {
-            tr("Nada encontrado", "Nothing found")
+            tr("Nada encontrado", "Nothing found", "No se encontró nada")
         } else {
             format!(
                 "{} · {}",
                 i18n::bytes(size),
-                i18n::count(count, ("item", "itens"), ("item", "items"))
+                i18n::count(
+                    count,
+                    ("item", "itens"),
+                    ("item", "items"),
+                    ("elemento", "elementos"),
+                )
             )
         };
         let title = category_title(category);
@@ -273,7 +296,11 @@ impl Root {
             .tab_stop(true)
             .role(Role::Button)
             .aria_label(SharedString::from(format!("{title}, {trailing}")))
-            .aria_description(tr("Abre a lista de itens", "Opens the item list"))
+            .aria_description(tr(
+                "Abre a lista de itens",
+                "Opens the item list",
+                "Abre la lista de elementos",
+            ))
             .border_1()
             .border_color(gpui::transparent_black())
             .focus_visible(|s| s.border_color(theme.brand))

@@ -29,11 +29,15 @@ impl Root {
                 .flex_col()
                 .gap(px(space::XL))
                 .child(kit::page_header(
-                    tr("Nunca apagar", "Never delete"),
+                    tr("Nunca apagar", "Never delete", "Nunca borrar"),
                     tr(
                         "O que estiver aqui nunca aparece na análise e nunca vai para a Lixeira.",
                         &format!(
                             "Anything here never shows up in a scan and never goes to the {}.",
+                            trash_name()
+                        ),
+                        &format!(
+                            "Lo que esté aquí nunca aparece en un análisis y nunca va a la {}.",
                             trash_name()
                         ),
                     ),
@@ -50,7 +54,11 @@ impl Root {
                 div()
                     .p(px(space::L))
                     .text_color(theme.text_secondary)
-                    .child(tr("A lista está vazia.", "The list is empty.")),
+                    .child(tr(
+                        "A lista está vazia.",
+                        "The list is empty.",
+                        "La lista está vacía.",
+                    )),
             );
         }
         for (index, rule) in self.settings.rules.iter().enumerate() {
@@ -58,11 +66,11 @@ impl Root {
                 rules = rules.child(div().pl(px(44.0)).child(kit::divider(theme)));
             }
             let kind_label = if rule.is_default {
-                tr("Padrão", "Default")
+                tr("Padrão", "Default", "Predeterminado")
             } else if rule.kind == RuleKind::Path {
-                tr("Pasta", "Folder")
+                tr("Pasta", "Folder", "Carpeta")
             } else {
-                tr("Padrão de nome", "Name pattern")
+                tr("Padrão de nome", "Name pattern", "Patrón de nombre")
             };
             let glyph = if rule.kind == RuleKind::Path {
                 Icon::Folder
@@ -109,6 +117,7 @@ impl Root {
                             tr(
                                 &format!("Tirar {} da lista", rule.value),
                                 &format!("Remove {} from the list", rule.value),
+                                &format!("Quitar {} de la lista", rule.value),
                             ),
                             theme,
                         )
@@ -126,7 +135,11 @@ impl Root {
                 kit::button_with_icon(
                     "add-protected",
                     Icon::Plus,
-                    tr("Adicionar pasta ou arquivo…", "Add folder or file…"),
+                    tr(
+                        "Adicionar pasta ou arquivo…",
+                        "Add folder or file…",
+                        "Añadir carpeta o archivo…",
+                    ),
                     Kind::Secondary,
                     true,
                     theme,
@@ -136,7 +149,11 @@ impl Root {
             .child(
                 kit::button(
                     "restore-defaults",
-                    tr("Restaurar padrões", "Restore defaults"),
+                    tr(
+                        "Restaurar padrões",
+                        "Restore defaults",
+                        "Restaurar predeterminados",
+                    ),
                     Kind::Secondary,
                     true,
                     theme,
@@ -152,7 +169,7 @@ impl Root {
             .child(
                 kit::button(
                     "add-pattern",
-                    tr("Adicionar", "Add"),
+                    tr("Adicionar", "Add", "Añadir"),
                     Kind::Secondary,
                     true,
                     theme,
@@ -171,6 +188,7 @@ impl Root {
                     tr(
                         &format!("Pular o que mudou nos últimos {days} dias"),
                         &format!("Skip what changed in the last {days} days"),
+                        &format!("Omitir lo que cambió en los últimos {days} días"),
                     ),
                     theme,
                 )
@@ -178,7 +196,7 @@ impl Root {
                     div()
                         .id("skip-days")
                         .role(Role::SpinButton)
-                        .aria_label(tr("Dias", "Days"))
+                        .aria_label(tr("Dias", "Days", "Días"))
                         .aria_numeric_value(days as f64)
                         .aria_min_numeric_value(0.0)
                         .aria_max_numeric_value(MAX_SKIP_DAYS as f64)
@@ -189,7 +207,7 @@ impl Root {
                             kit::icon_button(
                                 "days-minus",
                                 Icon::Minus,
-                                tr("Menos um dia", "One day less"),
+                                tr("Menos um dia", "One day less", "Un día menos"),
                                 theme,
                             )
                             .on_click(
@@ -208,7 +226,7 @@ impl Root {
                             kit::icon_button(
                                 "days-plus",
                                 Icon::Plus,
-                                tr("Mais um dia", "One day more"),
+                                tr("Mais um dia", "One day more", "Un día más"),
                                 theme,
                             )
                             .on_click(
@@ -223,6 +241,7 @@ impl Root {
                     tr(
                         "Pular worktrees com mudanças não salvas no git",
                         "Skip worktrees with uncommitted git changes",
+                        "Omitir worktrees con cambios sin confirmar en git",
                     ),
                     theme,
                 )
@@ -230,7 +249,11 @@ impl Root {
                     kit::switch(
                         "skip-dirty",
                         self.settings.skip_dirty_worktrees,
-                        tr("Pular worktrees com mudanças", "Skip dirty worktrees"),
+                        tr(
+                            "Pular worktrees com mudanças",
+                            "Skip dirty worktrees",
+                            "Omitir worktrees con cambios",
+                        ),
                         theme,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_dirty_worktrees(cx))),
@@ -242,6 +265,7 @@ impl Root {
                     tr(
                         "Pular caches de apps abertos agora",
                         "Skip caches of apps open right now",
+                        "Omitir cachés de apps abiertas ahora",
                     ),
                     theme,
                 )
@@ -249,19 +273,26 @@ impl Root {
                     kit::switch(
                         "skip-running",
                         self.settings.skip_running_apps,
-                        tr("Pular apps abertos", "Skip open apps"),
+                        tr(
+                            "Pular apps abertos",
+                            "Skip open apps",
+                            "Omitir apps abiertas",
+                        ),
                         theme,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_running_apps(cx))),
                 ),
             )
             .child(kit::divider(theme))
-            .child(setting_row(tr("Ao limpar", "When cleaning"), theme).child(
-                div().text_color(theme.text_secondary).child(tr(
-                    "Sempre vai para a Lixeira",
-                    &format!("Always goes to the {}", trash_name()),
-                )),
-            ));
+            .child(
+                setting_row(tr("Ao limpar", "When cleaning", "Al limpiar"), theme).child(
+                    div().text_color(theme.text_secondary).child(tr(
+                        "Sempre vai para a Lixeira",
+                        &format!("Always goes to the {}", trash_name()),
+                        &format!("Siempre va a la {}", trash_name()),
+                    )),
+                ),
+            );
 
         let mut roots = kit::panel(theme).flex().flex_col().overflow_hidden();
         if self.settings.dev_roots.is_empty() {
@@ -269,7 +300,11 @@ impl Root {
                 div()
                     .p(px(space::L))
                     .text_color(theme.text_secondary)
-                    .child(tr("Nenhuma pasta de projetos.", "No project folders.")),
+                    .child(tr(
+                        "Nenhuma pasta de projetos.",
+                        "No project folders.",
+                        "Ninguna carpeta de proyectos.",
+                    )),
             );
         }
         for (index, root) in self.settings.dev_roots.iter().enumerate() {
@@ -304,6 +339,7 @@ impl Root {
                             tr(
                                 &format!("Tirar {root} da lista"),
                                 &format!("Remove {root} from the list"),
+                                &format!("Quitar {root} de la lista"),
                             ),
                             theme,
                         )
@@ -327,17 +363,17 @@ impl Root {
                     &format!(
                         "AllClean skips everything here and also refuses to move these items to the {}.",
                         trash_name()
-                    ),
+                    ), &format!("AllClean omite todo lo que esté aquí y también se niega a mover estos elementos a la {}.", trash_name()),
                 ),
                 theme,
             ))
             .child(div().pt(px(space::L)).child(kit::section_label(
-                tr("Proteções automáticas", "Automatic protections"),
+                tr("Proteções automáticas", "Automatic protections", "Protecciones automáticas"),
                 theme,
             )))
             .child(automatic)
             .child(div().pt(px(space::L)).child(kit::section_label(
-                tr("Pastas de projetos", "Project folders"),
+                tr("Pastas de projetos", "Project folders", "Carpetas de proyectos"),
                 theme,
             )))
             .child(roots)
@@ -346,7 +382,7 @@ impl Root {
                     kit::button_with_icon(
                         "add-dev-root",
                         Icon::Plus,
-                        tr("Adicionar pasta de projetos…", "Add project folder…"),
+                        tr("Adicionar pasta de projetos…", "Add project folder…", "Añadir carpeta de proyectos…"),
                         Kind::Secondary,
                         true,
                         theme,
@@ -357,7 +393,7 @@ impl Root {
             .child(kit::footnote(
                 tr(
                     "Onde procurar worktrees velhas e node_modules parados. Pastas que não existem são ignoradas.",
-                    "Where to look for stale worktrees and idle node_modules. Folders that don't exist are skipped.",
+                    "Where to look for stale worktrees and idle node_modules. Folders that don't exist are skipped.", "Dónde buscar worktrees viejos y node_modules sin uso. Las carpetas que no existen se omiten.",
                 ),
                 theme,
             ))

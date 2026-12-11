@@ -29,9 +29,9 @@ impl Appearance {
 
     pub fn title(self) -> String {
         match self {
-            Appearance::System => tr("Automático", "Automatic"),
-            Appearance::Light => tr("Claro", "Light"),
-            Appearance::Dark => tr("Escuro", "Dark"),
+            Appearance::System => tr("Automático", "Automatic", "Automático"),
+            Appearance::Light => tr("Claro", "Light", "Claro"),
+            Appearance::Dark => tr("Escuro", "Dark", "Oscuro"),
         }
     }
 }
@@ -180,6 +180,7 @@ impl Settings {
             note: tr(
                 "Padrão de nome, vale em qualquer pasta",
                 "Name pattern, applies anywhere",
+                "Patrón de nombre, vale en cualquier carpeta",
             ),
             is_default: false,
         });

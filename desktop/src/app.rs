@@ -156,12 +156,21 @@ impl Progress {
 impl Root {
     pub fn new(cx: &mut Context<Self>) -> Root {
         let settings = Settings::load();
-        let search =
-            cx.new(|cx| TextInput::new(tr("Buscar", "Search"), tr("Buscar", "Search"), cx));
+        let search = cx.new(|cx| {
+            TextInput::new(
+                tr("Buscar", "Search", "Buscar"),
+                tr("Buscar", "Search", "Buscar"),
+                cx,
+            )
+        });
         let pattern = cx.new(|cx| {
             TextInput::new(
-                tr("Padrão de nome, ex.: *.psd", "Name pattern, e.g. *.psd"),
-                tr("Padrão de nome", "Name pattern"),
+                tr(
+                    "Padrão de nome, ex.: *.psd",
+                    "Name pattern, e.g. *.psd",
+                    "Patrón de nombre, p. ej.: *.psd",
+                ),
+                tr("Padrão de nome", "Name pattern", "Patrón de nombre"),
                 cx,
             )
         });
@@ -305,7 +314,7 @@ impl Root {
         self.scan_cancel = Some(cancel.clone());
         self.scanning = true;
         self.scan_failed = false;
-        self.progress = tr("Começando…", "Starting…");
+        self.progress = tr("Começando…", "Starting…", "Empezando…");
         let settings = self.settings.clone();
         let started = Instant::now();
 
@@ -370,7 +379,14 @@ impl Root {
         self.scan_generation += 1;
         self.scanning = false;
         self.progress.clear();
-        self.show_toast(tr("Análise cancelada.", "Scan cancelled."), cx);
+        self.show_toast(
+            tr(
+                "Análise cancelada.",
+                "Scan cancelled.",
+                "Análisis cancelado.",
+            ),
+            cx,
+        );
     }
 
     pub fn set_selected(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
@@ -499,6 +515,7 @@ impl Root {
         let note = tr(
             &format!("Adicionado por você em {}", i18n::today()),
             &format!("Added by you on {}", i18n::today()),
+            &format!("Añadido por ti el {}", i18n::today()),
         );
         self.settings.protect_path(&PathBuf::from(path), note);
         self.settings.save();
@@ -508,6 +525,7 @@ impl Root {
             tr(
                 &format!("{name} não vai mais aparecer."),
                 &format!("{name} won't show up again."),
+                &format!("{name} ya no aparecerá."),
             ),
             cx,
         );
@@ -544,6 +562,7 @@ impl Root {
                 let note = tr(
                     &format!("Adicionado por você em {}", i18n::today()),
                     &format!("Added by you on {}", i18n::today()),
+                    &format!("Añadido por ti el {}", i18n::today()),
                 );
                 this.settings.protect_path(&path, note);
             }
@@ -909,12 +928,18 @@ pub fn trash_message(freed: u64, not_moved: usize) -> String {
     let mut message = tr(
         &format!("{} foram para a Lixeira.", i18n::bytes(freed)),
         &format!("{} moved to the {}.", i18n::bytes(freed), trash_name_en()),
+        &format!(
+            "Se movieron {} a la {}.",
+            i18n::bytes(freed),
+            trash_name_es()
+        ),
     );
     if not_moved > 0 {
         message.push(' ');
         message.push_str(&tr(
             &format!("{not_moved} itens não puderam ser movidos."),
             &format!("{not_moved} items couldn't be moved."),
+            &format!("{not_moved} elementos no se pudieron mover."),
         ));
     }
     message
@@ -929,26 +954,43 @@ pub fn trash_name_en() -> &'static str {
     }
 }
 
+/// "Papelera de reciclaje" on Windows, "Papelera" elsewhere.
+pub fn trash_name_es() -> &'static str {
+    if cfg!(windows) {
+        "Papelera de reciclaje"
+    } else {
+        "Papelera"
+    }
+}
+
 pub fn trash_name() -> String {
-    tr("Lixeira", trash_name_en())
+    tr("Lixeira", trash_name_en(), trash_name_es())
 }
 
 pub fn file_manager() -> String {
     if cfg!(windows) {
-        tr("Explorador de Arquivos", "File Explorer")
+        tr(
+            "Explorador de Arquivos",
+            "File Explorer",
+            "Explorador de archivos",
+        )
     } else {
-        tr("gerenciador de arquivos", "file manager")
+        tr(
+            "gerenciador de arquivos",
+            "file manager",
+            "administrador de archivos",
+        )
     }
 }
 
 pub fn category_title(category: Category) -> String {
     match category {
-        Category::System => tr("Lixo do sistema", "System junk"),
-        Category::Browsers => tr("Navegadores", "Browsers"),
-        Category::Ai => tr("Ferramentas de IA", "AI tools"),
-        Category::Orphans => tr("Apps removidos", "Removed apps"),
-        Category::Developer => tr("Desenvolvimento", "Developer"),
-        Category::OldFiles => tr("Arquivos antigos", "Old files"),
+        Category::System => tr("Lixo do sistema", "System junk", "Basura del sistema"),
+        Category::Browsers => tr("Navegadores", "Browsers", "Navegadores"),
+        Category::Ai => tr("Ferramentas de IA", "AI tools", "Herramientas de IA"),
+        Category::Orphans => tr("Apps removidos", "Removed apps", "Apps eliminadas"),
+        Category::Developer => tr("Desenvolvimento", "Developer", "Desarrollo"),
+        Category::OldFiles => tr("Arquivos antigos", "Old files", "Archivos antiguos"),
     }
 }
 
@@ -957,26 +999,32 @@ pub fn category_subtitle(category: Category) -> String {
         Category::System => tr(
             "Caches de apps, logs e arquivos temporários.",
             "App caches, logs and temporary files.",
+            "Cachés de apps, registros y archivos temporales.",
         ),
         Category::Browsers => tr(
             "Cache dos navegadores. Favoritos, senhas e histórico ficam.",
             "Browser caches. Bookmarks, passwords and history stay.",
+            "Cachés de los navegadores. Los marcadores, las contraseñas y el historial se quedan.",
         ),
         Category::Ai => tr(
             "Modelos, caches e pastas de ferramentas de IA que ficaram para trás.",
             "Models, caches and folders left behind by AI tools.",
+            "Modelos, cachés y carpetas que dejaron atrás las herramientas de IA.",
         ),
         Category::Orphans => tr(
             "Pastas de apps que não estão mais instalados.",
             "Folders from apps that are no longer installed.",
+            "Carpetas de apps que ya no están instaladas.",
         ),
         Category::Developer => tr(
             "Worktrees velhas, node_modules parados e caches de pacotes e editores.",
             "Stale worktrees, idle node_modules, package and editor caches.",
+            "Worktrees viejos, node_modules sin uso y cachés de paquetes y editores.",
         ),
         Category::OldFiles => tr(
             "Instaladores e arquivos grandes esquecidos em Downloads.",
             "Installers and big forgotten files in Downloads.",
+            "Instaladores y archivos grandes olvidados en Descargas.",
         ),
     }
 }

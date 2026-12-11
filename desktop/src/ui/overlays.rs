@@ -41,11 +41,16 @@ impl Root {
                 .child(div().flex_1().child(tr(
                     &format!("O AllClean {} já saiu.", release.version),
                     &format!("AllClean {} is out.", release.version),
+                    &format!("AllClean {} ya está disponible.", release.version),
                 )))
                 .child(
                     kit::button(
                         "banner-download",
-                        tr("Baixar no GitHub", "Download on GitHub"),
+                        tr(
+                            "Baixar no GitHub",
+                            "Download on GitHub",
+                            "Descargar en GitHub",
+                        ),
                         Kind::Primary,
                         true,
                         theme,
@@ -56,7 +61,7 @@ impl Root {
                     kit::icon_button(
                         "banner-close",
                         Icon::X,
-                        tr("Fechar aviso", "Close notice"),
+                        tr("Fechar aviso", "Close notice", "Cerrar aviso"),
                         theme,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -107,12 +112,23 @@ impl Root {
         };
         let size = i18n::bytes(size);
         let what = match confirm {
-            Confirm::Items => i18n::count(count, ("item", "itens"), ("item", "items")),
-            Confirm::LargeFiles => i18n::count(count, ("arquivo", "arquivos"), ("file", "files")),
+            Confirm::Items => i18n::count(
+                count,
+                ("item", "itens"),
+                ("item", "items"),
+                ("elemento", "elementos"),
+            ),
+            Confirm::LargeFiles => i18n::count(
+                count,
+                ("arquivo", "arquivos"),
+                ("file", "files"),
+                ("archivo", "archivos"),
+            ),
         };
         let title = tr(
             &format!("Mover {what} à Lixeira?"),
             &format!("Move {what} to the {}?", trash_name()),
+            &format!("¿Mover {what} a la {}?", trash_name()),
         );
         let message = match confirm {
             Confirm::Items => tr(
@@ -125,6 +141,11 @@ impl Root {
                     trash_name(),
                     file_manager()
                 ),
+                &format!(
+                    "Los elementos seleccionados se moverán a la {0}. Puedes restaurarlos desde el {1}. El espacio en disco se libera cuando se vacía la {0}.",
+                    trash_name(),
+                    file_manager()
+                ),
             ),
             Confirm::LargeFiles => tr(
                 &format!(
@@ -133,6 +154,11 @@ impl Root {
                 ),
                 &format!(
                     "The selected files will be moved to the {}. You can restore them from the {}.",
+                    trash_name(),
+                    file_manager()
+                ),
+                &format!(
+                    "Los archivos seleccionados se moverán a la {}. Puedes restaurarlos desde el {}.",
                     trash_name(),
                     file_manager()
                 ),
@@ -183,7 +209,7 @@ impl Root {
                                     .child(
                                         kit::button(
                                             "confirm-cancel",
-                                            tr("Cancelar", "Cancel"),
+                                            tr("Cancelar", "Cancel", "Cancelar"),
                                             Kind::Secondary,
                                             true,
                                             theme,
@@ -201,6 +227,7 @@ impl Root {
                                             tr(
                                                 &format!("Mover {size} à Lixeira"),
                                                 &format!("Move {size} to the {}", trash_name()),
+                                                &format!("Mover {size} a la {}", trash_name()),
                                             ),
                                             Kind::Danger,
                                             true,
@@ -261,23 +288,27 @@ pub(super) fn title_bar(theme: &Theme, window: &Window) -> impl IntoElement {
             }
         })
         .child(
-            control("win-min", Icon::Minus, tr("Minimizar", "Minimize"))
-                .on_click(|_, window, _| window.minimize_window()),
+            control(
+                "win-min",
+                Icon::Minus,
+                tr("Minimizar", "Minimize", "Minimizar"),
+            )
+            .on_click(|_, window, _| window.minimize_window()),
         )
         .child(
             control(
                 "win-max",
                 Icon::Square,
                 if maximized {
-                    tr("Restaurar", "Restore")
+                    tr("Restaurar", "Restore", "Restaurar")
                 } else {
-                    tr("Maximizar", "Maximize")
+                    tr("Maximizar", "Maximize", "Maximizar")
                 },
             )
             .on_click(|_, window, _| window.zoom_window()),
         )
         .child(
-            control("win-close", Icon::X, tr("Fechar", "Close"))
+            control("win-close", Icon::X, tr("Fechar", "Close", "Cerrar"))
                 .on_click(|_, window, _| window.remove_window()),
         )
 }

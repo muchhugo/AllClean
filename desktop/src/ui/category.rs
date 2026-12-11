@@ -51,9 +51,9 @@ impl Root {
                     kit::button(
                         "select-all",
                         if all_on {
-                            tr("Desmarcar todos", "Deselect all")
+                            tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
                         } else {
-                            tr("Marcar todos", "Select all")
+                            tr("Marcar todos", "Select all", "Marcar todo")
                         },
                         Kind::Secondary,
                         true,
@@ -74,19 +74,25 @@ impl Root {
                     },
                 ))
             };
-        let mut chips = kit::segments("filters", tr("Mostrar", "Show"), theme).child(filter_chip(
-            "filter-all",
-            tr(
-                &format!("Todos ({})", all.len()),
-                &format!("All ({})", all.len()),
-            ),
-            Filter::All,
-            cx,
-        ));
+        let mut chips =
+            kit::segments("filters", tr("Mostrar", "Show", "Mostrar"), theme).child(filter_chip(
+                "filter-all",
+                tr(
+                    &format!("Todos ({})", all.len()),
+                    &format!("All ({})", all.len()),
+                    &format!("Todos ({})", all.len()),
+                ),
+                Filter::All,
+                cx,
+            ));
         if has_old {
             chips = chips.child(filter_chip(
                 "filter-old",
-                tr("Sem uso há tempo", "Unused for a while"),
+                tr(
+                    "Sem uso há tempo",
+                    "Unused for a while",
+                    "Sin usar desde hace tiempo",
+                ),
                 Filter::Unused,
                 cx,
             ));
@@ -94,7 +100,11 @@ impl Root {
         if has_gone {
             chips = chips.child(filter_chip(
                 "filter-gone",
-                tr("De apps removidos", "From removed apps"),
+                tr(
+                    "De apps removidos",
+                    "From removed apps",
+                    "De apps eliminadas",
+                ),
                 Filter::Removed,
                 cx,
             ));
@@ -123,19 +133,20 @@ impl Root {
             if self.scanning {
                 message
                     .child(kit::spinner("category-spinner", theme))
-                    .child(tr("Analisando…", "Scanning…"))
+                    .child(tr("Analisando…", "Scanning…", "Analizando…"))
                     .into_any_element()
             } else if self.never_scanned() {
                 message
                     .child(tr(
                         "Analise o computador para ver o que há aqui.",
                         "Scan this computer to see what is here.",
+                        "Analiza este equipo para ver qué hay aquí.",
                     ))
                     .child(
                         kit::button_with_icon(
                             "category-scan",
                             Icon::Search,
-                            tr("Analisar agora", "Scan now"),
+                            tr("Analisar agora", "Scan now", "Analizar ahora"),
                             kit::Kind::Secondary,
                             true,
                             theme,
@@ -148,6 +159,7 @@ impl Root {
                     .child(tr(
                         &format!("Nenhum item com “{query}”."),
                         &format!("No items match “{query}”."),
+                        &format!("Ningún elemento coincide con “{query}”."),
                     ))
                     .into_any_element()
             } else {
@@ -155,6 +167,7 @@ impl Root {
                     .child(tr(
                         "Nenhum item encontrado nesta categoria.",
                         "No items found in this category.",
+                        "No se encontraron elementos en esta categoría.",
                     ))
                     .into_any_element()
             }
@@ -190,6 +203,11 @@ impl Root {
                     ),
                     &format!(
                         "Goes to the {}. You can restore it from the {}.",
+                        trash_name(),
+                        file_manager()
+                    ),
+                    &format!(
+                        "Va a la {}. Puedes restaurarlo desde el {}.",
                         trash_name(),
                         file_manager()
                     ),
@@ -291,6 +309,7 @@ impl Root {
                     tr(
                         &format!("Mostrar {} na pasta", item.name),
                         &format!("Show {} in its folder", item.name),
+                        &format!("Mostrar {} en su carpeta", item.name),
                     ),
                     theme,
                 )
@@ -306,6 +325,7 @@ impl Root {
                     tr(
                         &format!("Nunca apagar {name}"),
                         &format!("Never delete {name}"),
+                        &format!("Nunca borrar {name}"),
                     ),
                     theme,
                 )
@@ -369,12 +389,16 @@ impl Root {
                             .gap(px(space::S))
                             .px(px(space::M))
                             .child(kit::spinner("trash-spinner", theme))
-                            .child(tr("Movendo…", "Moving…"))
+                            .child(tr("Movendo…", "Moving…", "Moviendo…"))
                             .into_any_element()
                     } else {
                         kit::button(
                             "move-to-trash",
-                            tr("Mover à Lixeira…", &format!("Move to {}…", trash_name())),
+                            tr(
+                                "Mover à Lixeira…",
+                                &format!("Move to {}…", trash_name()),
+                                &format!("Mover a la {}…", trash_name()),
+                            ),
                             Kind::Primary,
                             enabled,
                             theme,

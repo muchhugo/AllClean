@@ -1,4 +1,5 @@
-//! Portuguese when the system is set to Portuguese, English otherwise. Same rule as the Mac app.
+//! Portuguese when the system is set to Portuguese, Spanish when it is set to Spanish,
+//! English otherwise. Same rule as the Mac app.
 
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
@@ -8,27 +9,12 @@ use allclean_engine::Lang;
 static LANG: OnceLock<Lang> = OnceLock::new();
 
 pub fn lang() -> Lang {
-    *LANG.get_or_init(|| {
-        let tag = sys_locale::get_locale().unwrap_or_default();
-        if tag.to_lowercase().starts_with("pt") {
-            Lang::Pt
-        } else {
-            Lang::En
-        }
-    })
-}
-
-pub fn is_pt() -> bool {
-    lang() == Lang::Pt
+    *LANG.get_or_init(|| Lang::from_tag(&sys_locale::get_locale().unwrap_or_default()))
 }
 
 /// Picks the text for the current language.
-pub fn tr(pt: &str, en: &str) -> String {
-    if is_pt() {
-        pt.to_string()
-    } else {
-        en.to_string()
-    }
+pub fn tr(pt: &str, en: &str, es: &str) -> String {
+    lang().tr(pt, en, es).to_string()
 }
 
 /// Like the Mac's ByteCountFormatter: "1,25" and "100", never "100,0".
@@ -39,10 +25,10 @@ fn decimal(value: f64, places: usize) -> String {
     } else {
         &text
     };
-    if is_pt() {
-        text.replace('.', ",")
-    } else {
-        text.to_string()
+    match lang() {
+        // Most Spanish-speaking countries write "1,25" too.
+        Lang::Pt | Lang::Es => text.replace('.', ","),
+        Lang::En => text.to_string(),
     }
 }
 
@@ -65,17 +51,23 @@ pub fn bytes(b: u64) -> String {
 }
 
 /// "1 item" / "3 itens": a count with its noun in singular or plural.
-pub fn count(n: usize, pt: (&str, &str), en: (&str, &str)) -> String {
-    let (one, many) = if is_pt() { pt } else { en };
+pub fn count(n: usize, pt: (&str, &str), en: (&str, &str), es: (&str, &str)) -> String {
+    let (one, many) = match lang() {
+        Lang::Pt => pt,
+        Lang::En => en,
+        Lang::Es => es,
+    };
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// "1 selecionado" / "3 selecionados", "3 selected".
+/// "1 selecionado" / "3 selecionados", "3 selected", "3 seleccionados".
 pub fn selected(count: usize) -> String {
-    match (is_pt(), count) {
-        (true, 1) => "1 selecionado".into(),
-        (true, n) => format!("{n} selecionados"),
-        (false, n) => format!("{n} selected"),
+    match (lang(), count) {
+        (Lang::Pt, 1) => "1 selecionado".into(),
+        (Lang::Pt, n) => format!("{n} selecionados"),
+        (Lang::En, n) => format!("{n} selected"),
+        (Lang::Es, 1) => "1 seleccionado".into(),
+        (Lang::Es, n) => format!("{n} seleccionados"),
     }
 }
 
@@ -83,22 +75,39 @@ pub fn age(days: i64) -> String {
     lang().age(days)
 }
 
-/// "5 minutes ago", "há 5 minutos".
+/// "5 minutes ago", "há 5 minutos", "hace 5 minutos".
 pub fn relative(when: SystemTime) -> String {
     let secs = SystemTime::now()
         .duration_since(when)
         .unwrap_or(Duration::ZERO)
         .as_secs();
-    let (n, pt_one, pt_many, en_one, en_many) = match secs {
-        0..60 => return tr("agora mesmo", "just now"),
-        60..3_600 => (secs / 60, "minuto", "minutos", "minute", "minutes"),
-        3_600..86_400 => (secs / 3_600, "hora", "horas", "hour", "hours"),
-        _ => (secs / 86_400, "dia", "dias", "day", "days"),
+    // Singular and plural of the unit in Portuguese, English and Spanish.
+    let (n, pt, en, es) = match secs {
+        0..60 => return tr("agora mesmo", "just now", "justo ahora"),
+        60..3_600 => (
+            secs / 60,
+            ("minuto", "minutos"),
+            ("minute", "minutes"),
+            ("minuto", "minutos"),
+        ),
+        3_600..86_400 => (
+            secs / 3_600,
+            ("hora", "horas"),
+            ("hour", "hours"),
+            ("hora", "horas"),
+        ),
+        _ => (
+            secs / 86_400,
+            ("dia", "dias"),
+            ("day", "days"),
+            ("día", "días"),
+        ),
     };
-    let one = n == 1;
+    let pick = |(one, many): (&'static str, &'static str)| if n == 1 { one } else { many };
     tr(
-        &format!("há {n} {}", if one { pt_one } else { pt_many }),
-        &format!("{n} {} ago", if one { en_one } else { en_many }),
+        &format!("há {n} {}", pick(pt)),
+        &format!("{n} {} ago", pick(en)),
+        &format!("hace {n} {}", pick(es)),
     )
 }
 
@@ -116,10 +125,14 @@ pub fn today() -> String {
     const EN: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
+    const ES: [&str; 12] = [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+    ];
     let i = (m - 1) as usize;
     tr(
         &format!("{d} de {} de {y}", PT[i]),
         &format!("{} {d}, {y}", EN[i]),
+        &format!("{d} de {} de {y}", ES[i]),
     )
 }
 

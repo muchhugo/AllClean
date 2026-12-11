@@ -21,7 +21,11 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let loading = self.large.phase == Phase::Loading;
-        let mut sizes = kit::segments("min-size", tr("A partir de", "At least"), theme);
+        let mut sizes = kit::segments(
+            "min-size",
+            tr("A partir de", "At least", "A partir de"),
+            theme,
+        );
         for size in LARGE_SIZES {
             sizes = sizes.child(
                 kit::segment(
@@ -34,9 +38,9 @@ impl Root {
             );
         }
         let search_label = if self.large.phase == Phase::Loaded {
-            tr("Buscar de novo", "Search again")
+            tr("Buscar de novo", "Search again", "Buscar de nuevo")
         } else {
-            tr("Buscar", "Search")
+            tr("Buscar", "Search", "Buscar")
         };
         let header = div()
             .px(px(space::XL))
@@ -46,10 +50,10 @@ impl Root {
             .flex_col()
             .gap(px(space::M))
             .child(kit::page_header(
-                tr("Arquivos grandes", "Large files"),
+                tr("Arquivos grandes", "Large files", "Archivos grandes"),
                 tr(
                     "Arquivos grandes na sua pasta pessoal. O que está em Nunca apagar aparece com cadeado e não pode ser movido.",
-                    "Large files in your home folder. Anything in Never delete shows a lock and can't be moved.",
+                    "Large files in your home folder. Anything in Never delete shows a lock and can't be moved.", "Archivos grandes en tu carpeta personal. Lo que está en Nunca borrar aparece con un candado y no se puede mover.",
                 ),
                 theme,
             ))
@@ -79,7 +83,7 @@ impl Root {
                         .overflow_hidden()
                         .text_ellipsis_middle()
                         .child(if self.large.progress.is_empty() {
-                            tr("Procurando…", "Looking…")
+                            tr("Procurando…", "Looking…", "Buscando…")
                         } else {
                             self.large.progress.clone()
                         }),
@@ -88,11 +92,12 @@ impl Root {
                     .child(div().text_color(theme.text).child(tr(
                         "Não deu para terminar a busca.",
                         "The search didn't finish.",
+                        "No se pudo terminar la búsqueda.",
                     )))
                     .child(
                         kit::button(
                             "retry-large",
-                            tr("Tentar de novo", "Try again"),
+                            tr("Tentar de novo", "Try again", "Intentar de nuevo"),
                             Kind::Secondary,
                             true,
                             theme,
@@ -102,10 +107,12 @@ impl Root {
                 Phase::Idle => message.child(tr(
                     "Escolha o tamanho mínimo e busque.",
                     "Pick the minimum size and search.",
+                    "Elige el tamaño mínimo y busca.",
                 )),
                 Phase::Loaded => message.child(tr(
                     "Nenhum arquivo desse tamanho fora das pastas ignoradas.",
                     "No files that large outside the skipped folders.",
+                    "Ningún archivo de ese tamaño fuera de las carpetas omitidas.",
                 )),
             }
             .into_any_element()
@@ -215,7 +222,7 @@ impl Root {
                     div()
                         .id(SharedString::from(format!("lock:{}", file.path)))
                         .role(gpui::Role::Image)
-                        .aria_label(tr("Protegido", "Protected"))
+                        .aria_label(tr("Protegido", "Protected", "Protegido"))
                         .child(kit::icon(Icon::Lock, 14.0, theme.text_secondary)),
                 )
             })
@@ -246,6 +253,7 @@ impl Root {
                     tr(
                         &format!("Mostrar {} na pasta", file.name),
                         &format!("Show {} in its folder", file.name),
+                        &format!("Mostrar {} en su carpeta", file.name),
                     ),
                     theme,
                 )

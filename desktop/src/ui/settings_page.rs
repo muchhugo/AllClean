@@ -20,13 +20,19 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tabs = [
-            (SettingsTab::General, tr("Geral", "General")),
-            (SettingsTab::NeverDelete, tr("Nunca apagar", "Never delete")),
-            (SettingsTab::Updates, tr("Atualizações", "Updates")),
-            (SettingsTab::About, tr("Sobre", "About")),
+            (SettingsTab::General, tr("Geral", "General", "General")),
+            (
+                SettingsTab::NeverDelete,
+                tr("Nunca apagar", "Never delete", "Nunca borrar"),
+            ),
+            (
+                SettingsTab::Updates,
+                tr("Atualizações", "Updates", "Actualizaciones"),
+            ),
+            (SettingsTab::About, tr("Sobre", "About", "Acerca de")),
         ];
-        let mut bar =
-            kit::segments("settings-tabs", tr("Ajustes", "Settings"), theme).role(Role::TabList);
+        let mut bar = kit::segments("settings-tabs", tr("Ajustes", "Settings", "Ajustes"), theme)
+            .role(Role::TabList);
         for (tab, label) in tabs {
             bar = bar.child(
                 kit::segment(
@@ -59,7 +65,7 @@ impl Root {
                         .role(Role::Heading)
                         .text_size(px(text_size::HEADING))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(tr("Ajustes", "Settings")),
+                        .child(tr("Ajustes", "Settings", "Ajustes")),
                 )
                 .child(div().flex().child(bar))
                 .child(content),
@@ -67,7 +73,7 @@ impl Root {
     }
 
     fn general_tab(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut themes = kit::segments("theme-choice", tr("Tema", "Theme"), theme);
+        let mut themes = kit::segments("theme-choice", tr("Tema", "Theme", "Tema"), theme);
         for appearance in Appearance::ALL {
             themes = themes.child(
                 kit::segment(
@@ -86,27 +92,27 @@ impl Root {
             .flex()
             .flex_col()
             .gap(px(space::M))
-            .child(kit::section_label(tr("Aparência", "Appearance"), theme))
+            .child(kit::section_label(tr("Aparência", "Appearance", "Apariencia"), theme))
             .child(
                 kit::panel(theme)
                     .p(px(space::L))
-                    .child(setting_row(tr("Tema", "Theme"), theme).child(themes)),
+                    .child(setting_row(tr("Tema", "Theme", "Tema"), theme).child(themes)),
             )
             .child(div().pt(px(space::M)).child(kit::section_label(
-                tr("Bandeja do sistema", "System tray"),
+                tr("Bandeja do sistema", "System tray", "Bandeja del sistema"),
                 theme,
             )))
             .child(
                 kit::panel(theme).p(px(space::L)).child(
                     setting_row(
-                        tr("Mostrar o AllClean na bandeja", "Show AllClean in the tray"),
+                        tr("Mostrar o AllClean na bandeja", "Show AllClean in the tray", "Mostrar AllClean en la bandeja"),
                         theme,
                     )
                     .child(
                         kit::switch(
                             "show-tray",
                             self.settings.show_tray,
-                            tr("Mostrar na bandeja", "Show in the tray"),
+                            tr("Mostrar na bandeja", "Show in the tray", "Mostrar en la bandeja"),
                             theme,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx))),
@@ -117,12 +123,12 @@ impl Root {
                 if tray_missing {
                     tr(
                         "Esta área de trabalho não tem bandeja do sistema, então o ícone não aparece.",
-                        "This desktop has no system tray, so the icon doesn't show.",
+                        "This desktop has no system tray, so the icon doesn't show.", "Este escritorio no tiene bandeja del sistema, así que el icono no aparece.",
                     )
                 } else {
                     tr(
                         "O ícone mostra quanto dá para liberar. Com ele ligado, fechar a janela deixa o AllClean aberto na bandeja.",
-                        "The icon shows how much you can free. With it on, closing the window keeps AllClean in the tray.",
+                        "The icon shows how much you can free. With it on, closing the window keeps AllClean in the tray.", "El icono muestra cuánto puedes liberar. Si está activado, cerrar la ventana deja AllClean abierto en la bandeja.",
                     )
                 },
                 theme,
@@ -134,19 +140,24 @@ impl Root {
         let status: gpui::AnyElement = match &self.update {
             UpdateStatus::NotChecked => div()
                 .text_color(theme.text_secondary)
-                .child(tr("Ainda não verificado", "Not checked yet"))
+                .child(tr(
+                    "Ainda não verificado",
+                    "Not checked yet",
+                    "Aún no comprobado",
+                ))
                 .into_any_element(),
             UpdateStatus::Checking => div()
                 .flex()
                 .items_center()
                 .gap(px(space::S))
                 .child(kit::spinner("update-spinner", theme))
-                .child(tr("Procurando…", "Checking…"))
+                .child(tr("Procurando…", "Checking…", "Buscando…"))
                 .into_any_element(),
             UpdateStatus::UpToDate => div()
                 .child(tr(
                     "Você está na versão mais nova",
                     "You're on the latest version",
+                    "Tienes la versión más reciente",
                 ))
                 .into_any_element(),
             UpdateStatus::Available(release) => div()
@@ -156,11 +167,16 @@ impl Root {
                 .child(tr(
                     &format!("Versão {} disponível", release.version),
                     &format!("Version {} available", release.version),
+                    &format!("Versión {} disponible", release.version),
                 ))
                 .child(
                     kit::button(
                         "download-update",
-                        tr("Baixar no GitHub", "Download on GitHub"),
+                        tr(
+                            "Baixar no GitHub",
+                            "Download on GitHub",
+                            "Descargar en GitHub",
+                        ),
                         Kind::Primary,
                         true,
                         theme,
@@ -173,6 +189,7 @@ impl Root {
                 .child(tr(
                     "Não deu para falar com o GitHub agora.",
                     "Couldn't reach GitHub right now.",
+                    "No se pudo conectar con GitHub ahora.",
                 ))
                 .into_any_element(),
         };
@@ -187,11 +204,11 @@ impl Root {
                     .flex_col()
                     .gap(px(space::M))
                     .child(
-                        setting_row(tr("Versão instalada", "Installed version"), theme)
+                        setting_row(tr("Versão instalada", "Installed version", "Versión instalada"), theme)
                             .child(div().text_color(theme.text_secondary).child(update::CURRENT)),
                     )
                     .child(kit::divider(theme))
-                    .child(setting_row(tr("Situação", "Status"), theme).child(status))
+                    .child(setting_row(tr("Situação", "Status", "Estado"), theme).child(status))
                     .child(kit::divider(theme))
                     .child(
                         div()
@@ -199,7 +216,7 @@ impl Root {
                             .items_center()
                             .gap(px(space::M))
                             .child(
-                                kit::button("check-now", tr("Procurar agora", "Check now"), Kind::Secondary, !checking, theme)
+                                kit::button("check-now", tr("Procurar agora", "Check now", "Buscar ahora"), Kind::Secondary, !checking, theme)
                                     .when(!checking, |b| {
                                         b.on_click(cx.listener(|this, _, _, cx| this.check_for_update(cx)))
                                     }),
@@ -208,7 +225,7 @@ impl Root {
                                 d.child(kit::footnote(
                                     tr(
                                         &format!("Última vez {}", i18n::relative(when)),
-                                        &format!("Last checked {}", i18n::relative(when)),
+                                        &format!("Last checked {}", i18n::relative(when)), &format!("Última comprobación {}", i18n::relative(when)),
                                     ),
                                     theme,
                                 ))
@@ -218,14 +235,14 @@ impl Root {
             .child(
                 kit::panel(theme).p(px(space::L)).child(
                     setting_row(
-                        tr("Procurar novas versões sozinho", "Check for new versions automatically"),
+                        tr("Procurar novas versões sozinho", "Check for new versions automatically", "Buscar versiones nuevas automáticamente"),
                         theme,
                     )
                     .child(
                         kit::switch(
                             "auto-update-check",
                             self.settings.check_for_updates,
-                            tr("Procurar sozinho", "Check automatically"),
+                            tr("Procurar sozinho", "Check automatically", "Buscar automáticamente"),
                             theme,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_update_checks(cx))),
@@ -235,7 +252,7 @@ impl Root {
             .child(kit::footnote(
                 tr(
                     "O AllClean só pergunta ao GitHub (github.com/muchhugo/AllClean) qual é a versão mais nova. Ele não baixa nem instala nada sozinho.",
-                    "AllClean only asks GitHub (github.com/muchhugo/AllClean) for the newest version. It never downloads or installs anything by itself.",
+                    "AllClean only asks GitHub (github.com/muchhugo/AllClean) for the newest version. It never downloads or installs anything by itself.", "AllClean solo le pregunta a GitHub (github.com/muchhugo/AllClean) cuál es la versión más reciente. Nunca descarga ni instala nada por su cuenta.",
                 ),
                 theme,
             ))
@@ -267,6 +284,11 @@ impl Root {
                     update::CURRENT,
                     env!("ALLCLEAN_ENGINE_VERSION")
                 ),
+                &format!(
+                    "Versión {} · motor {}",
+                    update::CURRENT,
+                    env!("ALLCLEAN_ENGINE_VERSION")
+                ),
             )))
             .child(div().text_color(theme.text_secondary).child(tr(
                 "Limpador de código aberto. Tudo que sai vai para a Lixeira.",
@@ -274,12 +296,16 @@ impl Root {
                     "Open source cleaner. Everything removed goes to the {}.",
                     crate::app::trash_name_en()
                 ),
+                &format!(
+                    "Limpiador de código abierto. Todo lo que se elimina va a la {}.",
+                    crate::app::trash_name_es()
+                ),
             )))
-            .child(
-                div()
-                    .pt(px(space::S))
-                    .child(tr("Feito por Hugo Masuk", "Made by Hugo Masuk")),
-            )
+            .child(div().pt(px(space::S)).child(tr(
+                "Feito por Hugo Masuk",
+                "Made by Hugo Masuk",
+                "Hecho por Hugo Masuk",
+            )))
             .child(
                 div().pt(px(space::S)).flex().gap(px(space::S)).child(
                     kit::button(
@@ -293,6 +319,9 @@ impl Root {
                     .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_PAGE))),
                 ),
             )
-            .child(kit::footnote(tr("Licença MIT", "MIT License"), theme))
+            .child(kit::footnote(
+                tr("Licença MIT", "MIT License", "Licencia MIT"),
+                theme,
+            ))
     }
 }

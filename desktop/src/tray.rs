@@ -75,9 +75,13 @@ impl Drop for Tray {
 
 pub fn total_label(text: &str) -> String {
     if text.is_empty() {
-        tr("Ainda não analisado", "Not scanned yet")
+        tr("Ainda não analisado", "Not scanned yet", "Aún no analizado")
     } else {
-        tr(&format!("{text} para liberar"), &format!("{text} to free"))
+        tr(
+            &format!("{text} para liberar"),
+            &format!("{text} to free"),
+            &format!("{text} para liberar"),
+        )
     }
 }
 
@@ -160,8 +164,12 @@ fn run(inbox: Receiver<Command>) {
 
 fn build(total: &str, events: Sender<Event>) -> Option<Shown> {
     let summary = MenuItem::new(total_label(total), false, None);
-    let open = MenuItem::new(tr("Abrir AllClean", "Open AllClean"), true, None);
-    let quit = MenuItem::new(tr("Sair", "Quit"), true, None);
+    let open = MenuItem::new(
+        tr("Abrir AllClean", "Open AllClean", "Abrir AllClean"),
+        true,
+        None,
+    );
+    let quit = MenuItem::new(tr("Sair", "Quit", "Salir"), true, None);
     let menu = Menu::new();
     menu.append_items(&[&summary, &PredefinedMenuItem::separator(), &open, &quit])
         .ok()?;
