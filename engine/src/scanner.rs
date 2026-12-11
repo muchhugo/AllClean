@@ -337,6 +337,22 @@ impl Scanner<'_, '_> {
         }
     }
 
+    /// Cache folders that Chromium and Electron apps keep inside their Application Support folder.
+    /// Each one is rebuilt by the app; settings, logins and documents live elsewhere in that folder.
+    const APP_CACHE_FOLDERS: &[&str] = &[
+        "Cache",
+        "Code Cache",
+        "GPUCache",
+        "DawnCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+        "GrShaderCache",
+        "ShaderCache",
+        "Service Worker/CacheStorage",
+        "Service Worker/ScriptCache",
+        "Crashpad/completed",
+    ];
+
     // System junk
 
     fn scan_system_junk(&mut self) {
@@ -365,6 +381,8 @@ impl Scanner<'_, '_> {
                     },
                 );
             }
+            self.scan_app_caches();
+            self.scan_container_caches();
             for child in children(&self.home.join("Library/Logs")) {
                 let name = fsutil::file_name(&child);
                 if name.starts_with('.') {
@@ -404,6 +422,93 @@ impl Scanner<'_, '_> {
                     ..Add::default()
                 },
             );
+        }
+    }
+
+    /// Chromium and Electron apps (Slack, Discord, Teams, Notion, Figma and many more) keep
+    /// caches inside their own folder in Application Support. The app builds them again on
+    /// its next launch, and an open app is left alone.
+    fn scan_app_caches(&mut self) {
+        let label = self.tr("cache", "cache");
+        for app in children(&self.home.join("Library/Application Support")) {
+            let name = fsutil::file_name(&app);
+            if name.starts_with('.')
+                || name.to_lowercase().starts_with("com.apple.")
+                || !is_real_dir(&app)
+            {
+                continue;
+            }
+            if self.req.skip_running_apps && self.apps.is_running(&name) {
+                continue;
+            }
+            let display = if apps::looks_like_bundle_id(&name) {
+                apps::friendly_name(&name)
+            } else {
+                name.clone()
+            };
+            for folder in Self::APP_CACHE_FOLDERS {
+                let target = app.join(folder);
+                if is_real_dir(&target) {
+                    self.add(
+                        &target,
+                        format!("{display}: {label}"),
+                        Category::System,
+                        Add {
+                            cache: true,
+                            ..Add::default()
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Apps from the App Store keep their caches inside their container. Reading other
+    /// apps' containers needs Full Disk Access; without it macOS would ask again and again.
+    fn scan_container_caches(&mut self) {
+        if !has_full_disk_access_in(&self.home) {
+            return;
+        }
+        let containers = self.home.join("Library/Containers");
+        // Attachments Mail saved when they were opened. Mail fetches them again when needed,
+        // but they may be the only copy for some accounts, so they are never preselected.
+        let mail = containers.join("com.apple.mail/Data/Library/Mail Downloads");
+        if is_real_dir(&mail) {
+            let name = self.tr(
+                "Anexos baixados pelo Mail",
+                "Attachments downloaded by Mail",
+            );
+            self.add(
+                &mail,
+                name.to_string(),
+                Category::System,
+                Add {
+                    preselect: Some(false),
+                    ..Add::default()
+                },
+            );
+        }
+        for container in children(&containers) {
+            let id = fsutil::file_name(&container);
+            let lower = id.to_lowercase();
+            if lower.starts_with("com.apple.") || lower.starts_with('.') {
+                continue;
+            }
+            if self.req.skip_running_apps && self.apps.is_running(&id) {
+                continue;
+            }
+            let caches = container.join("Data/Library/Caches");
+            if is_real_dir(&caches) {
+                self.add(
+                    &caches,
+                    format!("Cache: {}", apps::friendly_name(&id)),
+                    Category::System,
+                    Add {
+                        cache: true,
+                        ..Add::default()
+                    },
+                );
+            }
         }
     }
 

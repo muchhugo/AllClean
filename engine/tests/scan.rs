@@ -268,3 +268,60 @@ fn finds_firefox_profile_and_flatpak_caches() {
     assert!(!paths.iter().any(|p| p.contains("/data")), "{paths:?}");
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn finds_app_and_container_caches_but_not_their_data() {
+    let (home, temp) = sandbox("app-caches");
+    let support = home.join("Library/Application Support");
+    big_file(&support.join("Slack/Cache/Cache_Data/a"), 2_000_000);
+    big_file(
+        &support.join("Slack/Service Worker/CacheStorage/b"),
+        2_000_000,
+    );
+    big_file(&support.join("Slack/storage/keep"), 2_000_000);
+    // Something Apple keeps is never offered.
+    big_file(&support.join("com.apple.TV/Cache/c"), 2_000_000);
+    // A running app's caches wait.
+    big_file(&support.join("Discord/Cache/d"), 2_000_000);
+    // Containers are read only with Full Disk Access, which this folder stands for.
+    fs::create_dir_all(home.join("Library/Safari")).unwrap();
+    let containers = home.join("Library/Containers");
+    big_file(
+        &containers.join("com.example.Notes/Data/Library/Caches/e"),
+        2_000_000,
+    );
+    big_file(
+        &containers.join("com.example.Notes/Data/Documents/keep"),
+        2_000_000,
+    );
+    big_file(
+        &containers.join("com.apple.mail/Data/Library/Mail Downloads/f.pdf"),
+        2_000_000,
+    );
+    let req = ScanRequest {
+        lang: Lang::En,
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        running: allclean_engine::RunningApps {
+            bundle_ids: vec![],
+            names: vec!["Discord".into()],
+        },
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_: &str| {});
+    let find = |end: &str| result.items.iter().find(|i| i.path.ends_with(end));
+
+    let slack = find("Slack/Cache").expect("Slack cache");
+    assert!(slack.safe_cache && slack.preselect);
+    assert!(find("Service Worker/CacheStorage").is_some());
+    assert!(!result.items.iter().any(|i| i.path.contains("storage")));
+    assert!(find("com.apple.TV/Cache").is_none());
+    assert!(find("Discord/Cache").is_none());
+    let notes = find("com.example.Notes/Data/Library/Caches").expect("container cache");
+    assert!(notes.safe_cache);
+    assert!(!result.items.iter().any(|i| i.path.contains("Documents")));
+    let mail = find("Mail Downloads").expect("Mail attachments");
+    assert!(!mail.preselect && !mail.safe_cache);
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
