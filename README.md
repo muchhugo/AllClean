@@ -51,6 +51,8 @@ open build/AllClean.app
 
 Para rodar em modo de desenvolvimento: `swift run`.
 
+Para publicar uma versão nova, mude o número no arquivo `VERSION` e envie para a `main`. O GitHub Actions compila e cria o release sozinho.
+
 ---
 
 ## English
@@ -90,6 +92,8 @@ open build/AllClean.app
 ```
 
 For development: `swift run`.
+
+To publish a new version, bump the number in `VERSION` and push to `main`. GitHub Actions builds it and creates the release.
 
 ## License
 
