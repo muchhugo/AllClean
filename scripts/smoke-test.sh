@@ -30,6 +30,12 @@ run() {
     sample "$pid" 2 -file "$OUT/$name-sample.txt" >/dev/null 2>&1
     kill "$pid"; wait "$pid" 2>/dev/null
     echo "$name: app still running after $((seconds + 6)) s"
+    # Where the main thread spends its time: an idle app sits in mach_msg inside the run loop.
+    echo "$name: main thread, heaviest frames:"
+    awk '/^Call graph:/{on=1} on&&/Thread_[0-9]+.*main-thread/{t=1} t{print; n++} n>=14{exit}' \
+      "$OUT/$name-sample.txt" | cut -c1-160
+    echo "$name: app log:"
+    grep -E "AllClean (scan|engine)" "$OUT/$name.log" || echo "  (no scan lines)"
   else
     echo "$name: app exited early"
     failed=1
@@ -42,6 +48,20 @@ run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1
 defaults write "$DOMAIN" appearance dark
 run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1
 defaults delete "$DOMAIN" >/dev/null 2>&1
+
+# The disk image: mounts it and lists what the Finder will show.
+DMG="$(ls "$(dirname "$OUT")"/AllClean-*-apple-silicon.dmg 2>/dev/null | head -1)"
+if [ -n "$DMG" ]; then
+  MOUNT="$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')"
+  [ -n "$MOUNT" ] || { echo "DMG did not mount"; exit 1; }
+  echo "DMG mounted at $MOUNT:"
+  ls -la "$MOUNT" "$MOUNT/.background" 2>&1
+  [ -L "$MOUNT/Applications" ] && [ -d "$MOUNT/AllClean.app" ] && [ -f "$MOUNT/.DS_Store" ] \
+    || { echo "DMG is missing the app, the Applications link or the window layout"; failed=1; }
+  open "$MOUNT"; sleep 4; shot "dmg-window"
+  osascript -e 'tell application "Finder" to close every window' 2>/dev/null
+  hdiutil detach "$MOUNT" -quiet || hdiutil detach "$MOUNT" -force -quiet
+fi
 
 sleep 3
 if ls "$REPORTS"/AllClean* >/dev/null 2>&1; then

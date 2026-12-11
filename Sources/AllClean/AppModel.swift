@@ -72,7 +72,10 @@ final class AppModel: ObservableObject {
                 model.scanCancel = nil
                 model.isScanning = false
                 model.progressText = ""
-                if result?.cancelled == true { return }
+                if result?.cancelled == true {
+                    NSLog("AllClean scan cancelled")
+                    return
+                }
                 let found = result?.items ?? []
                 model.scanFailed = result == nil
                 model.items = found
@@ -81,6 +84,7 @@ final class AppModel: ObservableObject {
                 model.lastScan = Date()
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
                 model.updateDockBadge()
+                NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)
             }
         }
     }
