@@ -11,6 +11,11 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
+            HStack(spacing: Space.s) {
+                BrandTile(size: 20)
+                Text("AllClean").font(.headline)
+            }
+            .accessibilityElement(children: .combine)
             QuickSummary()
 
             if !categories.isEmpty {

@@ -80,6 +80,7 @@ struct QuickSummary: View {
             Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.bytes(model.total))
                 .font(.system(size: 30, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .foregroundStyle(Color.brand)
             Group {
                 if model.isScanning {
                     Text(model.progressText.isEmpty ? tr("Procurando…", "Looking…") : model.progressText)

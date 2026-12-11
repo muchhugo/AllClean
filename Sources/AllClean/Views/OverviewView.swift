@@ -70,7 +70,7 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(model.isScanning ? tr("Analisando", "Scanning") : tr("Espaço que dá para liberar", "Space you can free"))
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.brandDeep)
+                .foregroundStyle(.secondary)
             if model.isScanning {
                 HStack(spacing: Space.m) {
                     ProgressView().controlSize(.small)

@@ -69,8 +69,12 @@ struct CategoryListView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(category.title)
-                    .font(.title2.weight(.semibold))
+                Label {
+                    Text(category.title)
+                } icon: {
+                    Image(systemName: category.symbol).foregroundStyle(Color.brand)
+                }
+                .font(.title2.weight(.semibold))
                 Text(category.subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -106,22 +110,21 @@ struct CategoryListView: View {
         .padding(.bottom, Space.s)
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(spacing: Space.s) {
-            Spacer()
-            if model.isScanning {
-                ProgressView().controlSize(.small)
-                Text(tr("Analisando…", "Scanning…")).foregroundStyle(.secondary)
-            } else if !search.isEmpty {
-                Text(tr("Nenhum item com “\(search)”.", "No items match “\(search)”."))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(tr("Nenhum item encontrado nesta categoria.", "No items found in this category."))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
+        if model.isScanning {
+            StatusView(kind: .loading, title: tr("Analisando…", "Scanning…"),
+                       detail: model.progressText.isEmpty ? nil : model.progressText)
+        } else if model.neverScanned {
+            StatusView(kind: .empty, title: tr("Ainda sem análise", "Not scanned yet"),
+                       detail: tr("Analise o Mac para ver o que esta categoria encontra.",
+                                  "Scan this Mac to see what this category finds."),
+                       action: (tr("Analisar o Mac", "Scan this Mac"), { model.scan() }))
+        } else if !search.isEmpty {
+            StatusView(kind: .empty, title: tr("Nenhum item com “\(search)”.", "No items match “\(search)”."))
+        } else {
+            StatusView(kind: .empty, title: tr("Nenhum item encontrado nesta categoria.", "No items found in this category."))
         }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -129,10 +132,13 @@ struct CategoryListView: View {
         if !all.isEmpty {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tr("\(chosen.count) selecionados · \(Fmt.bytes(chosenSize))",
-                            "\(chosen.count) selected · \(Fmt.bytes(chosenSize))"))
-                        .font(.headline)
-                        .monospacedDigit()
+                    HStack(spacing: Space.xs) {
+                        Text(Fmt.bytes(chosenSize))
+                            .foregroundStyle(chosen.isEmpty ? Color.secondary : Color.brand)
+                        Text(tr("· \(chosen.count) selecionados", "· \(chosen.count) selected"))
+                    }
+                    .font(.headline)
+                    .monospacedDigit()
                     Text(tr("Vai para a Lixeira. Dá para restaurar pelo Finder.",
                             "Goes to the Trash. You can restore it from the Finder."))
                         .font(.caption)

@@ -34,29 +34,18 @@ private struct ToolState: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: Space.s) {
-            Spacer()
-            switch phase {
-            case .loading:
-                ProgressView().controlSize(.small)
-                Text(progress.isEmpty ? tr("Procurando…", "Looking…") : progress)
-                    .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 480)
-            case .failed:
-                Text(tr("Não deu para terminar a busca.", "The search didn't finish."))
-                Button(tr("Tentar de novo", "Try again"), action: retry).secondaryButton()
-            case .idle:
-                Text(idleText).foregroundStyle(.secondary)
-            case .loaded:
-                Text(emptyText).foregroundStyle(.secondary)
-            }
-            Spacer()
+        switch phase {
+        case .loading:
+            StatusView(kind: .loading, title: tr("Procurando…", "Looking…"),
+                       detail: progress.isEmpty ? nil : progress)
+        case .failed:
+            StatusView(kind: .failed, title: tr("Não deu para terminar a busca.", "The search didn't finish."),
+                       action: (tr("Tentar de novo", "Try again"), retry))
+        case .idle:
+            StatusView(kind: .empty, title: idleText)
+        case .loaded:
+            StatusView(kind: .empty, title: emptyText)
         }
-        .frame(maxWidth: .infinity)
-        .padding(Space.xl)
     }
 }
 

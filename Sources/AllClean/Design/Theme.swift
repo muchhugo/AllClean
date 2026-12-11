@@ -8,6 +8,8 @@ extension Color {
     static let brandDeep = Color(light: 0x153EBB, dark: 0x2463EB)
     static let brandLight = Color(light: 0xBBD8FF, dark: 0x2A3F6B)
     static let brandIce = Color(light: 0xF5F8FF, dark: 0x16203A)
+    /// The light blue of the logo, for marks drawn on black (the notch).
+    static let brandOnBlack = Color(nsColor: NSColor(hex: 0xBBD8FF))
 
     init(light: UInt32, dark: UInt32) {
         self.init(nsColor: NSColor(name: nil) { appearance in
@@ -169,5 +171,52 @@ struct ShareBar: View {
         }
         .frame(height: 6)
         .accessibilityHidden(true)
+    }
+}
+
+/// Empty, loading and error states: the brush in a pale blue, one line, and at most one action.
+/// The same shape everywhere, so a page with nothing to show still looks like AllClean.
+struct StatusView: View {
+    enum Kind { case empty, loading, failed }
+
+    let kind: Kind
+    let title: String
+    var detail: String? = nil
+    var action: (label: String, perform: () -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: Space.m) {
+            switch kind {
+            case .loading:
+                ProgressView().controlSize(.regular)
+            case .failed:
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+            case .empty:
+                BrandGlyph(color: .brandLight)
+                    .frame(width: 44, height: 44)
+            }
+            Text(title)
+                .font(.body.weight(.medium))
+                .multilineTextAlignment(.center)
+            if let detail {
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 480)
+            }
+            if let action {
+                Button(action.label, action: action.perform)
+                    .secondaryButton()
+            }
+        }
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
     }
 }

@@ -11,10 +11,10 @@ struct NotchView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                BrandGlyph(color: .white)
+                BrandGlyph(color: .brandOnBlack)
                     .frame(width: 16, height: 16)
                 Spacer(minLength: state.notchSize.width)
-                Text(model.isScanning && model.items.isEmpty ? "…" : Fmt.short(model.total))
+                Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.short(model.total))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
