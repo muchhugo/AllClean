@@ -8,36 +8,46 @@ struct OverviewView: View {
         CleanCategory.allCases.map { model.total(in: $0) }.max() ?? 0
     }
 
+    /// Before the first scan the start card sits in the middle of the window.
+    private var showsWelcome: Bool { model.neverScanned && !model.isScanning }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
-                summary
-                if model.scanFailed && !model.isScanning {
-                    Notice(symbol: "exclamationmark.triangle",
-                           text: tr("A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
-                                    "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub."),
-                           action: tr("Analisar de novo", "Scan again")) { model.scan() }
-                }
-                if !model.hasFullDiskAccess && !model.isScanning {
-                    Notice(symbol: "lock",
-                           text: tr("Sem Acesso Total ao Disco, o AllClean não vê os caches do Safari, do Mail e de alguns apps.",
-                                    "Without Full Disk Access, AllClean can't see Safari, Mail and some app caches."),
-                           action: tr("Abrir Ajustes", "Open Settings")) { model.openFullDiskAccessSettings() }
-                }
-                if !model.neverScanned || model.isScanning {
-                    categories
-                }
+        GeometryReader { window in
+            ScrollView {
+                content
+                    .padding(Space.xxl)
+                    .frame(maxWidth: 820)
+                    // Centered across the window, so both sides keep the same margin.
+                    .frame(maxWidth: .infinity, minHeight: showsWelcome ? window.size.height : nil)
             }
-            .padding(Space.xxl)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(tr("Visão geral", "Overview"))
     }
 
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            summary
+            if model.scanFailed && !model.isScanning {
+                Notice(symbol: "exclamationmark.triangle",
+                       text: tr("A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
+                                "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub."),
+                       action: tr("Analisar de novo", "Scan again")) { model.scan() }
+            }
+            if !model.hasFullDiskAccess && !model.isScanning {
+                Notice(symbol: "lock",
+                       text: tr("Sem Acesso Total ao Disco, o AllClean não vê os caches do Safari, do Mail e de alguns apps.",
+                                "Without Full Disk Access, AllClean can't see Safari, Mail and some app caches."),
+                       action: tr("Abrir Ajustes", "Open Settings")) { model.openFullDiskAccessSettings() }
+            }
+            if !showsWelcome {
+                categories
+            }
+        }
+    }
+
     @ViewBuilder
     private var summary: some View {
-        if model.neverScanned && !model.isScanning {
+        if showsWelcome {
             welcome
         } else {
             results
