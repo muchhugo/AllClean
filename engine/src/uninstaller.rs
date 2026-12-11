@@ -1,0 +1,185 @@
+//! Lists installed apps with the files they keep in the user's Library, so an app
+//! and its leftovers can go to the Trash together. Only matches exact names and
+//! bundle ids: a folder that merely looks related is never offered.
+
+use crate::model::{AppsRequest, AppsResult};
+
+pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsResult {
+    platform::list_apps(request, progress)
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+
+    use crate::apps::normalize;
+    use crate::fsutil;
+    use crate::model::{AppsRequest, AppsResult, InstalledApp, Leftover};
+    use crate::options::Exclusions;
+
+    /// Vendor folders shared by several apps. Never offered on a name match.
+    const SHARED_NAMES: &[&str] = &[
+        "apple",
+        "google",
+        "microsoft",
+        "adobe",
+        "jetbrains",
+        "mozilla",
+    ];
+
+    struct Bundle {
+        path: PathBuf,
+        name: String,
+        bundle_id: String,
+        version: Option<String>,
+    }
+
+    pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsResult {
+        let home = request
+            .home
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(fsutil::home);
+        let exclusions = Exclusions::new(&request.rules, &home);
+        let roots: Vec<PathBuf> = if request.app_dirs.is_empty() {
+            vec![PathBuf::from("/Applications"), home.join("Applications")]
+        } else {
+            request.app_dirs.iter().map(PathBuf::from).collect()
+        };
+        let own_id = request.own_bundle_id.to_lowercase();
+        let running_ids: HashSet<String> = request
+            .running
+            .bundle_ids
+            .iter()
+            .map(|s| s.to_lowercase())
+            .collect();
+
+        let mut bundles = Vec::new();
+        for root in &roots {
+            collect_bundles(root, 1, &mut bundles);
+        }
+
+        let mut apps = Vec::new();
+        for bundle in bundles {
+            let id = bundle.bundle_id.to_lowercase();
+            if id.is_empty() || id.starts_with("com.apple.") || id == own_id {
+                continue;
+            }
+            if exclusions.is_excluded(&bundle.path) {
+                continue;
+            }
+            progress(&bundle.name);
+            let (size, _) = fsutil::measure(&bundle.path);
+            let leftovers: Vec<Leftover> = leftover_paths(&home, &bundle)
+                .into_iter()
+                .filter(|p| !exclusions.is_excluded(p))
+                .map(|p| Leftover {
+                    size: fsutil::measure(&p).0,
+                    path: p.to_string_lossy().into_owned(),
+                })
+                .collect();
+            let leftover_size = leftovers.iter().map(|l| l.size).sum();
+            apps.push(InstalledApp {
+                path: bundle.path.to_string_lossy().into_owned(),
+                running: running_ids.contains(&id),
+                name: bundle.name,
+                bundle_id: bundle.bundle_id,
+                version: bundle.version,
+                size,
+                leftovers,
+                leftover_size,
+            });
+        }
+        apps.sort_by_key(|a| std::cmp::Reverse(a.size + a.leftover_size));
+        AppsResult {
+            apps,
+            supported: true,
+        }
+    }
+
+    fn collect_bundles(dir: &Path, depth: u32, out: &mut Vec<Bundle>) {
+        for p in fsutil::children(dir) {
+            if fsutil::file_name(&p).starts_with('.') {
+                continue;
+            }
+            if fsutil::extension(&p) == "app" {
+                if let Some(bundle) = read_bundle(&p) {
+                    out.push(bundle);
+                }
+            } else if depth > 0 && fsutil::is_real_dir(&p) {
+                collect_bundles(&p, depth - 1, out);
+            }
+        }
+    }
+
+    fn read_bundle(path: &Path) -> Option<Bundle> {
+        if !fsutil::is_real_dir(path) {
+            return None;
+        }
+        let info = plist::Value::from_file(path.join("Contents/Info.plist")).ok()?;
+        let dict = info.as_dictionary()?;
+        let text = |key: &str| dict.get(key).and_then(|v| v.as_string()).map(str::to_owned);
+        let stem = path.file_stem()?.to_string_lossy().into_owned();
+        Some(Bundle {
+            path: path.to_path_buf(),
+            name: text("CFBundleDisplayName")
+                .or_else(|| text("CFBundleName"))
+                .unwrap_or(stem),
+            bundle_id: text("CFBundleIdentifier")?,
+            version: text("CFBundleShortVersionString"),
+        })
+    }
+
+    fn leftover_paths(home: &Path, bundle: &Bundle) -> Vec<PathBuf> {
+        let lib = home.join("Library");
+        let id = bundle.bundle_id.as_str();
+        let mut candidates = vec![
+            lib.join("Application Support").join(id),
+            lib.join("Caches").join(id),
+            lib.join("Containers").join(id),
+            lib.join("Application Scripts").join(id),
+            lib.join("HTTPStorages").join(id),
+            lib.join("HTTPStorages").join(format!("{id}.binarycookies")),
+            lib.join("WebKit").join(id),
+            lib.join("Logs").join(id),
+            lib.join("Cookies").join(format!("{id}.binarycookies")),
+            lib.join("Preferences").join(format!("{id}.plist")),
+            lib.join("Saved Application State")
+                .join(format!("{id}.savedState")),
+        ];
+        let by_host = lib.join("Preferences/ByHost");
+        let prefix = format!("{id}.");
+        candidates.extend(fsutil::children(&by_host).into_iter().filter(|p| {
+            let name = fsutil::file_name(p);
+            name.starts_with(&prefix) && name.ends_with(".plist")
+        }));
+
+        let name_key = normalize(&bundle.name);
+        if name_key.len() >= 3 && !SHARED_NAMES.contains(&name_key.as_str()) {
+            for folder in ["Application Support", "Caches", "Logs"] {
+                candidates.extend(
+                    fsutil::children(&lib.join(folder))
+                        .into_iter()
+                        .filter(|p| normalize(&fsutil::file_name(p)) == name_key),
+                );
+            }
+        }
+
+        let mut seen = HashSet::new();
+        candidates
+            .into_iter()
+            .filter(|p| fsutil::exists(p))
+            .filter(|p| seen.insert(p.clone()))
+            .collect()
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    use crate::model::{AppsRequest, AppsResult};
+
+    pub fn list_apps(_request: &AppsRequest, _progress: &mut dyn FnMut(&str)) -> AppsResult {
+        AppsResult::default()
+    }
+}

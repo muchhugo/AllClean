@@ -120,6 +120,12 @@ pub struct TrashTarget {
 #[serde(rename_all = "camelCase", default)]
 pub struct TrashRequest {
     pub items: Vec<TrashTarget>,
+    /// The "never delete" list. Protected items are refused here too, not only in the scan.
+    pub rules: Vec<Rule>,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+    /// Only for tests: a different temporary folder.
+    pub temp_dir: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -128,6 +134,9 @@ pub struct TrashResult {
     /// Paths that are gone from where they were (moved to the Trash, or already missing).
     pub done: Vec<String>,
     pub failed: Vec<String>,
+    /// Paths the engine would not touch: protected, or outside the places AllClean cleans.
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// Starting settings for a new install on this system.
@@ -136,4 +145,113 @@ pub struct TrashResult {
 pub struct Defaults {
     pub rules: Vec<Rule>,
     pub dev_roots: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppsRequest {
+    pub lang: Lang,
+    pub rules: Vec<Rule>,
+    pub running: RunningApps,
+    /// Bundle id of the app asking, so it never lists itself.
+    pub own_bundle_id: String,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+    /// Only for tests: folders to look for apps in, in place of the system ones.
+    pub app_dirs: Vec<String>,
+}
+
+impl Default for AppsRequest {
+    fn default() -> Self {
+        AppsRequest {
+            lang: Lang::En,
+            rules: Vec::new(),
+            running: RunningApps::default(),
+            own_bundle_id: String::new(),
+            home: None,
+            app_dirs: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Leftover {
+    pub path: String,
+    pub size: u64,
+}
+
+/// An installed app with the files it keeps in the user's Library.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub path: String,
+    pub name: String,
+    pub bundle_id: String,
+    pub version: Option<String>,
+    pub size: u64,
+    pub leftovers: Vec<Leftover>,
+    pub leftover_size: u64,
+    pub running: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppsResult {
+    pub apps: Vec<InstalledApp>,
+    /// False on systems where the uninstaller is not available yet.
+    pub supported: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LargeFilesRequest {
+    pub lang: Lang,
+    pub rules: Vec<Rule>,
+    pub min_size_bytes: u64,
+    pub limit: usize,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+}
+
+impl Default for LargeFilesRequest {
+    fn default() -> Self {
+        LargeFilesRequest {
+            lang: Lang::En,
+            rules: Vec::new(),
+            min_size_bytes: 500 * 1000 * 1000,
+            limit: 200,
+            home: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileKind {
+    Video,
+    DiskImage,
+    Archive,
+    Audio,
+    Image,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeFile {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub modified: Option<f64>,
+    pub age_days: i64,
+    pub kind: FileKind,
+    /// Inside the "never delete" list: shown so the user knows, but never moved.
+    pub protected: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeFilesResult {
+    pub items: Vec<LargeFile>,
 }

@@ -1,0 +1,130 @@
+use std::ffi::{CStr, CString};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use allclean_engine::ffi::{allclean_find_large_files, allclean_free_string, allclean_list_apps};
+
+fn sandbox(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("allclean-tools-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write(path: &Path, bytes: usize) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, vec![1u8; bytes]).unwrap();
+}
+
+fn call(
+    f: unsafe extern "C" fn(
+        *const std::ffi::c_char,
+        allclean_engine::ffi::ProgressFn,
+        *mut std::ffi::c_void,
+    ) -> *mut std::ffi::c_char,
+    json: &str,
+) -> serde_json::Value {
+    let input = CString::new(json).unwrap();
+    unsafe {
+        let out = f(input.as_ptr(), None, std::ptr::null_mut());
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+#[test]
+fn large_files_through_ffi() {
+    let home = sandbox("large");
+    write(&home.join("Downloads/backup.zip"), 2_000_000);
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "minSizeBytes": 1_000_000,
+    });
+    let value = call(allclean_find_large_files, &request.to_string());
+    assert_eq!(value["items"][0]["name"], "backup.zip");
+    assert_eq!(value["items"][0]["kind"], "archive");
+    assert_eq!(value["items"][0]["protected"], false);
+    let bad = call(allclean_find_large_files, "{not json");
+    assert!(bad["error"].is_string());
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[cfg(target_os = "macos")]
+fn fake_app(dir: &Path, name: &str, id: &str) {
+    let contents = dir.join(format!("{name}.app/Contents"));
+    write(&contents.join("MacOS/bin"), 50_000);
+    fs::write(
+        contents.join("Info.plist"),
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>{id}</string>
+<key>CFBundleName</key><string>{name}</string>
+<key>CFBundleShortVersionString</key><string>2.1</string>
+</dict></plist>"#
+        ),
+    )
+    .unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn apps_with_their_leftovers() {
+    let base = sandbox("apps");
+    let home = base.join("home");
+    let apps = base.join("Applications");
+    fake_app(&apps, "Sketchpad", "com.example.sketchpad");
+    fake_app(&apps, "Finder Helper", "com.apple.findertool");
+    fake_app(&apps, "AllClean", "io.github.muchhugo.allclean");
+    let lib = home.join("Library");
+    write(
+        &lib.join("Application Support/com.example.sketchpad/data.db"),
+        30_000,
+    );
+    write(&lib.join("Caches/Sketchpad/cache.bin"), 30_000);
+    write(&lib.join("Preferences/com.example.sketchpad.plist"), 1_000);
+    write(
+        &lib.join("Preferences/com.example.sketchpadpro.plist"),
+        1_000,
+    );
+    write(&lib.join("Application Support/Other/data.db"), 30_000);
+
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "appDirs": [apps.to_string_lossy()],
+        "ownBundleId": "io.github.muchhugo.allclean",
+    });
+    let value = call(allclean_list_apps, &request.to_string());
+    let list = value["apps"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{value}");
+    assert_eq!(list[0]["bundleId"], "com.example.sketchpad");
+    assert_eq!(list[0]["version"], "2.1");
+    let leftovers: Vec<String> = list[0]["leftovers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            l["path"]
+                .as_str()
+                .unwrap()
+                .replace(&lib.to_string_lossy().into_owned(), "~")
+        })
+        .collect();
+    assert_eq!(leftovers.len(), 3, "{leftovers:?}");
+    assert!(
+        !leftovers
+            .iter()
+            .any(|p| p.contains("sketchpadpro") || p.contains("Other"))
+    );
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn apps_are_not_listed_outside_macos_yet() {
+    let value = call(allclean_list_apps, "{}");
+    assert_eq!(value["supported"], false);
+    assert_eq!(value["apps"].as_array().unwrap().len(), 0);
+}

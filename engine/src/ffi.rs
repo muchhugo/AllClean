@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::catalog;
 use crate::l10n::Lang;
-use crate::model::{Defaults, ScanRequest, TrashRequest};
+use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
 
 /// Called with a short path while a scan runs, on the scanning thread.
 pub type ProgressFn = Option<extern "C" fn(message: *const c_char, context: *mut c_void)>;
@@ -39,6 +39,16 @@ unsafe fn read(input: *const c_char) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+fn reporter(progress: ProgressFn, context: *mut c_void) -> impl FnMut(&str) {
+    move |message: &str| {
+        if let Some(cb) = progress
+            && let Ok(c) = CString::new(message.replace('\0', ""))
+        {
+            cb(c.as_ptr(), context);
+        }
+    }
+}
+
 fn guarded(f: impl FnOnce() -> Result<*mut c_char, String>) -> *mut c_char {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(ptr)) => ptr,
@@ -60,15 +70,44 @@ pub unsafe extern "C" fn allclean_scan(
     guarded(|| {
         let text = unsafe { read(request_json) }?;
         let request: ScanRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        let mut report = |message: &str| {
-            if let Some(cb) = progress
-                && let Ok(c) = CString::new(message.replace('\0', ""))
-            {
-                cb(c.as_ptr(), context);
-            }
-        };
-        let result = crate::scan(&request, &mut report);
-        Ok(to_c(&result))
+        let mut report = reporter(progress, context);
+        Ok(to_c(&crate::scan(&request, &mut report)))
+    })
+}
+
+/// Lists installed apps with their leftovers. `request_json` is an AppsRequest. Returns an AppsResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `context` is passed back to `progress` as is.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_list_apps(
+    request_json: *const c_char,
+    progress: ProgressFn,
+    context: *mut c_void,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: AppsRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut report = reporter(progress, context);
+        Ok(to_c(&crate::list_apps(&request, &mut report)))
+    })
+}
+
+/// Finds big files in the home folder. `request_json` is a LargeFilesRequest. Returns a LargeFilesResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `context` is passed back to `progress` as is.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_find_large_files(
+    request_json: *const c_char,
+    progress: ProgressFn,
+    context: *mut c_void,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: LargeFilesRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut report = reporter(progress, context);
+        Ok(to_c(&crate::find_large_files(&request, &mut report)))
     })
 }
 

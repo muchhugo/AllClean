@@ -14,13 +14,18 @@ pub mod catalog;
 pub mod ffi;
 pub mod fsutil;
 pub mod git;
+pub mod guard;
 pub mod l10n;
+pub mod large_files;
 pub mod model;
 pub mod options;
 pub mod scanner;
 pub mod trash_ops;
+pub mod uninstaller;
 
 pub use l10n::Lang;
+pub use large_files::find_large_files;
 pub use model::*;
 pub use scanner::{has_full_disk_access, scan};
 pub use trash_ops::move_to_trash;
+pub use uninstaller::list_apps;

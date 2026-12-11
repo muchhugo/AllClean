@@ -15,7 +15,16 @@ typedef void (*allclean_progress_fn)(const char *message, void *context);
 // Blocks until done; call it off the main thread. progress may be NULL.
 char *allclean_scan(const char *request_json, allclean_progress_fn progress, void *context);
 
+// Lists installed apps with the files they keep in the Library. request_json is an AppsRequest;
+// returns an AppsResult. Blocks; call it off the main thread.
+char *allclean_list_apps(const char *request_json, allclean_progress_fn progress, void *context);
+
+// Finds big files in the home folder. request_json is a LargeFilesRequest; returns a
+// LargeFilesResult. Blocks; call it off the main thread.
+char *allclean_find_large_files(const char *request_json, allclean_progress_fn progress, void *context);
+
 // Moves items to the Trash. request_json is a TrashRequest; returns a TrashResult.
+// Items outside the places AllClean cleans, or on the "never delete" list, are refused.
 char *allclean_move_to_trash(const char *request_json);
 
 // Default "never delete" rules and project folders. lang is a tag like "pt-BR".
