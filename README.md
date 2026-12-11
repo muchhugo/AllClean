@@ -145,7 +145,7 @@ Se algo der errado, estes arquivos ajudam a achar a causa. Dê uma olhada neles 
 
 | Sistema | Onde olhar |
 |---|---|
-| macOS | Relatórios de crash em `~/Library/Logs/DiagnosticReports`, com nome `AllClean-….ips` (no Finder, **Ir › Ir para a Pasta**). Mensagens do app no app **Console**, buscando por `AllClean`, ou no Terminal: `log show --last 30m --predicate 'process == "AllClean"'`. |
+| macOS | Relatórios de crash em `~/Library/Logs/DiagnosticReports`, com nome `AllClean-….ips` (no Finder, **Ir › Ir para a Pasta**). Mensagens do app no app **Console**, buscando por `AllClean`, ou no Terminal: `log show --last 30m --predicate 'process == "AllClean"'`. Se o app travar com a roda girando, abra o **Monitor de Atividade**, escolha AllClean e use **⋯ › Amostrar processo** enquanto ele está travado; esse arquivo mostra onde ele parou. |
 | Windows | Log do app em `%LOCALAPPDATA%\AllClean\logs\allclean.log` (cole o caminho na barra de endereço do Explorador de Arquivos). Crashes também aparecem no **Visualizador de Eventos › Logs do Windows › Aplicativo**, como "Erro de Aplicativo" do `allclean.exe`. |
 | Linux | Log do app em `~/.local/share/AllClean/logs/allclean.log`. Para ver as mensagens ao vivo, abra pelo terminal: `allclean` (pacote .deb) ou `./AllClean-x.y.z-x86_64.AppImage`. |
 
@@ -226,7 +226,7 @@ AllClean looks at this repository's [Releases](https://github.com/muchhugo/AllCl
 
 Please look these over before attaching them to an issue.
 
-- **macOS:** crash reports in `~/Library/Logs/DiagnosticReports` named `AllClean-….ips`; app messages in the **Console** app (search for `AllClean`) or with `log show --last 30m --predicate 'process == "AllClean"'`.
+- **macOS:** crash reports in `~/Library/Logs/DiagnosticReports` named `AllClean-….ips`; app messages in the **Console** app (search for `AllClean`) or with `log show --last 30m --predicate 'process == "AllClean"'`. If the app hangs with the spinning wheel, open **Activity Monitor**, pick AllClean and use **⋯ › Sample Process** while it hangs; that file shows where it stopped.
 - **Windows:** the app log at `%LOCALAPPDATA%\AllClean\logs\allclean.log`; crashes also show in **Event Viewer › Windows Logs › Application** as an "Application Error" for `allclean.exe`.
 - **Linux:** the app log at `~/.local/share/AllClean/logs/allclean.log`; run `allclean` (or the AppImage) from a terminal to see messages live.
 

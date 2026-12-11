@@ -12,7 +12,7 @@ Obrigado por querer ajudar. Este guia explica como o projeto é feito, como comp
 
 | Sistema | Onde olhar |
 |---|---|
-| macOS | `~/Library/Logs/DiagnosticReports/AllClean-….ips` e o app **Console** (busque por `AllClean`) |
+| macOS | `~/Library/Logs/DiagnosticReports/AllClean-….ips` e o app **Console** (busque por `AllClean`). Se travar, a amostra do processo no **Monitor de Atividade** |
 | Windows | `%LOCALAPPDATA%\AllClean\logs\allclean.log` e **Visualizador de Eventos › Logs do Windows › Aplicativo** |
 | Linux | `~/.local/share/AllClean/logs/allclean.log`, ou abra `allclean` pelo terminal |
 
@@ -122,7 +122,7 @@ Thanks for helping.
 ### Issues
 
 - **Bugs:** use the [bug template](https://github.com/muchhugo/AllClean/issues/new?template=bug.md) with your AllClean version and your system (macOS, Windows or Linux) and its version. If the app quit or froze, attach the log or crash report:
-  - **macOS:** `~/Library/Logs/DiagnosticReports/AllClean-….ips` and the **Console** app (search for `AllClean`).
+  - **macOS:** `~/Library/Logs/DiagnosticReports/AllClean-….ips` and the **Console** app (search for `AllClean`). For a hang, a process sample from **Activity Monitor**.
   - **Windows:** `%LOCALAPPDATA%\AllClean\logs\allclean.log` and **Event Viewer › Windows Logs › Application**.
   - **Linux:** `~/.local/share/AllClean/logs/allclean.log`, or run `allclean` from a terminal.
 
