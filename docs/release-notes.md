@@ -1,6 +1,6 @@
 **PT-BR**
 
-Novidades da 0.2.0:
+Novidades da 0.1.0:
 - Desinstalador de apps, que leva junto os arquivos que o app deixa em `~/Library`.
 - Busca de arquivos grandes na sua pasta pessoal.
 - Ajustes com abas e tela Sobre.
@@ -15,7 +15,7 @@ Para conferir o download: `shasum -a 256 AllClean-*.zip` e compare com `SHA256SU
 
 **EN**
 
-New in 0.2.0:
+New in 0.1.0:
 - App uninstaller that also takes the files an app leaves in `~/Library`.
 - Large file finder for your home folder.
 - Tabbed Settings and an About screen.
