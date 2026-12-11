@@ -130,6 +130,8 @@ pub struct Root {
     toast_id: u64,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
+    /// Counts icons shown, so a stale listener can't clear a newer icon.
+    tray_generation: u64,
     pub focus: FocusHandle,
     pub dialog_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -211,6 +213,7 @@ impl Root {
             toast_id: 0,
             disk: None,
             tray: None,
+            tray_generation: 0,
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -773,6 +776,8 @@ impl Root {
             return;
         };
         self.tray = Some(tray);
+        self.tray_generation += 1;
+        let generation = self.tray_generation;
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -790,7 +795,15 @@ impl Root {
                             return;
                         }
                         Err(TryRecvError::Empty) => break,
-                        Err(TryRecvError::Disconnected) => return,
+                        Err(TryRecvError::Disconnected) => {
+                            // The icon went away, so closing the window must quit again.
+                            let _ = this.update(cx, |this, _| {
+                                if this.tray_generation == generation {
+                                    this.tray = None;
+                                }
+                            });
+                            return;
+                        }
                     }
                 }
                 if open {
