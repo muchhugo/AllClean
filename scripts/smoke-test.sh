@@ -40,7 +40,14 @@ run() {
     awk '/^Call graph:/{on=1} on&&/Thread_[0-9]+.*main-thread/{t=1} t{print; n++} n>=14{exit}' \
       "$OUT/$name-sample.txt" | cut -c1-160
     echo "$name: app log:"
-    grep -E "AllClean (scan|engine|main thread)" "$OUT/$name.log" || echo "  (no scan lines)"
+    grep -E "AllClean (scan|engine|main thread|opened)" "$OUT/$name.log" || echo "  (no scan lines)"
+    # SwiftUI prints this when a view depends on itself; the part of the window caught in
+    # the loop stops drawing and stays blank.
+    if grep -q "AttributeGraph: cycle" "$OUT/$name.log"; then
+      echo "$name: SwiftUI found a layout loop, part of the window would stay blank:"
+      grep -m 5 "AttributeGraph" "$OUT/$name.log"
+      failed=1
+    fi
     # The app logs every time its main thread stops answering. Two seconds is when macOS
     # starts showing the spinning wheel, so a block that long fails the test.
     if awk '/main thread blocked for/{ if ($(NF-1) + 0 >= 2) bad=1 } END{ exit !bad }' "$OUT/$name.log"; then
@@ -57,6 +64,8 @@ defaults delete "$DOMAIN" >/dev/null 2>&1
 run welcome 4
 # Pretends the free space takes 5 s to read, as it can on a Mac with local snapshots.
 run slow-disk 8 ALLCLEAN_TEST_SLOW_DISK=5
+# Clicks through the pages, the tools included, as a person would.
+run pages 24 ALLCLEAN_TEST_PAGES=largeFiles,overview,uninstaller,system,protection,largeFiles,developer
 run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1
 defaults write "$DOMAIN" appearance dark
 run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1

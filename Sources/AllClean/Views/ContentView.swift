@@ -7,6 +7,29 @@ enum SidebarItem: Hashable {
     case protection
 }
 
+/// For the build's smoke test: opens the pages named in ALLCLEAN_TEST_PAGES one after
+/// another, a few seconds apart, the way clicks in the sidebar would.
+@MainActor
+enum SmokeTour {
+    static func walk(_ open: (SidebarItem) -> Void) async {
+        guard let list = ProcessInfo.processInfo.environment["ALLCLEAN_TEST_PAGES"] else { return }
+        for name in list.split(separator: ",").map(String.init) {
+            guard let page = page(named: name) else { continue }
+            try? await Task.sleep(for: .seconds(3))
+            open(page)
+            NSLog("AllClean opened page %@", name)
+        }
+    }
+
+    private static func page(named name: String) -> SidebarItem? {
+        if name == "overview" { return .overview }
+        if name == "protection" { return .protection }
+        if let tool = Tool(rawValue: name) { return .tool(tool) }
+        if let category = CleanCategory(rawValue: name) { return .category(category) }
+        return nil
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var updater: Updater
@@ -60,6 +83,7 @@ struct ContentView: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .onAppear { MainWindow.opener = openWindow }
+        .task { await SmokeTour.walk { selection = $0 } }
         .task(id: model.toast) {
             guard model.toast != nil else { return }
             try? await Task.sleep(for: .seconds(5))
