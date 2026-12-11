@@ -43,18 +43,15 @@ final class AppModel: ObservableObject {
         isScanning = true
         progressText = tr("Começando…", "Starting…")
         let options = SettingsStore.shared.snapshot()
+        let open = NSWorkspace.shared.runningApplications
+        let running = Engine.Running(bundleIds: open.compactMap { $0.bundleIdentifier },
+                                     names: open.compactMap { $0.localizedName })
         let started = Date()
 
         Task.detached(priority: .userInitiated) {
-            var lastReport = Date.distantPast
-            let scanner = Scanner(options: options) { message in
-                let now = Date()
-                guard now.timeIntervalSince(lastReport) > 0.08 else { return }
-                lastReport = now
+            let (found, fda) = Engine.scan(options: options, running: running) { message in
                 Task { @MainActor in AppModel.shared.progressText = message }
             }
-            let found = scanner.run()
-            let fda = Scanner.hasFullDiskAccess()
             await MainActor.run {
                 let model = AppModel.shared
                 model.items = found
@@ -73,27 +70,10 @@ final class AppModel: ObservableObject {
 
     /// Moves the items to the Trash. Nothing is deleted for good; Finder's "Put Back" works.
     func moveToTrash(_ list: [FoundItem]) {
-        let fm = FileManager.default
-        var freed: Int64 = 0
-        var done = Set<String>()
-        var failed: [String] = []
-        var repos = Set<URL>()
-
-        for item in list {
-            do {
-                try fm.trashItem(at: item.url, resultingItemURL: nil)
-                freed += item.size
-                done.insert(item.id)
-                if let repo = item.gitRepo { repos.insert(repo) }
-            } catch {
-                if !fm.fileExists(atPath: item.url.path) {
-                    done.insert(item.id)
-                } else {
-                    failed.append(item.name)
-                }
-            }
-        }
-        for repo in repos { Git.prune(repo) }
+        let result = Engine.moveToTrash(list)
+        let done = Set(result.done)
+        let freed = list.filter { done.contains($0.id) }.reduce(Int64(0)) { $0 + $1.size }
+        let failed = result.failed
 
         items.removeAll { done.contains($0.id) }
         selected.subtract(done)

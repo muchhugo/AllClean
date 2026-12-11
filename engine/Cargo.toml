@@ -1,0 +1,32 @@
+[package]
+name = "allclean_engine"
+version = "0.1.0"
+edition = "2024"
+description = "AllClean's engine: finds things that can be cleaned and moves them to the Trash."
+license = "MIT"
+publish = false
+
+[lib]
+name = "allclean_engine"
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "allclean"
+path = "src/bin/allclean.rs"
+
+[dependencies]
+dirs = "7.0.0"
+glob = "0.3.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+trash = "5.4.0"
+walkdir = "2.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1.10.5"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "debuginfo"

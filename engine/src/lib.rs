@@ -1,0 +1,26 @@
+//! AllClean's engine.
+//!
+//! Everything that decides what can be cleaned lives here: the list of known
+//! places, the scan, the "never delete" rules and moving things to the Trash.
+//! The Mac app (SwiftUI) only draws the screens and calls into this crate
+//! through the C functions in [`ffi`]. A Windows or Linux interface can call
+//! the same functions later.
+//!
+//! The scan only reads. The one function that changes the disk is
+//! [`move_to_trash`], and it never deletes anything for good.
+
+pub mod apps;
+pub mod catalog;
+pub mod ffi;
+pub mod fsutil;
+pub mod git;
+pub mod l10n;
+pub mod model;
+pub mod options;
+pub mod scanner;
+pub mod trash_ops;
+
+pub use l10n::Lang;
+pub use model::*;
+pub use scanner::{has_full_disk_access, scan};
+pub use trash_ops::move_to_trash;

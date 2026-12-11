@@ -1,0 +1,530 @@
+//! Walks the disk and lists things the person may want to delete.
+//! It only reads. Nothing here moves or deletes a file.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::apps::{self, InstalledApps};
+use crate::catalog;
+use crate::fsutil::{self, children, is_real_dir};
+use crate::git;
+use crate::l10n::Lang;
+use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
+use crate::options::Exclusions;
+
+const MIN_SIZE: u64 = 1_000_000;
+
+/// Full Disk Access is needed on a Mac for Safari, Mail and app containers.
+/// Other systems have nothing like it, so the answer there is always yes.
+pub fn has_full_disk_access_in(home: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        std::fs::read_dir(home.join("Library/Safari")).is_ok()
+    } else {
+        true
+    }
+}
+
+pub fn has_full_disk_access() -> bool {
+    has_full_disk_access_in(&fsutil::home())
+}
+
+/// Runs a full scan. `progress` gets a short path now and then while it works.
+pub fn scan(request: &ScanRequest, progress: &mut dyn FnMut(&str)) -> ScanResult {
+    let home = request
+        .home
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(fsutil::home);
+    let temp = request
+        .temp_dir
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let apps = InstalledApps::load(&request.running, &home);
+    let mut s = Scanner {
+        req: request,
+        lang: request.lang,
+        exclusions: Exclusions::new(&request.rules, &home),
+        apps,
+        home,
+        temp,
+        now: SystemTime::now(),
+        claimed: HashSet::new(),
+        items: Vec::new(),
+        progress,
+        last_report: None,
+    };
+    s.scan_catalog();
+    s.scan_developer_folders();
+    if cfg!(target_os = "macos") {
+        s.scan_orphans();
+    }
+    s.scan_system_junk();
+    s.scan_downloads();
+
+    let full_disk_access = has_full_disk_access_in(&s.home);
+    let mut items = dedupe(std::mem::take(&mut s.items));
+    items.sort_by_key(|i| std::cmp::Reverse(i.size));
+    ScanResult {
+        items,
+        full_disk_access,
+    }
+}
+
+/// How to tag and preselect one found item.
+#[derive(Default)]
+struct Add<'a> {
+    cache: bool,
+    app_gone: bool,
+    custom_tag: Option<&'a str>,
+    min_days: i64,
+    preselect: Option<bool>,
+    git_repo: Option<&'a Path>,
+}
+
+struct Scanner<'r, 'p> {
+    req: &'r ScanRequest,
+    lang: Lang,
+    exclusions: Exclusions,
+    apps: InstalledApps,
+    home: PathBuf,
+    temp: PathBuf,
+    now: SystemTime,
+    claimed: HashSet<PathBuf>,
+    items: Vec<Item>,
+    progress: &'p mut dyn FnMut(&str),
+    last_report: Option<Instant>,
+}
+
+impl Scanner<'_, '_> {
+    fn tr(&self, pt: &'static str, en: &'static str) -> &'static str {
+        self.lang.tr(pt, en)
+    }
+
+    fn report(&mut self, path: &Path) {
+        let now = Instant::now();
+        if self
+            .last_report
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(80))
+        {
+            return;
+        }
+        self.last_report = Some(now);
+        let text = fsutil::tilde(path, &self.home);
+        (self.progress)(&text);
+    }
+
+    fn overlaps_claimed(&self, path: &Path) -> bool {
+        self.claimed
+            .iter()
+            .any(|c| c.starts_with(path) || path.starts_with(c))
+    }
+
+    fn add(&mut self, target: &Path, name: String, category: Category, opts: Add) {
+        let target = target.to_path_buf();
+        if self.overlaps_claimed(&target)
+            || self.exclusions.is_excluded(&target)
+            || !fsutil::exists(&target)
+        {
+            return;
+        }
+        self.claimed.insert(target.clone());
+        self.report(&target);
+
+        let (size, newest) = fsutil::measure(&target);
+        if size < MIN_SIZE {
+            return;
+        }
+        let age = fsutil::days_since(newest, self.now);
+        if age < opts.min_days {
+            return;
+        }
+        // Recent changes are left alone, except caches the app recreates anyway.
+        if !opts.cache
+            && !opts.app_gone
+            && self.req.skip_recent_days > 0
+            && age < self.req.skip_recent_days
+        {
+            return;
+        }
+
+        let (tag, kind) = if opts.app_gone {
+            (
+                self.tr("App removido", "App removed").to_string(),
+                TagKind::Gone,
+            )
+        } else if let Some(custom) = opts.custom_tag {
+            (
+                custom.to_string(),
+                if age >= 90 {
+                    TagKind::Old
+                } else {
+                    TagKind::Info
+                },
+            )
+        } else if opts.cache {
+            ("Cache".to_string(), TagKind::Cache)
+        } else if age >= 30 {
+            (self.lang.age(age), TagKind::Old)
+        } else {
+            (self.tr("Em uso", "In use").to_string(), TagKind::Info)
+        };
+
+        self.items.push(Item {
+            path: target.to_string_lossy().into_owned(),
+            name,
+            category,
+            size,
+            modified: fsutil::unix_seconds(newest),
+            age_days: age,
+            tag,
+            tag_kind: kind,
+            safe_cache: opts.cache,
+            preselect: opts
+                .preselect
+                .unwrap_or(opts.cache || opts.app_gone || age >= 90),
+            git_repo: opts.git_repo.map(|p| p.to_string_lossy().into_owned()),
+        });
+    }
+
+    // Known places
+
+    fn scan_catalog(&mut self) {
+        for loc in catalog::locations() {
+            let target = fsutil::expand(loc.path, &self.home);
+            if !fsutil::exists(&target) {
+                continue;
+            }
+            if self.req.skip_running_apps
+                && loc.cache
+                && loc.apps.iter().any(|a| self.apps.is_running(a))
+            {
+                self.claimed.insert(target);
+                continue;
+            }
+            let gone = !loc.apps.is_empty() && !loc.apps.iter().any(|a| self.apps.has(a));
+            let name = loc.name(self.lang).to_string();
+            self.add(
+                &target,
+                name,
+                loc.category,
+                Add {
+                    cache: loc.cache,
+                    app_gone: gone,
+                    ..Add::default()
+                },
+            );
+        }
+    }
+
+    // Apps that are gone (Mac)
+
+    fn scan_orphans(&mut self) {
+        let places: [(&str, &str, &str, bool); 7] = [
+            ("Library/Application Support", "dados", "data", false),
+            ("Library/Containers", "contêiner", "container", false),
+            ("Library/Caches", "cache", "cache", true),
+            (
+                "Library/Saved Application State",
+                "estado salvo",
+                "saved state",
+                true,
+            ),
+            (
+                "Library/HTTPStorages",
+                "dados de rede",
+                "network data",
+                true,
+            ),
+            ("Library/WebKit", "WebKit", "WebKit", true),
+            ("Library/Logs", "logs", "logs", true),
+        ];
+        // Reading other apps' containers without Full Disk Access makes macOS ask again and again.
+        let can_read_containers = has_full_disk_access_in(&self.home);
+        for (path, pt, en, safe) in places {
+            if path.ends_with("Containers") && !can_read_containers {
+                continue;
+            }
+            let label = self.lang.tr(pt, en);
+            for child in children(&self.home.join(path)) {
+                let mut base = fsutil::file_name(&child);
+                if let Some(stem) = base.strip_suffix(".savedState") {
+                    base = stem.to_string();
+                }
+                let lower = base.to_lowercase();
+                if lower.starts_with("com.apple.")
+                    || lower.starts_with("group.")
+                    || lower.starts_with('.')
+                {
+                    continue;
+                }
+                let is_id = apps::looks_like_bundle_id(&base);
+                let gone = if is_id {
+                    !self.apps.has_bundle_id(&base)
+                } else if path.ends_with("Application Support") {
+                    match catalog::app_support_owners(&base) {
+                        Some(owners) => !owners.iter().any(|o| self.apps.has(o)),
+                        None => false,
+                    }
+                } else {
+                    false
+                };
+                if !gone {
+                    continue;
+                }
+                let display = if is_id {
+                    apps::friendly_name(&base)
+                } else {
+                    base.clone()
+                };
+                self.add(
+                    &child,
+                    format!("{display} ({label})"),
+                    Category::Orphans,
+                    Add {
+                        cache: safe,
+                        app_gone: true,
+                        preselect: Some(safe),
+                        ..Add::default()
+                    },
+                );
+            }
+        }
+    }
+
+    // System junk
+
+    fn scan_system_junk(&mut self) {
+        if cfg!(target_os = "macos") {
+            for child in children(&self.home.join("Library/Caches")) {
+                let name = fsutil::file_name(&child);
+                if name.starts_with('.') || name.to_lowercase().starts_with("com.apple.") {
+                    continue;
+                }
+                let is_id = apps::looks_like_bundle_id(&name);
+                if self.req.skip_running_apps && is_id && self.apps.is_running(&name) {
+                    continue;
+                }
+                let display = if is_id {
+                    apps::friendly_name(&name)
+                } else {
+                    name
+                };
+                self.add(
+                    &child,
+                    format!("Cache: {display}"),
+                    Category::System,
+                    Add {
+                        cache: true,
+                        ..Add::default()
+                    },
+                );
+            }
+            for child in children(&self.home.join("Library/Logs")) {
+                let name = fsutil::file_name(&child);
+                if name.starts_with('.') {
+                    continue;
+                }
+                self.add(
+                    &child,
+                    format!("Logs: {name}"),
+                    Category::System,
+                    Add {
+                        cache: true,
+                        custom_tag: Some("Logs"),
+                        ..Add::default()
+                    },
+                );
+            }
+        }
+        // The per-user temporary folder. Only things untouched for 3+ days.
+        let temp_label = self.tr("Temporário", "Temporary");
+        for child in children(&self.temp.clone()) {
+            let name = fsutil::file_name(&child);
+            if name.starts_with('.') || name.starts_with("com.apple") {
+                continue;
+            }
+            self.add(
+                &child,
+                format!("{temp_label}: {name}"),
+                Category::System,
+                Add {
+                    cache: true,
+                    custom_tag: Some(temp_label),
+                    min_days: 3,
+                    ..Add::default()
+                },
+            );
+        }
+    }
+
+    // Developer folders
+
+    fn scan_developer_folders(&mut self) {
+        let raw_roots = if self.req.dev_roots.is_empty() {
+            catalog::default_dev_roots()
+        } else {
+            self.req.dev_roots.clone()
+        };
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for raw in raw_roots {
+            let p = fsutil::expand(&raw, &self.home);
+            // Folder names are often the same with different case (~/Projects, ~/projects) on a
+            // case-insensitive disk, so compare the real path.
+            let real = std::fs::canonicalize(&p).unwrap_or(p.clone());
+            if is_real_dir(&p)
+                && !roots
+                    .iter()
+                    .any(|r| std::fs::canonicalize(r).unwrap_or(r.clone()) == real)
+            {
+                roots.push(p);
+            }
+        }
+        let mut repos = Vec::new();
+        let mut node_modules = Vec::new();
+        for root in &roots {
+            let text = fsutil::tilde(root, &self.home);
+            (self.progress)(&text);
+            self.walk(root, 4, &mut repos, &mut node_modules);
+        }
+
+        if git::is_available() {
+            for repo in &repos {
+                for wt in git::worktrees(repo) {
+                    if wt.is_main || wt.is_prunable || !fsutil::exists(&wt.path) {
+                        continue;
+                    }
+                    if self.req.skip_dirty_worktrees && git::has_uncommitted_changes(&wt.path) {
+                        self.claimed.insert(wt.path.clone());
+                        continue;
+                    }
+                    let branch = wt
+                        .branch
+                        .as_ref()
+                        .map(|b| format!(" · {b}"))
+                        .unwrap_or_default();
+                    let name = format!(
+                        "Worktree {}{} ({})",
+                        fsutil::file_name(&wt.path),
+                        branch,
+                        fsutil::file_name(repo)
+                    );
+                    self.add(
+                        &wt.path,
+                        name,
+                        Category::Developer,
+                        Add {
+                            git_repo: Some(repo),
+                            ..Add::default()
+                        },
+                    );
+                }
+            }
+        }
+
+        for nm in node_modules {
+            let project = nm.parent().map(fsutil::file_name).unwrap_or_default();
+            self.add(
+                &nm,
+                format!("node_modules · {project}"),
+                Category::Developer,
+                Add {
+                    min_days: 60,
+                    ..Add::default()
+                },
+            );
+        }
+    }
+
+    fn walk(
+        &self,
+        dir: &Path,
+        depth: u32,
+        repos: &mut Vec<PathBuf>,
+        node_modules: &mut Vec<PathBuf>,
+    ) {
+        if self.exclusions.is_inside_excluded(dir) {
+            return;
+        }
+        let list = children(dir);
+        if list
+            .iter()
+            .any(|c| fsutil::file_name(c) == ".git" && is_real_dir(c))
+        {
+            repos.push(dir.to_path_buf());
+        }
+        for child in list.iter().filter(|c| is_real_dir(c)) {
+            let name = fsutil::file_name(child);
+            if name == "node_modules" {
+                node_modules.push(child.clone());
+                continue;
+            }
+            if name.starts_with('.') && name != ".claude" && name != ".worktrees" {
+                continue;
+            }
+            if name == "Library" || name == "AppData" || name.ends_with(".app") {
+                continue;
+            }
+            if depth > 0 {
+                self.walk(child, depth - 1, repos, node_modules);
+            }
+        }
+    }
+
+    // Downloads
+
+    fn scan_downloads(&mut self) {
+        let installers = catalog::installer_extensions();
+        let label = self.tr("Instalador antigo", "Old installer");
+        for child in children(&self.home.join("Downloads")) {
+            let name = fsutil::file_name(&child);
+            if name.starts_with('.') {
+                continue;
+            }
+            if installers.contains(&fsutil::extension(&child).as_str()) {
+                self.add(
+                    &child,
+                    name,
+                    Category::OldFiles,
+                    Add {
+                        custom_tag: Some(label),
+                        min_days: 14,
+                        preselect: Some(true),
+                        ..Add::default()
+                    },
+                );
+            } else {
+                let (size, _) = fsutil::measure(&child);
+                if size < 100_000_000 {
+                    continue;
+                }
+                self.add(
+                    &child,
+                    name,
+                    Category::OldFiles,
+                    Add {
+                        min_days: 180,
+                        preselect: Some(false),
+                        ..Add::default()
+                    },
+                );
+            }
+        }
+    }
+}
+
+/// If both a folder and something inside it were found, keep only the folder.
+pub fn dedupe(mut list: Vec<Item>) -> Vec<Item> {
+    list.sort_by(|a, b| Path::new(&a.path).cmp(Path::new(&b.path)));
+    let mut kept: Vec<Item> = Vec::new();
+    for item in list {
+        if let Some(last) = kept.last()
+            && Path::new(&item.path).starts_with(&last.path)
+        {
+            continue;
+        }
+        kept.push(item);
+    }
+    kept
+}

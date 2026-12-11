@@ -8,6 +8,23 @@ BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# 1. The engine (Rust): one library with both Mac chips inside.
+export MACOSX_DEPLOYMENT_TARGET=14.0
+if command -v rustup >/dev/null; then
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+fi
+ENGINE_TARGET="$ROOT/engine/target"
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+  cargo build --manifest-path engine/Cargo.toml --release --lib --target "$target"
+done
+mkdir -p "$ENGINE_TARGET/universal"
+lipo -create \
+  "$ENGINE_TARGET/aarch64-apple-darwin/release/liballclean_engine.a" \
+  "$ENGINE_TARGET/x86_64-apple-darwin/release/liballclean_engine.a" \
+  -output "$ENGINE_TARGET/universal/liballclean_engine.a"
+lipo -info "$ENGINE_TARGET/universal/liballclean_engine.a"
+
+# 2. The app (SwiftUI), linked with the engine.
 swift build -c release --arch arm64 --arch x86_64
 BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 

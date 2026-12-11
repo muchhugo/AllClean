@@ -10,7 +10,24 @@ permissions:
   contents: write
 
 jobs:
+  # The engine on its own, on all three systems, so it stays ready for other interfaces.
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the engine
+        working-directory: engine
+        run: |
+          rustup show active-toolchain || rustup default stable
+          cargo test --locked
+          cargo build --release --locked
+
   build:
+    needs: engine
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +37,7 @@ jobs:
           sw_vers
           xcodebuild -version
           swift --version
+          cargo --version || true
 
       - name: Build AllClean.app
         run: |

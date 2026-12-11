@@ -40,16 +40,31 @@ O ícone na barra de menus mostra o total e tem um botão para limpar só os cac
 
 Funciona no macOS 14 ou mais novo. No macOS 26 usa o visual Liquid Glass.
 
+### Como é feito
+
+- **Motor em Rust** (`engine/`): a busca, a lista de lugares conhecidos, as regras de "nunca apagar", as worktrees do git e o envio para a Lixeira. Ele não sabe nada de tela e já compila no Mac, no Windows e no Linux.
+- **Interface em SwiftUI** (`Sources/AllClean`): só as telas, a barra de menus e o Dock. Ela chama o motor pelas funções C de `engine/include/allclean_engine.h`, trocando JSON.
+
+Uma interface para Windows pode usar o mesmo motor. No Windows o motor já conhece os caches dos navegadores, das ferramentas de IA e de desenvolvimento, a pasta temporária e a Lixeira.
+
+Para testar o motor sozinho em qualquer sistema (ele só lê, não apaga nada):
+
+```bash
+cd engine
+cargo test
+cargo run --bin allclean -- scan --pt
+```
+
 ### Compilar
 
-Precisa do Xcode 26 (ou Swift 6.2) num Mac.
+Precisa do Xcode 26 (ou Swift 6.2) e do Rust (`rustup`) num Mac.
 
 ```bash
 ./scripts/build-app.sh 0.1.0
 open build/AllClean.app
 ```
 
-Para rodar em modo de desenvolvimento: `swift run`.
+O script compila o motor para Apple silicon e Intel, junta os dois e depois compila o app.
 
 Para publicar uma versão nova, mude o número no arquivo `VERSION` e envie para a `main`. O GitHub Actions compila e cria o release sozinho.
 
@@ -82,16 +97,31 @@ Para publicar uma versão nova, mude o número no arquivo `VERSION` e envie para
 
 Runs on macOS 14 or later. On macOS 26 it uses Liquid Glass.
 
+### How it's built
+
+- **Rust engine** (`engine/`): the scan, the list of known places, the "never delete" rules, git worktrees and moving things to the Trash. It knows nothing about screens and already compiles on macOS, Windows and Linux.
+- **SwiftUI interface** (`Sources/AllClean`): only the windows, the menu bar and the Dock. It calls the engine through the C functions in `engine/include/allclean_engine.h`, exchanging JSON.
+
+A Windows interface can reuse the same engine. On Windows the engine already knows browser, AI tool and developer caches, the temp folder and the Recycle Bin.
+
+To try the engine on its own on any system (it only reads, it never deletes):
+
+```bash
+cd engine
+cargo test
+cargo run --bin allclean -- scan
+```
+
 ### Build
 
-Needs Xcode 26 (or Swift 6.2) on a Mac.
+Needs Xcode 26 (or Swift 6.2) and Rust (`rustup`) on a Mac.
 
 ```bash
 ./scripts/build-app.sh 0.1.0
 open build/AllClean.app
 ```
 
-For development: `swift run`.
+The script builds the engine for Apple silicon and Intel, merges both and then builds the app.
 
 To publish a new version, bump the number in `VERSION` and push to `main`. GitHub Actions builds it and creates the release.
 

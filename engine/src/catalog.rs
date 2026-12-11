@@ -1,0 +1,970 @@
+//! Well-known places on disk that are often worth cleaning.
+
+use crate::l10n::Lang;
+use crate::model::{Category, Rule, RuleKind};
+
+use Category::*;
+
+#[derive(Debug, Clone)]
+pub struct Location {
+    pub name_pt: &'static str,
+    pub name_en: &'static str,
+    /// Starts with "~/" for the home folder.
+    pub path: &'static str,
+    pub category: Category,
+    /// Recreated by its app on demand, so removing it is safe.
+    pub cache: bool,
+    /// Apps or tools that own this folder. Empty means "nothing to check".
+    pub apps: &'static [&'static str],
+}
+
+impl Location {
+    pub fn name(&self, lang: Lang) -> &'static str {
+        lang.tr(self.name_pt, self.name_en)
+    }
+}
+
+const fn l(
+    name_pt: &'static str,
+    name_en: &'static str,
+    path: &'static str,
+    category: Category,
+    cache: bool,
+    apps: &'static [&'static str],
+) -> Location {
+    Location {
+        name_pt,
+        name_en,
+        path,
+        category,
+        cache,
+        apps,
+    }
+}
+
+/// The places for the system this was built for.
+pub fn locations() -> Vec<Location> {
+    if cfg!(target_os = "macos") {
+        mac()
+    } else if cfg!(windows) {
+        windows()
+    } else {
+        linux()
+    }
+}
+
+const CHROME: &[&str] = &["com.google.Chrome", "Google Chrome"];
+const CURSOR: &[&str] = &["Cursor", "com.todesktop.230313mzl4w4u92"];
+const LM_STUDIO: &[&str] = &["LM Studio", "ai.elementlabs.lmstudio"];
+const VSCODE: &[&str] = &["Visual Studio Code", "com.microsoft.VSCode"];
+const CLAUDE_APP: &[&str] = &["Claude", "com.anthropic.claudefordesktop"];
+const ARC: &[&str] = &["company.thebrowser.Browser", "Arc"];
+
+pub fn mac() -> Vec<Location> {
+    vec![
+        // Browsers
+        l(
+            "Google Chrome",
+            "Google Chrome",
+            "~/Library/Caches/Google/Chrome",
+            Browsers,
+            true,
+            CHROME,
+        ),
+        l(
+            "Chrome: cache de service workers",
+            "Chrome: service worker cache",
+            "~/Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage",
+            Browsers,
+            true,
+            CHROME,
+        ),
+        l(
+            "Chrome: cache de código",
+            "Chrome: code cache",
+            "~/Library/Application Support/Google/Chrome/Default/Code Cache",
+            Browsers,
+            true,
+            CHROME,
+        ),
+        l(
+            "Safari",
+            "Safari",
+            "~/Library/Caches/com.apple.Safari",
+            Browsers,
+            true,
+            &[],
+        ),
+        l(
+            "Firefox",
+            "Firefox",
+            "~/Library/Caches/Firefox",
+            Browsers,
+            true,
+            &["org.mozilla.firefox", "Firefox"],
+        ),
+        l(
+            "Brave",
+            "Brave",
+            "~/Library/Caches/BraveSoftware",
+            Browsers,
+            true,
+            &["com.brave.Browser", "Brave Browser"],
+        ),
+        l("Arc", "Arc", "~/Library/Caches/Arc", Browsers, true, ARC),
+        l(
+            "Arc: cache de páginas",
+            "Arc: page cache",
+            "~/Library/Caches/company.thebrowser.Browser",
+            Browsers,
+            true,
+            ARC,
+        ),
+        l(
+            "Microsoft Edge",
+            "Microsoft Edge",
+            "~/Library/Caches/Microsoft Edge",
+            Browsers,
+            true,
+            &["com.microsoft.edgemac", "Microsoft Edge"],
+        ),
+        l(
+            "Opera",
+            "Opera",
+            "~/Library/Caches/com.operasoftware.Opera",
+            Browsers,
+            true,
+            &["com.operasoftware.Opera", "Opera"],
+        ),
+        l(
+            "Vivaldi",
+            "Vivaldi",
+            "~/Library/Caches/Vivaldi",
+            Browsers,
+            true,
+            &["com.vivaldi.Vivaldi", "Vivaldi"],
+        ),
+        l(
+            "Dia",
+            "Dia",
+            "~/Library/Caches/company.thebrowser.dia",
+            Browsers,
+            true,
+            &["company.thebrowser.dia", "Dia"],
+        ),
+        // AI tools
+        l(
+            "Modelos do Ollama",
+            "Ollama models",
+            "~/.ollama/models",
+            Ai,
+            false,
+            &["Ollama", "bin:ollama", "com.electron.ollama"],
+        ),
+        l(
+            "Ollama: cache do app",
+            "Ollama: app cache",
+            "~/Library/Caches/com.electron.ollama",
+            Ai,
+            true,
+            &["Ollama", "com.electron.ollama"],
+        ),
+        l(
+            "Cache do Hugging Face",
+            "Hugging Face cache",
+            "~/.cache/huggingface",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "Modelos do LM Studio",
+            "LM Studio models",
+            "~/.lmstudio/models",
+            Ai,
+            false,
+            LM_STUDIO,
+        ),
+        l(
+            "LM Studio: dados",
+            "LM Studio: data",
+            "~/Library/Application Support/LM Studio",
+            Ai,
+            false,
+            LM_STUDIO,
+        ),
+        l(
+            "LM Studio: cache",
+            "LM Studio: cache",
+            "~/.cache/lm-studio",
+            Ai,
+            false,
+            LM_STUDIO,
+        ),
+        l(
+            "Cursor: cache",
+            "Cursor: cache",
+            "~/Library/Application Support/Cursor/Cache",
+            Ai,
+            true,
+            CURSOR,
+        ),
+        l(
+            "Cursor: dados em cache",
+            "Cursor: cached data",
+            "~/Library/Application Support/Cursor/CachedData",
+            Ai,
+            true,
+            CURSOR,
+        ),
+        l(
+            "Cursor: extensões",
+            "Cursor: extensions",
+            "~/.cursor/extensions",
+            Ai,
+            false,
+            CURSOR,
+        ),
+        l(
+            "Claude Code: conversas antigas",
+            "Claude Code: old conversations",
+            "~/.claude/projects",
+            Ai,
+            false,
+            &["bin:claude", "Claude"],
+        ),
+        l(
+            "Claude (app): cache",
+            "Claude (app): cache",
+            "~/Library/Application Support/Claude/Cache",
+            Ai,
+            true,
+            CLAUDE_APP,
+        ),
+        l(
+            "Claude (app): cache de código",
+            "Claude (app): code cache",
+            "~/Library/Application Support/Claude/Code Cache",
+            Ai,
+            true,
+            CLAUDE_APP,
+        ),
+        l(
+            "ChatGPT (app): cache",
+            "ChatGPT (app): cache",
+            "~/Library/Caches/com.openai.chat",
+            Ai,
+            true,
+            &["ChatGPT", "com.openai.chat"],
+        ),
+        l(
+            "Sessões do Codex",
+            "Codex sessions",
+            "~/.codex/sessions",
+            Ai,
+            false,
+            &["bin:codex", "Codex"],
+        ),
+        l(
+            "Windsurf: cache",
+            "Windsurf: cache",
+            "~/Library/Application Support/Windsurf/Cache",
+            Ai,
+            true,
+            &["Windsurf"],
+        ),
+        l(
+            "Windsurf: dados em cache",
+            "Windsurf: cached data",
+            "~/Library/Application Support/Windsurf/CachedData",
+            Ai,
+            true,
+            &["Windsurf"],
+        ),
+        l(
+            "Gemini CLI: temporários",
+            "Gemini CLI: temp files",
+            "~/.gemini/tmp",
+            Ai,
+            true,
+            &["bin:gemini"],
+        ),
+        l(
+            "Cache do PyTorch",
+            "PyTorch cache",
+            "~/.cache/torch",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "Modelos do Whisper",
+            "Whisper models",
+            "~/.cache/whisper",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "DiffusionBee",
+            "DiffusionBee",
+            "~/.diffusionbee",
+            Ai,
+            false,
+            &["DiffusionBee"],
+        ),
+        // Developer
+        l(
+            "Xcode: DerivedData",
+            "Xcode: DerivedData",
+            "~/Library/Developer/Xcode/DerivedData",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Xcode: suporte a iPhone antigo",
+            "Xcode: old iOS device support",
+            "~/Library/Developer/Xcode/iOS DeviceSupport",
+            Developer,
+            false,
+            &[],
+        ),
+        l(
+            "Xcode: builds arquivados",
+            "Xcode: archives",
+            "~/Library/Developer/Xcode/Archives",
+            Developer,
+            false,
+            &[],
+        ),
+        l(
+            "Simuladores: caches",
+            "Simulators: caches",
+            "~/Library/Developer/CoreSimulator/Caches",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "VS Code: cache",
+            "VS Code: cache",
+            "~/Library/Application Support/Code/Cache",
+            Developer,
+            true,
+            VSCODE,
+        ),
+        l(
+            "VS Code: dados em cache",
+            "VS Code: cached data",
+            "~/Library/Application Support/Code/CachedData",
+            Developer,
+            true,
+            VSCODE,
+        ),
+        l(
+            "Cache do npm",
+            "npm cache",
+            "~/.npm/_cacache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Yarn",
+            "Yarn cache",
+            "~/Library/Caches/Yarn",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Loja do pnpm",
+            "pnpm store",
+            "~/Library/pnpm/store",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Bun",
+            "Bun cache",
+            "~/.bun/install/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do pip",
+            "pip cache",
+            "~/Library/Caches/pip",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do uv",
+            "uv cache",
+            "~/.cache/uv",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Homebrew",
+            "Homebrew cache",
+            "~/Library/Caches/Homebrew",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do CocoaPods",
+            "CocoaPods cache",
+            "~/Library/Caches/CocoaPods",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Gradle",
+            "Gradle cache",
+            "~/.gradle/caches",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Cargo",
+            "Cargo cache",
+            "~/.cargo/registry/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de build do Go",
+            "Go build cache",
+            "~/Library/Caches/go-build",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do node-gyp",
+            "node-gyp cache",
+            "~/Library/Caches/node-gyp",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Navegadores do Playwright",
+            "Playwright browsers",
+            "~/Library/Caches/ms-playwright",
+            Developer,
+            false,
+            &[],
+        ),
+        l(
+            "Cache do Electron",
+            "Electron cache",
+            "~/Library/Caches/electron",
+            Developer,
+            true,
+            &[],
+        ),
+        // System
+        l(
+            "Relatórios de falhas",
+            "Crash reports",
+            "~/Library/Logs/DiagnosticReports",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Relatórios de falhas antigos",
+            "Old crash reports",
+            "~/Library/Application Support/CrashReporter",
+            System,
+            true,
+            &[],
+        ),
+    ]
+}
+
+pub fn windows() -> Vec<Location> {
+    const EDGE: &[&str] = &["Microsoft Edge", "Edge"];
+    vec![
+        l(
+            "Google Chrome",
+            "Google Chrome",
+            "~/AppData/Local/Google/Chrome/User Data/Default/Cache",
+            Browsers,
+            true,
+            &["Google Chrome", "Chrome"],
+        ),
+        l(
+            "Chrome: cache de código",
+            "Chrome: code cache",
+            "~/AppData/Local/Google/Chrome/User Data/Default/Code Cache",
+            Browsers,
+            true,
+            &["Google Chrome", "Chrome"],
+        ),
+        l(
+            "Microsoft Edge",
+            "Microsoft Edge",
+            "~/AppData/Local/Microsoft/Edge/User Data/Default/Cache",
+            Browsers,
+            true,
+            EDGE,
+        ),
+        l(
+            "Edge: cache de código",
+            "Edge: code cache",
+            "~/AppData/Local/Microsoft/Edge/User Data/Default/Code Cache",
+            Browsers,
+            true,
+            EDGE,
+        ),
+        l(
+            "Brave",
+            "Brave",
+            "~/AppData/Local/BraveSoftware/Brave-Browser/User Data/Default/Cache",
+            Browsers,
+            true,
+            &["Brave", "BraveSoftware"],
+        ),
+        l(
+            "Modelos do Ollama",
+            "Ollama models",
+            "~/.ollama/models",
+            Ai,
+            false,
+            &["Ollama", "bin:ollama"],
+        ),
+        l(
+            "Cache do Hugging Face",
+            "Hugging Face cache",
+            "~/.cache/huggingface",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "Modelos do LM Studio",
+            "LM Studio models",
+            "~/.lmstudio/models",
+            Ai,
+            false,
+            &["LM Studio"],
+        ),
+        l(
+            "Cursor: cache",
+            "Cursor: cache",
+            "~/AppData/Roaming/Cursor/Cache",
+            Ai,
+            true,
+            &["Cursor"],
+        ),
+        l(
+            "Cursor: dados em cache",
+            "Cursor: cached data",
+            "~/AppData/Roaming/Cursor/CachedData",
+            Ai,
+            true,
+            &["Cursor"],
+        ),
+        l(
+            "Claude Code: conversas antigas",
+            "Claude Code: old conversations",
+            "~/.claude/projects",
+            Ai,
+            false,
+            &["bin:claude", "Claude"],
+        ),
+        l(
+            "Sessões do Codex",
+            "Codex sessions",
+            "~/.codex/sessions",
+            Ai,
+            false,
+            &["bin:codex", "Codex"],
+        ),
+        l(
+            "Cache do PyTorch",
+            "PyTorch cache",
+            "~/.cache/torch",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "VS Code: cache",
+            "VS Code: cache",
+            "~/AppData/Roaming/Code/Cache",
+            Developer,
+            true,
+            &["Microsoft VS Code"],
+        ),
+        l(
+            "VS Code: dados em cache",
+            "VS Code: cached data",
+            "~/AppData/Roaming/Code/CachedData",
+            Developer,
+            true,
+            &["Microsoft VS Code"],
+        ),
+        l(
+            "Cache do npm",
+            "npm cache",
+            "~/AppData/Local/npm-cache/_cacache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Yarn",
+            "Yarn cache",
+            "~/AppData/Local/Yarn/Cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do pip",
+            "pip cache",
+            "~/AppData/Local/pip/Cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do uv",
+            "uv cache",
+            "~/AppData/Local/uv/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Gradle",
+            "Gradle cache",
+            "~/.gradle/caches",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Cargo",
+            "Cargo cache",
+            "~/.cargo/registry/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de build do Go",
+            "Go build cache",
+            "~/AppData/Local/go-build",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Navegadores do Playwright",
+            "Playwright browsers",
+            "~/AppData/Local/ms-playwright",
+            Developer,
+            false,
+            &[],
+        ),
+        l(
+            "Relatórios de falhas",
+            "Crash reports",
+            "~/AppData/Local/CrashDumps",
+            System,
+            true,
+            &[],
+        ),
+    ]
+}
+
+pub fn linux() -> Vec<Location> {
+    vec![
+        l(
+            "Google Chrome",
+            "Google Chrome",
+            "~/.cache/google-chrome",
+            Browsers,
+            true,
+            &["google-chrome", "bin:google-chrome"],
+        ),
+        l(
+            "Firefox",
+            "Firefox",
+            "~/.cache/mozilla",
+            Browsers,
+            true,
+            &["firefox", "bin:firefox"],
+        ),
+        l(
+            "Modelos do Ollama",
+            "Ollama models",
+            "~/.ollama/models",
+            Ai,
+            false,
+            &["bin:ollama"],
+        ),
+        l(
+            "Cache do Hugging Face",
+            "Hugging Face cache",
+            "~/.cache/huggingface",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "Claude Code: conversas antigas",
+            "Claude Code: old conversations",
+            "~/.claude/projects",
+            Ai,
+            false,
+            &["bin:claude"],
+        ),
+        l(
+            "Sessões do Codex",
+            "Codex sessions",
+            "~/.codex/sessions",
+            Ai,
+            false,
+            &["bin:codex"],
+        ),
+        l(
+            "Cache do PyTorch",
+            "PyTorch cache",
+            "~/.cache/torch",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "Cache do npm",
+            "npm cache",
+            "~/.npm/_cacache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do pip",
+            "pip cache",
+            "~/.cache/pip",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do uv",
+            "uv cache",
+            "~/.cache/uv",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Gradle",
+            "Gradle cache",
+            "~/.gradle/caches",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Cargo",
+            "Cargo cache",
+            "~/.cargo/registry/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de build do Go",
+            "Go build cache",
+            "~/.cache/go-build",
+            Developer,
+            true,
+            &[],
+        ),
+    ]
+}
+
+/// Plain-named folders in ~/Library/Application Support that belong to a known Mac app.
+pub const APP_SUPPORT_OWNERS: &[(&str, &[&str])] = &[
+    ("Slack", &["Slack", "com.tinyspeck.slackmacgap"]),
+    ("discord", &["Discord", "com.hnc.Discord"]),
+    ("Spotify", &["Spotify", "com.spotify.client"]),
+    ("zoom.us", &["zoom.us", "us.zoom.xos"]),
+    ("Figma", &["Figma", "com.figma.Desktop"]),
+    ("Notion", &["Notion", "notion.id"]),
+    ("Telegram Desktop", &["Telegram", "Telegram Desktop"]),
+    ("WhatsApp", &["WhatsApp", "net.whatsapp.WhatsApp"]),
+    ("Microsoft Teams", &["Microsoft Teams"]),
+    ("Steam", &["Steam"]),
+    ("Postman", &["Postman"]),
+    ("Insomnia", &["Insomnia"]),
+    ("GitHub Desktop", &["GitHub Desktop"]),
+    ("Signal", &["Signal"]),
+    ("obs-studio", &["OBS"]),
+    ("CapCut", &["CapCut"]),
+    ("Obsidian", &["Obsidian", "md.obsidian"]),
+    ("Linear", &["Linear"]),
+    ("Loom", &["Loom"]),
+    ("Cursor", &["Cursor"]),
+    ("Windsurf", &["Windsurf"]),
+    ("Code", &["Visual Studio Code"]),
+    ("Claude", &["Claude"]),
+    ("LM Studio", &["LM Studio"]),
+    ("Ollama", &["Ollama"]),
+    ("Arc", &["Arc"]),
+    ("BraveSoftware", &["Brave Browser"]),
+    ("Firefox", &["Firefox"]),
+    ("Microsoft Edge", &["Microsoft Edge"]),
+    ("Google", &["Google Chrome", "Google Drive"]),
+];
+
+pub fn app_support_owners(name: &str) -> Option<&'static [&'static str]> {
+    APP_SUPPORT_OWNERS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, a)| *a)
+}
+
+/// File types that are installers, which are usually safe to drop once used.
+pub fn installer_extensions() -> &'static [&'static str] {
+    if cfg!(target_os = "macos") {
+        &["dmg", "pkg", "mpkg", "iso", "xip"]
+    } else if cfg!(windows) {
+        &["exe", "msi", "msix", "msixbundle", "iso"]
+    } else {
+        &["deb", "rpm", "appimage", "iso"]
+    }
+}
+
+fn rule(value: &str, pt: &str, en: &str, lang: Lang) -> Rule {
+    Rule {
+        kind: RuleKind::Path,
+        value: value.into(),
+        note: lang.tr(pt, en).into(),
+    }
+}
+
+/// The "never delete" list a new install starts with.
+pub fn default_rules(lang: Lang) -> Vec<Rule> {
+    let mut list = vec![
+        rule(
+            "~/Documents",
+            "Documentos nunca entram na busca",
+            "Documents are never scanned",
+            lang,
+        ),
+        rule(
+            "~/Desktop",
+            "Mesa nunca entra na busca",
+            "Desktop is never scanned",
+            lang,
+        ),
+        rule("~/Pictures", "Fotos e imagens", "Photos and pictures", lang),
+        rule("~/Movies", "Vídeos", "Videos", lang),
+        rule("~/Music", "Música", "Music", lang),
+    ];
+    if cfg!(target_os = "macos") {
+        list.extend([
+            rule(
+                "~/Library/Mobile Documents",
+                "iCloud Drive",
+                "iCloud Drive",
+                lang,
+            ),
+            rule("~/Library/Mail", "Mail", "Mail", lang),
+            rule("~/Library/Messages", "Mensagens", "Messages", lang),
+            rule("~/Library/Keychains", "Chaves e senhas", "Keychains", lang),
+        ]);
+    }
+    if cfg!(windows) {
+        list.extend([
+            rule("~/Videos", "Vídeos", "Videos", lang),
+            rule("~/OneDrive", "OneDrive", "OneDrive", lang),
+            rule(
+                "~/AppData/Roaming/Microsoft/Credentials",
+                "Senhas salvas",
+                "Saved credentials",
+                lang,
+            ),
+        ]);
+    }
+    list.extend([
+        rule("~/.ssh", "Chaves SSH", "SSH keys", lang),
+        rule("~/.gnupg", "Chaves GPG", "GPG keys", lang),
+    ]);
+    if cfg!(target_os = "macos") {
+        list.extend([
+            rule(
+                "~/Library/Application Support/AddressBook",
+                "Contatos",
+                "Contacts",
+                lang,
+            ),
+            rule(
+                "~/Library/Application Support/MobileSync",
+                "Backups do iPhone",
+                "iPhone backups",
+                lang,
+            ),
+        ]);
+    }
+    list
+}
+
+/// Folders where people usually keep their projects.
+pub fn default_dev_roots() -> Vec<String> {
+    let mut list: Vec<&str> = vec![
+        "~/Developer",
+        "~/Projects",
+        "~/projects",
+        "~/Projetos",
+        "~/projetos",
+        "~/Code",
+        "~/code",
+        "~/src",
+        "~/dev",
+        "~/GitHub",
+        "~/repos",
+        "~/workspace",
+        "~/Sites",
+        "~/conductor/workspaces",
+    ];
+    if cfg!(windows) {
+        list.push("~/source/repos");
+    }
+    list.into_iter().map(String::from).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalogs_are_sane() {
+        for list in [mac(), windows(), linux()] {
+            for loc in list {
+                assert!(loc.path.starts_with("~/"), "{}", loc.path);
+                assert!(!loc.name_pt.is_empty() && !loc.name_en.is_empty());
+            }
+        }
+        assert!(app_support_owners("Slack").is_some());
+        assert!(default_rules(Lang::Pt).iter().any(|r| r.value == "~/.ssh"));
+    }
+}

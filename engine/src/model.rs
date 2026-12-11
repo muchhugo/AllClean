@@ -1,0 +1,139 @@
+use serde::{Deserialize, Serialize};
+
+use crate::l10n::Lang;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Category {
+    System,
+    Browsers,
+    Ai,
+    Orphans,
+    Developer,
+    OldFiles,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TagKind {
+    Cache,
+    Old,
+    Gone,
+    Info,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleKind {
+    Path,
+    Pattern,
+}
+
+/// One "never delete" rule: a folder (with everything inside) or a name pattern like `*.psd`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub kind: RuleKind,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+/// Apps that are open right now. The interface fills this in, because each
+/// system has its own way to ask.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunningApps {
+    pub bundle_ids: Vec<String>,
+    pub names: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScanRequest {
+    pub lang: Lang,
+    pub rules: Vec<Rule>,
+    /// Leave alone anything changed in the last N days (caches excepted). 0 turns it off.
+    pub skip_recent_days: i64,
+    pub skip_dirty_worktrees: bool,
+    pub skip_running_apps: bool,
+    /// Folders where projects live. Empty means the defaults for this system.
+    pub dev_roots: Vec<String>,
+    pub running: RunningApps,
+    /// Only for tests and the command line tool: scan a different home folder.
+    pub home: Option<String>,
+    /// Only for tests: a different temporary folder.
+    pub temp_dir: Option<String>,
+}
+
+impl Default for ScanRequest {
+    fn default() -> Self {
+        ScanRequest {
+            lang: Lang::En,
+            rules: Vec::new(),
+            skip_recent_days: 7,
+            skip_dirty_worktrees: true,
+            skip_running_apps: true,
+            dev_roots: Vec::new(),
+            running: RunningApps::default(),
+            home: None,
+            temp_dir: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub path: String,
+    pub name: String,
+    pub category: Category,
+    /// Bytes on disk.
+    pub size: u64,
+    /// Newest change inside, in seconds since 1970.
+    pub modified: Option<f64>,
+    pub age_days: i64,
+    pub tag: String,
+    pub tag_kind: TagKind,
+    /// Recreated by its app, so it is safe for the one-click clean.
+    pub safe_cache: bool,
+    pub preselect: bool,
+    /// For git worktrees: the main repository, to run `git worktree prune` afterwards.
+    pub git_repo: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    pub items: Vec<Item>,
+    pub full_disk_access: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TrashTarget {
+    pub path: String,
+    pub git_repo: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TrashRequest {
+    pub items: Vec<TrashTarget>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashResult {
+    /// Paths that are gone from where they were (moved to the Trash, or already missing).
+    pub done: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+/// Starting settings for a new install on this system.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Defaults {
+    pub rules: Vec<Rule>,
+    pub dev_roots: Vec<String>,
+}

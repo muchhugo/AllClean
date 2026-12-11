@@ -1,0 +1,207 @@
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use allclean_engine::{Category, Lang, Rule, RuleKind, ScanRequest, TagKind, catalog, scan};
+
+fn big_file(path: &Path, bytes: usize) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut f = File::create(path).unwrap();
+    f.write_all(&vec![7u8; bytes]).unwrap();
+}
+
+fn age(path: &Path, days: u64) {
+    let when = SystemTime::now() - Duration::from_secs(days * 86_400);
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Needed to open a folder on Windows.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap()
+    };
+    #[cfg(not(windows))]
+    let file = File::open(path).unwrap();
+    file.set_modified(when).unwrap();
+}
+
+fn sandbox(name: &str) -> (PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("allclean-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let home = root.join("home");
+    let temp = root.join("tmp");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&temp).unwrap();
+    (home, temp)
+}
+
+#[test]
+fn finds_the_right_things_and_respects_rules() {
+    let (home, temp) = sandbox("scan");
+    let mb = 1_000_000;
+
+    // A package cache: always offered, preselected.
+    big_file(&home.join(".cargo/registry/cache/crate.tar"), 2 * mb);
+    // Protected folders are never listed.
+    big_file(&home.join("Documents/thesis.bin"), 5 * mb);
+    // An old installer in Downloads, and a fresh one that should wait.
+    let ext = catalog::installer_extensions()[0];
+    let old = home.join(format!("Downloads/old-setup.{ext}"));
+    big_file(&old, 2 * mb);
+    age(&old, 30);
+    big_file(&home.join(format!("Downloads/new-setup.{ext}")), 2 * mb);
+    // An idle node_modules in a project folder.
+    let nm = home.join("Projects/site/node_modules");
+    big_file(&nm.join("pkg/index.js"), 2 * mb);
+    age(&nm.join("pkg/index.js"), 100);
+    age(&nm.join("pkg"), 100);
+    age(&nm, 100);
+    // A busy node_modules stays.
+    big_file(
+        &home.join("Projects/live/node_modules/pkg/index.js"),
+        2 * mb,
+    );
+    // Temporary files untouched for days.
+    let t = temp.join("leftover");
+    big_file(&t.join("a.bin"), 2 * mb);
+    age(&t.join("a.bin"), 5);
+    age(&t, 5);
+    // A small file is not worth listing.
+    big_file(&temp.join("tiny"), 10);
+
+    let req = ScanRequest {
+        lang: Lang::En,
+        rules: vec![
+            Rule {
+                kind: RuleKind::Path,
+                value: "~/Documents".into(),
+                note: String::new(),
+            },
+            Rule {
+                kind: RuleKind::Pattern,
+                value: "*.keep".into(),
+                note: String::new(),
+            },
+        ],
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let mut seen = Vec::new();
+    let result = scan(&req, &mut |p: &str| seen.push(p.to_string()));
+    let find = |end: &str| {
+        result
+            .items
+            .iter()
+            .find(|i| i.path.replace('\\', "/").ends_with(end))
+    };
+
+    let cache = find("cache").expect("cargo cache");
+    assert_eq!(cache.category, Category::Developer);
+    assert_eq!(cache.tag_kind, TagKind::Cache);
+    assert!(cache.safe_cache && cache.preselect);
+    assert!(cache.size >= 2 * mb as u64);
+
+    let inst = find(&format!("old-setup.{ext}")).expect("old installer");
+    assert_eq!(inst.tag, "Old installer");
+    assert!(inst.preselect);
+    assert!(find(&format!("new-setup.{ext}")).is_none());
+
+    let idle = find("site/node_modules").expect("idle node_modules");
+    assert_eq!(idle.tag, "Unused for 3 months");
+    assert!(idle.preselect);
+    assert!(find("live/node_modules").is_none());
+
+    let tmp = find("leftover").expect("temp folder");
+    assert_eq!(tmp.category, Category::System);
+    assert_eq!(tmp.tag, "Temporary");
+
+    assert!(find("thesis.bin").is_none() && find("Documents").is_none());
+    assert!(find("tiny").is_none());
+    assert!(!seen.is_empty(), "progress was reported");
+    // Biggest first.
+    assert!(result.items.windows(2).all(|w| w[0].size >= w[1].size));
+
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn json_round_trip_through_c() {
+    use std::ffi::{CStr, CString};
+    let (home, temp) = sandbox("ffi");
+    big_file(&home.join(".cargo/registry/cache/x.tar"), 2_000_000);
+    let req = serde_json::json!({
+        "lang": "pt",
+        "skipRecentDays": 7,
+        "home": home.to_string_lossy(),
+        "tempDir": temp.to_string_lossy(),
+        "rules": [{"kind": "path", "value": "~/Documents", "id": "ignored", "isDefault": true}],
+        "running": {"bundleIds": ["com.example.app"], "names": ["Example"]}
+    })
+    .to_string();
+    let c = CString::new(req).unwrap();
+    unsafe {
+        let out = allclean_engine::ffi::allclean_scan(c.as_ptr(), None, std::ptr::null_mut());
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_engine::ffi::allclean_free_string(out);
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let items = v["items"].as_array().expect(&text);
+        let cache = items
+            .iter()
+            .find(|i| i["path"].as_str().unwrap().ends_with("cache"))
+            .unwrap();
+        assert_eq!(cache["name"], "Cache do Cargo");
+        assert_eq!(cache["tagKind"], "cache");
+        assert_eq!(cache["category"], "developer");
+        assert!(cache["gitRepo"].is_null());
+
+        let bad = CString::new("not json").unwrap();
+        let out = allclean_engine::ffi::allclean_scan(bad.as_ptr(), None, std::ptr::null_mut());
+        assert!(CStr::from_ptr(out).to_str().unwrap().contains("error"));
+        allclean_engine::ffi::allclean_free_string(out);
+
+        let lang = CString::new("pt-BR").unwrap();
+        let out = allclean_engine::ffi::allclean_defaults(lang.as_ptr());
+        let d: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(out).to_str().unwrap()).unwrap();
+        allclean_engine::ffi::allclean_free_string(out);
+        assert!(
+            d["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["note"] == "Chaves SSH")
+        );
+        assert!(!d["devRoots"].as_array().unwrap().is_empty());
+    }
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn dedupe_keeps_the_outer_folder() {
+    use allclean_engine::Item;
+    let item = |p: &str, size| Item {
+        path: p.into(),
+        name: p.into(),
+        category: Category::System,
+        size,
+        modified: None,
+        age_days: 0,
+        tag: String::new(),
+        tag_kind: TagKind::Info,
+        safe_cache: false,
+        preselect: false,
+        git_repo: None,
+    };
+    let kept = allclean_engine::scanner::dedupe(vec![
+        item("/a/b/c", 1),
+        item("/a/b", 2),
+        item("/a/bc", 3),
+    ]);
+    let paths: Vec<&str> = kept.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(paths, ["/a/b", "/a/bc"]);
+}

@@ -35,47 +35,13 @@ struct ExclusionRule: Identifiable, Codable, Hashable {
     var expandedPath: String { Fmt.expand(value).path }
 }
 
-/// A plain copy of the settings the scanner needs, so it can run off the main thread.
+/// A plain copy of the settings the engine needs, so the scan can run off the main thread.
 struct ScanOptions {
     var rules: [ExclusionRule]
     var skipRecentDays: Int
     var skipDirtyWorktrees: Bool
     var skipRunningApps: Bool
     var devRoots: [String]
-
-    /// True when the item is protected, lives inside something protected,
-    /// or contains something protected.
-    func isExcluded(_ url: URL) -> Bool {
-        let path = url.standardizedFileURL.path
-        let name = url.lastPathComponent
-        for rule in rules {
-            switch rule.kind {
-            case .path:
-                let p = rule.expandedPath
-                if path == p || path.hasPrefix(p + "/") || p.hasPrefix(path + "/") { return true }
-            case .pattern:
-                if fnmatch(rule.value, name, 0) == 0 { return true }
-            }
-        }
-        return false
-    }
-
-    /// True when the folder itself is protected or lives inside something protected.
-    /// Used while walking project folders, where the root may contain a protected folder.
-    func isInsideExcluded(_ url: URL) -> Bool {
-        let path = url.standardizedFileURL.path
-        let name = url.lastPathComponent
-        for rule in rules {
-            switch rule.kind {
-            case .path:
-                let p = rule.expandedPath
-                if path == p || path.hasPrefix(p + "/") { return true }
-            case .pattern:
-                if fnmatch(rule.value, name, 0) == 0 { return true }
-            }
-        }
-        return false
-    }
 }
 
 @MainActor
@@ -93,30 +59,16 @@ final class SettingsStore: ObservableObject {
     @Published var showDockBadge: Bool { didSet { save(); AppModel.shared.updateDockBadge() } }
     @Published var devRoots: [String] { didSet { save() } }
 
-    static let defaultRules: [ExclusionRule] = {
-        let list: [(String, String)] = [
-        ("~/Documents", tr("Documentos nunca entram na busca", "Documents are never scanned")),
-        ("~/Desktop", tr("Mesa nunca entra na busca", "Desktop is never scanned")),
-        ("~/Pictures", tr("Fotos e imagens", "Photos and pictures")),
-        ("~/Movies", tr("Vídeos", "Videos")),
-        ("~/Music", tr("Música", "Music")),
-        ("~/Library/Mobile Documents", "iCloud Drive"),
-        ("~/Library/Mail", "Mail"),
-        ("~/Library/Messages", tr("Mensagens", "Messages")),
-        ("~/Library/Keychains", tr("Chaves e senhas", "Keychains")),
-        ("~/.ssh", tr("Chaves SSH", "SSH keys")),
-        ("~/.gnupg", tr("Chaves GPG", "GPG keys")),
-        ("~/Library/Application Support/AddressBook", tr("Contatos", "Contacts")),
-        ("~/Library/Application Support/MobileSync", tr("Backups do iPhone", "iPhone backups")),
-        ]
-        return list.map { ExclusionRule(kind: .path, value: $0.0, note: $0.1, isDefault: true) }
-    }()
+    /// Starting "never delete" list and project folders. They come from the engine,
+    /// so every interface (Mac now, maybe Windows later) starts from the same list.
+    static let engineDefaults = Engine.defaults()
 
-    static let defaultDevRoots = [
-        "~/Developer", "~/Projects", "~/projects", "~/Projetos", "~/projetos",
-        "~/Code", "~/code", "~/src", "~/dev", "~/GitHub", "~/repos", "~/workspace", "~/Sites",
-        "~/conductor/workspaces",
-    ]
+    static let defaultRules: [ExclusionRule] = engineDefaults.rules.map {
+        ExclusionRule(kind: ExclusionRule.Kind(rawValue: $0.kind) ?? .path, value: $0.value,
+                      note: $0.note ?? "", isDefault: true)
+    }
+
+    static let defaultDevRoots = engineDefaults.devRoots
 
     private init() {
         if let data = defaults.data(forKey: "rules"),
