@@ -3,11 +3,14 @@ import SwiftUI
 enum SidebarItem: Hashable {
     case overview
     case category(CleanCategory)
-    case exceptions
+    case tool(Tool)
+    case protection
 }
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var updater: Updater
+    @Environment(\.openWindow) private var openWindow
     @State private var selection: SidebarItem? = .overview
 
     var body: some View {
@@ -15,34 +18,43 @@ struct ContentView: View {
             SidebarView(selection: $selection)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
         } detail: {
-            detail
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            model.scan()
-                        } label: {
-                            Label(tr("Varrer de novo", "Scan again"), systemImage: "arrow.clockwise")
-                        }
-                        .disabled(model.isScanning)
-                        .help(tr("Procurar de novo", "Look again"))
-                    }
+            VStack(spacing: 0) {
+                if let release = updater.availableRelease {
+                    UpdateBanner(release: release)
                 }
-        }
-        .overlay(alignment: .top) {
-            if let toast = model.toast {
-                Text(toast)
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .glassCapsule()
-                    .padding(.top, 14)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                detail
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.scan()
+                    } label: {
+                        Label(tr("Analisar de novo", "Scan again"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(model.isScanning)
+                    .help(tr("Analisar de novo (⌘R)", "Scan again (⌘R)"))
+                }
             }
         }
-        .animation(.spring(duration: 0.35), value: model.toast)
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                Text(toast)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, Space.l)
+                    .padding(.vertical, Space.m)
+                    .frame(maxWidth: 520)
+                    .floatingSurface()
+                    .padding(.bottom, 96)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.toast)
+        .onAppear { MainWindow.opener = openWindow }
         .task(id: model.toast) {
             guard model.toast != nil else { return }
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(5))
             model.toast = nil
         }
     }
@@ -55,8 +67,13 @@ struct ContentView: View {
         case .category(let category):
             CategoryListView(category: category)
                 .id(category)
-        case .exceptions:
-            ExceptionsView()
+        case .tool(.uninstaller):
+            UninstallerView()
+        case .tool(.largeFiles):
+            LargeFilesView()
+        case .protection:
+            ProtectionSettings()
+                .navigationTitle(tr("Nunca apagar", "Never delete"))
         }
     }
 }
@@ -67,22 +84,28 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: $selection) {
-            Section {
-                row(.overview, title: tr("Visão geral", "Overview"), symbol: "square.grid.2x2", size: model.total)
+            row(.overview, title: tr("Visão geral", "Overview"), symbol: "gauge.with.dots.needle.33percent",
+                size: model.total)
+            Section(tr("Limpeza", "Cleanup")) {
                 ForEach(CleanCategory.allCases) { category in
                     row(.category(category), title: category.title, symbol: category.symbol,
                         size: model.total(in: category))
                 }
             }
-            Section {
-                Label(tr("Nunca apagar", "Never delete"), systemImage: "checkmark.shield")
-                    .tag(SidebarItem.exceptions)
+            Section(tr("Ferramentas", "Tools")) {
+                ForEach(Tool.allCases) { tool in
+                    Label(tool.title, systemImage: tool.symbol).tag(SidebarItem.tool(tool))
+                }
+            }
+            Section(tr("Proteção", "Protection")) {
+                Label(tr("Nunca apagar", "Never delete"), systemImage: "lock.shield")
+                    .tag(SidebarItem.protection)
             }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            DiskUsageCard()
-                .padding(12)
+            DiskUsage()
+                .padding(Space.m)
         }
     }
 
@@ -101,7 +124,7 @@ struct SidebarView: View {
     }
 }
 
-struct DiskUsageCard: View {
+struct DiskUsage: View {
     @EnvironmentObject private var model: AppModel
 
     private var usage: (used: Int64, total: Int64)? {
@@ -116,17 +139,17 @@ struct DiskUsageCard: View {
     var body: some View {
         if let usage {
             let fraction = Double(usage.used) / Double(max(usage.total, 1))
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Macintosh HD").font(.caption).foregroundStyle(.secondary)
-                Text(tr("\(Fmt.bytes(usage.used)) de \(Fmt.bytes(usage.total)) usados",
-                        "\(Fmt.bytes(usage.used)) of \(Fmt.bytes(usage.total)) used"))
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(tr("Disco", "Disk")).font(.caption).foregroundStyle(.secondary)
+                Text(tr("\(Fmt.bytes(usage.total - usage.used)) livres de \(Fmt.bytes(usage.total))",
+                        "\(Fmt.bytes(usage.total - usage.used)) free of \(Fmt.bytes(usage.total))"))
                     .font(.callout)
+                    .monospacedDigit()
                 ProgressView(value: fraction)
-                    .tint(fraction > 0.85 ? .orange : .brandDeep)
+                    .tint(fraction > 0.9 ? .orange : .brand)
+                    .accessibilityLabel(Text(tr("Espaço usado", "Space used")))
             }
-            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(cornerRadius: 14)
             .id(model.lastScan)
         }
     }

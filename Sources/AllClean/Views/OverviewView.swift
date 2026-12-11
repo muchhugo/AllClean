@@ -4,206 +4,165 @@ struct OverviewView: View {
     @Binding var selection: SidebarItem?
     @EnvironmentObject private var model: AppModel
 
-    private let columns = [GridItem(.adaptive(minimum: 230), spacing: 14)]
+    private var largestCategory: Int64 {
+        CleanCategory.allCases.map { model.total(in: $0) }.max() ?? 0
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-
+            VStack(alignment: .leading, spacing: Space.xl) {
+                summary
+                if model.scanFailed && !model.isScanning {
+                    Notice(symbol: "exclamationmark.triangle",
+                           text: tr("A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
+                                    "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub."),
+                           action: tr("Analisar de novo", "Scan again")) { model.scan() }
+                }
                 if !model.hasFullDiskAccess && !model.isScanning {
-                    fullDiskAccessBanner
+                    Notice(symbol: "lock",
+                           text: tr("Sem Acesso Total ao Disco, o AllClean não vê os caches do Safari, do Mail e de alguns apps.",
+                                    "Without Full Disk Access, AllClean can't see Safari, Mail and some app caches."),
+                           action: tr("Abrir Ajustes", "Open Settings")) { model.openFullDiskAccessSettings() }
                 }
-
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(CleanCategory.allCases) { category in
-                        CategoryCard(category: category,
-                                     size: model.total(in: category),
-                                     count: model.items(in: category).count) {
-                            selection = .category(category)
-                        }
-                    }
-                }
+                categories
             }
-            .padding(32)
+            .padding(Space.xxl)
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(tr("Visão geral", "Overview"))
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 36) {
-            UsageRing(parts: CleanCategory.allCases.map { ($0.tint, model.total(in: $0)) },
-                      total: model.total,
-                      scanning: model.isScanning)
-
-            VStack(alignment: .leading, spacing: 12) {
-                if model.isScanning {
-                    Text(tr("Procurando o que dá pra apagar…", "Looking for things you can delete…"))
-                        .font(.system(size: 26, weight: .bold))
-                    Text(model.progressText)
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text(model.isScanning ? tr("Analisando", "Scanning") : tr("Dá para liberar", "Can be freed"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if model.isScanning {
+                HStack(spacing: Space.m) {
+                    ProgressView().controlSize(.small)
+                    Text(model.progressText.isEmpty ? tr("Começando…", "Starting…") : model.progressText)
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                } else if model.total > 0 {
-                    Text(tr("Seu Mac tem \(Fmt.bytes(model.total)) que você pode apagar",
-                            "Your Mac has \(Fmt.bytes(model.total)) you could delete"))
-                        .font(.system(size: 26, weight: .bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(tr("Nada sai sem você escolher. O que você marcar vai para a Lixeira, e o que está em Nunca apagar fica fora da busca.",
-                            "Nothing goes unless you pick it. What you check goes to the Trash, and anything in Never delete is skipped."))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: 520, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(tr("Tudo limpo por aqui", "All clean here"))
-                        .font(.system(size: 26, weight: .bold))
-                    Text(tr("Não achei nada grande pra apagar.", "Nothing big to delete."))
-                        .foregroundStyle(.secondary)
                 }
-
-                HStack(spacing: 10) {
-                    if let biggest = CleanCategory.allCases.max(by: { model.total(in: $0) < model.total(in: $1) }),
-                       model.total(in: biggest) > 0 {
-                        Button {
-                            selection = .category(biggest)
-                        } label: {
-                            Text(tr("Revisar e limpar", "Review and clean")).padding(.horizontal, 6)
-                        }
-                        .primaryButton()
-                        .controlSize(.large)
-                    }
-                    Button {
-                        model.scan()
-                    } label: {
-                        Text(tr("Varrer de novo", "Scan again")).padding(.horizontal, 6)
-                    }
-                    .secondaryButton()
+                .frame(height: 56, alignment: .leading)
+            } else {
+                Text(Fmt.bytes(model.total))
+                    .font(.system(size: 48, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .accessibilityLabel(Text(tr("\(Fmt.bytes(model.total)) para liberar",
+                                                "\(Fmt.bytes(model.total)) can be freed")))
+            }
+            HStack(spacing: Space.m) {
+                Button(tr("Analisar o Mac", "Scan this Mac")) { model.scan() }
+                    .primaryButton()
                     .controlSize(.large)
                     .disabled(model.isScanning)
-                }
-                .padding(.top, 4)
-
+                    .keyboardShortcut("r", modifiers: .command)
                 if let last = model.lastScan, !model.isScanning {
-                    Text(tr("Última varredura \(Fmt.relative(last)), levou \(model.lastScanSeconds) s",
-                            "Last scan \(Fmt.relative(last)), took \(model.lastScanSeconds) s"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var fullDiskAccessBanner: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "lock.shield")
-                .font(.title2)
-                .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("Algumas pastas ficaram de fora", "Some folders were skipped"))
-                    .font(.headline)
-                Text(tr("Para achar o cache do Safari e pastas de apps removidos, libere o Acesso Total ao Disco para o AllClean.",
-                        "To find Safari's cache and folders from removed apps, give AllClean Full Disk Access."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            Button(tr("Abrir Ajustes", "Open Settings")) { model.openFullDiskAccessSettings() }
-                .secondaryButton()
-        }
-        .padding(16)
-        .glassCard()
-    }
-}
-
-struct UsageRing: View {
-    let parts: [(Color, Int64)]
-    let total: Int64
-    let scanning: Bool
-
-    private struct Segment: Identifiable {
-        let id: Int
-        let color: Color
-        let start: Double
-        let end: Double
-    }
-
-    private var segments: [Segment] {
-        guard total > 0 else { return [] }
-        var result: [Segment] = []
-        var start = 0.0
-        for (index, part) in parts.enumerated() where part.1 > 0 {
-            let end = start + Double(part.1) / Double(total)
-            result.append(Segment(id: index, color: part.0, start: start, end: min(end, 1)))
-            start = end
-        }
-        return result
-    }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(.quaternary, lineWidth: 22)
-            ForEach(segments) { s in
-                Circle()
-                    .trim(from: s.start, to: s.end)
-                    .stroke(s.color, style: StrokeStyle(lineWidth: 22, lineCap: .butt))
-                    .rotationEffect(.degrees(-90))
-            }
-            VStack(spacing: 2) {
-                if scanning {
-                    ProgressView().controlSize(.large)
-                } else {
-                    Text(Fmt.bytes(total))
-                        .font(.system(size: 30, weight: .bold))
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.6)
-                    Text(tr("dá pra liberar", "can be freed"))
+                    Text(tr("Última análise \(Fmt.relative(last)), em \(model.lastScanSeconds) s.",
+                            "Last scan \(Fmt.relative(last)), took \(model.lastScanSeconds) s."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(30)
+            .padding(.top, Space.xs)
+            Text(tr("Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
+                    "Nothing leaves unless you choose it. What you check goes to the Trash."))
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
-        .frame(width: 200, height: 200)
-        .animation(.easeInOut(duration: 0.4), value: total)
+    }
+
+    private var categories: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(CleanCategory.allCases.enumerated()), id: \.element) { index, category in
+                if index > 0 { Divider().padding(.leading, 44) }
+                CategoryRow(category: category,
+                            size: model.total(in: category),
+                            count: model.items(in: category).count,
+                            scale: largestCategory,
+                            scanning: model.isScanning) {
+                    selection = .category(category)
+                }
+            }
+        }
+        .panel()
     }
 }
 
-struct CategoryCard: View {
+private struct CategoryRow: View {
     let category: CleanCategory
     let size: Int64
     let count: Int
-    let action: () -> Void
+    let scale: Int64
+    let scanning: Bool
+    let open: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(category.title, systemImage: category.symbol)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(size > 0 ? Fmt.bytes(size) : "—")
-                        .font(.title3.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(size > 0 ? category.tint : .secondary)
+        Button(action: open) {
+            HStack(spacing: Space.m) {
+                Image(systemName: category.symbol)
+                    .font(.body)
+                    .foregroundStyle(Color.brand)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(category.title).font(.body.weight(.medium))
+                        Spacer()
+                        Text(trailing)
+                            .font(.callout)
+                            .foregroundStyle(size > 0 ? Color.primary : Color.secondary)
+                            .monospacedDigit()
+                    }
+                    Text(category.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    ShareBar(value: size, scale: scale)
+                        .padding(.top, 2)
                 }
-                Text(category.subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(count == 1 ? tr("1 item", "1 item") : tr("\(count) itens", "\(count) items"))
+                Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.m)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .glassCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text(tr("Abre a lista de itens", "Opens the item list")))
+    }
+
+    private var trailing: String {
+        if scanning && size == 0 { return "…" }
+        if count == 0 { return tr("Nada encontrado", "Nothing found") }
+        return tr("\(Fmt.bytes(size)) · \(count) \(count == 1 ? "item" : "itens")",
+                  "\(Fmt.bytes(size)) · \(count) \(count == 1 ? "item" : "items")")
+    }
+}
+
+/// A one-line message with an action, for things the user can fix.
+struct Notice: View {
+    let symbol: String
+    let text: String
+    let action: String
+    let perform: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.m)
+            Button(action, action: perform)
+                .secondaryButton()
+        }
+        .padding(Space.m)
+        .panel()
     }
 }

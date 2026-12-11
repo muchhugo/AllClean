@@ -1,7 +1,63 @@
 import AppKit
 import SwiftUI
 
-struct ExceptionsView: View {
+/// The Settings window (⌘,): one tab per topic.
+struct SettingsView: View {
+    enum Tab: Hashable { case general, protection, updates, about }
+
+    @Binding var tab: Tab
+
+    var body: some View {
+        TabView(selection: $tab) {
+            GeneralSettings()
+                .tabItem { Label(tr("Geral", "General"), systemImage: "gearshape") }
+                .tag(Tab.general)
+            ProtectionSettings()
+                .tabItem { Label(tr("Nunca apagar", "Never delete"), systemImage: "lock.shield") }
+                .tag(Tab.protection)
+            UpdateSettings()
+                .tabItem { Label(tr("Atualizações", "Updates"), systemImage: "arrow.down.circle") }
+                .tag(Tab.updates)
+            AboutView()
+                .tabItem { Label(tr("Sobre", "About"), systemImage: "info.circle") }
+                .tag(Tab.about)
+        }
+        .frame(width: 640, height: 560)
+    }
+}
+
+struct GeneralSettings: View {
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        Form {
+            Section(tr("Aparência", "Appearance")) {
+                Picker(tr("Tema", "Theme"), selection: $settings.appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            Section {
+                Toggle(tr("Mostrar na barra de menus", "Show in the menu bar"), isOn: $settings.showMenuBar)
+                Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon"),
+                       isOn: $settings.showDockBadge)
+                Toggle(tr("Mostrar no notch", "Show in the notch"), isOn: $settings.showInNotch)
+                    .disabled(!NotchController.anyScreenHasNotch)
+            } header: {
+                Text(tr("Onde o AllClean aparece", "Where AllClean shows up"))
+            } footer: {
+                Text(NotchController.anyScreenHasNotch
+                     ? tr("No notch, passe o mouse sobre o total para ver os atalhos.",
+                          "In the notch, hover over the total to see shortcuts.")
+                     : tr("Esta tela não tem notch.", "This screen has no notch."))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// The "never delete" list and the automatic protections. Shown in Settings and in the main window.
+struct ProtectionSettings: View {
     @EnvironmentObject private var settings: SettingsStore
     @State private var newPattern = ""
 
@@ -10,8 +66,9 @@ struct ExceptionsView: View {
             Section {
                 ForEach(settings.rules) { rule in
                     HStack(spacing: 12) {
-                        Image(systemName: rule.kind == .path ? "checkmark.shield" : "textformat.abc")
-                            .foregroundStyle(Color.brandDeep)
+                        Image(systemName: rule.kind == .path ? "folder" : "textformat.abc")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rule.value)
                                 .font(.body.monospaced())
@@ -51,8 +108,8 @@ struct ExceptionsView: View {
             } header: {
                 Text(tr("Nunca apagar", "Never delete"))
             } footer: {
-                Text(tr("O AllClean pula tudo que estiver aqui. Nem aparece na busca.",
-                        "AllClean skips everything listed here. It won't even show up."))
+                Text(tr("O AllClean pula tudo que estiver aqui e também se recusa a mover esses itens para a Lixeira.",
+                        "AllClean skips everything listed here and also refuses to move these items to the Trash."))
             }
 
             Section(tr("Proteções automáticas", "Automatic protections")) {
@@ -90,19 +147,8 @@ struct ExceptionsView: View {
                 Text(tr("Onde procurar worktrees velhas e node_modules parados. Pastas que não existem são ignoradas.",
                         "Where to look for stale worktrees and idle node_modules. Missing folders are ignored."))
             }
-
-            Section(tr("Aparência", "Appearance")) {
-                Picker(tr("Tema", "Theme"), selection: $settings.appearance) {
-                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Toggle(tr("Mostrar na barra de menus", "Show in the menu bar"), isOn: $settings.showMenuBar)
-                Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon"),
-                       isOn: $settings.showDockBadge)
-            }
         }
         .formStyle(.grouped)
-        .navigationTitle(tr("Nunca apagar", "Never delete"))
     }
 
     private func addPaths() {

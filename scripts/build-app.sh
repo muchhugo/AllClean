@@ -34,8 +34,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/AllClean" "$APP/Contents/MacOS/AllClean"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD_NUMBER/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 
-# App icon, drawn by a small script. The app still works if this step fails.
-if swift scripts/make-icon.swift "$ROOT/build/icon.png"; then
+# App icon, drawn from the same brush path the app uses. The app still works if this step fails.
+cat Sources/AllClean/Brand/BrushPath.swift scripts/make-icon.swift > "$ROOT/build/icon-script.swift"
+if swift "$ROOT/build/icon-script.swift" "$ROOT/build/icon.png"; then
   ICONSET="$ROOT/build/AppIcon.iconset"
   mkdir -p "$ICONSET"
   for s in 16 32 128 256 512; do

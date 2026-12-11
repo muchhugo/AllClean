@@ -49,17 +49,6 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
         case .oldFiles: return "clock.arrow.circlepath"
         }
     }
-
-    var tint: Color {
-        switch self {
-        case .system: return Color(red: 0.36, green: 0.49, blue: 0.94)
-        case .browsers: return Color(red: 0.75, green: 0.36, blue: 0.80)
-        case .ai: return .brand
-        case .orphans: return Color(red: 0.88, green: 0.36, blue: 0.36)
-        case .developer: return Color(red: 0.93, green: 0.58, blue: 0.16)
-        case .oldFiles: return Color(red: 0.55, green: 0.58, blue: 0.64)
-        }
-    }
 }
 
 enum TagKind: Hashable {
@@ -67,10 +56,9 @@ enum TagKind: Hashable {
 
     var color: Color {
         switch self {
-        case .cache: return .secondary
+        case .cache, .info: return .secondary
         case .old: return .orange
-        case .gone: return .red
-        case .info: return .blue
+        case .gone: return .brand
         }
     }
 }
@@ -93,7 +81,22 @@ struct FoundItem: Identifiable, Hashable {
     var displayPath: String { Fmt.tildePath(url.path) }
 }
 
-extension Color {
-    static let brand = Color(red: 0x34 / 255, green: 0xD6 / 255, blue: 0xA6 / 255)
-    static let brandDeep = Color(red: 0x1D / 255, green: 0xB9 / 255, blue: 0x8A / 255)
+enum Tool: String, CaseIterable, Identifiable, Hashable {
+    case uninstaller, largeFiles
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .uninstaller: return tr("Desinstalar apps", "Uninstall apps")
+        case .largeFiles: return tr("Arquivos grandes", "Large files")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .uninstaller: return "app.badge.checkmark"
+        case .largeFiles: return "doc.zipper"
+        }
+    }
 }

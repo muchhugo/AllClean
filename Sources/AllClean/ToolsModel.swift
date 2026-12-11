@@ -1,0 +1,101 @@
+import AppKit
+import SwiftUI
+
+/// State for the tools that run on demand: the app uninstaller and the large file finder.
+@MainActor
+final class ToolsModel: ObservableObject {
+    static let shared = ToolsModel()
+
+    enum Phase: Equatable { case idle, loading, loaded, failed }
+
+    @Published private(set) var apps: [Engine.InstalledApp] = []
+    @Published private(set) var appsPhase: Phase = .idle
+    @Published private(set) var appsSupported = true
+    @Published private(set) var largeFiles: [Engine.LargeFile] = []
+    @Published private(set) var largeFilesPhase: Phase = .idle
+    @Published var progressText = ""
+    @Published var minLargeFileSize: Int64 = 500_000_000
+
+    private init() {}
+
+    func loadApps() {
+        guard appsPhase != .loading else { return }
+        appsPhase = .loading
+        let rules = SettingsStore.shared.rules
+        let running = AppModel.shared.runningApps
+        Task.detached(priority: .userInitiated) {
+            let result = Engine.listApps(rules: rules, running: running) { message in
+                Task { @MainActor in ToolsModel.shared.progressText = message }
+            }
+            await MainActor.run {
+                let model = ToolsModel.shared
+                model.apps = result?.apps ?? []
+                model.appsSupported = result?.supported ?? true
+                model.appsPhase = result == nil ? .failed : .loaded
+                model.progressText = ""
+            }
+        }
+    }
+
+    func loadLargeFiles() {
+        guard largeFilesPhase != .loading else { return }
+        largeFilesPhase = .loading
+        let rules = SettingsStore.shared.rules
+        let minSize = minLargeFileSize
+        Task.detached(priority: .userInitiated) {
+            let items = Engine.findLargeFiles(rules: rules, minSizeBytes: minSize) { message in
+                Task { @MainActor in ToolsModel.shared.progressText = message }
+            }
+            await MainActor.run {
+                let model = ToolsModel.shared
+                model.largeFiles = items ?? []
+                model.largeFilesPhase = items == nil ? .failed : .loaded
+                model.progressText = ""
+            }
+        }
+    }
+
+    /// Moves the app and its leftovers to the Trash. An open app is never moved.
+    func uninstall(_ app: Engine.InstalledApp) {
+        guard !isRunning(app) else {
+            AppModel.shared.toast = tr("Feche o \(app.name) antes de desinstalar.",
+                                       "Quit \(app.name) before uninstalling it.")
+            return
+        }
+        let targets = ([app.path] + app.leftovers.map(\.path)).map { Engine.TrashTarget(path: $0, gitRepo: nil) }
+        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules)
+        let done = Set(result.done)
+        let appGone = done.contains(app.path)
+        let freed = (appGone ? app.size : 0)
+            + app.leftovers.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
+        let notMoved = result.failed.count + (result.refused?.count ?? 0)
+
+        if appGone {
+            apps.removeAll { $0.id == app.id }
+            AppModel.shared.toast = AppModel.trashMessage(freed: freed, notMoved: notMoved)
+        } else {
+            AppModel.shared.toast = tr(
+                "O \(app.name) não pôde ir para a Lixeira. Apps instalados pelo sistema ou por outro usuário pedem que você use o Finder.",
+                "\(app.name) couldn't be moved to the Trash. Apps installed by the system or another user need the Finder.")
+            loadApps()
+        }
+    }
+
+    func moveLargeFilesToTrash(_ files: [Engine.LargeFile]) {
+        let movable = files.filter { !$0.protected }
+        let targets = movable.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) }
+        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules)
+        let done = Set(result.done)
+        let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
+        largeFiles.removeAll { done.contains($0.path) }
+        AppModel.shared.toast = AppModel.trashMessage(
+            freed: freed, notMoved: result.failed.count + (result.refused?.count ?? 0))
+    }
+
+    /// Checked again right before uninstalling, since the list may be minutes old.
+    func isRunning(_ app: Engine.InstalledApp) -> Bool {
+        NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier?.caseInsensitiveCompare(app.bundleId) == .orderedSame
+        }
+    }
+}

@@ -13,6 +13,7 @@ final class AppModel: ObservableObject {
     @Published var lastScanSeconds: Int = 0
     @Published var toast: String?
     @Published var hasFullDiskAccess = true
+    @Published var scanFailed = false
 
     private init() {}
 
@@ -43,20 +44,20 @@ final class AppModel: ObservableObject {
         isScanning = true
         progressText = tr("Começando…", "Starting…")
         let options = SettingsStore.shared.snapshot()
-        let open = NSWorkspace.shared.runningApplications
-        let running = Engine.Running(bundleIds: open.compactMap { $0.bundleIdentifier },
-                                     names: open.compactMap { $0.localizedName })
+        let running = runningApps
         let started = Date()
 
         Task.detached(priority: .userInitiated) {
-            let (found, fda) = Engine.scan(options: options, running: running) { message in
+            let result = Engine.scan(options: options, running: running) { message in
                 Task { @MainActor in AppModel.shared.progressText = message }
             }
             await MainActor.run {
                 let model = AppModel.shared
+                let found = result?.items ?? []
+                model.scanFailed = result == nil
                 model.items = found
                 model.selected = Set(found.filter { $0.preselect }.map { $0.id })
-                model.hasFullDiskAccess = fda
+                model.hasFullDiskAccess = result?.fullDiskAccess ?? Engine.hasFullDiskAccess()
                 model.lastScan = Date()
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
                 model.isScanning = false
@@ -70,20 +71,25 @@ final class AppModel: ObservableObject {
 
     /// Moves the items to the Trash. Nothing is deleted for good; Finder's "Put Back" works.
     func moveToTrash(_ list: [FoundItem]) {
-        let result = Engine.moveToTrash(list)
+        let targets = list.map { Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path) }
+        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules)
         let done = Set(result.done)
         let freed = list.filter { done.contains($0.id) }.reduce(Int64(0)) { $0 + $1.size }
-        let failed = result.failed
+        let notMoved = result.failed.count + (result.refused?.count ?? 0)
 
         items.removeAll { done.contains($0.id) }
         selected.subtract(done)
         updateDockBadge()
 
+        toast = Self.trashMessage(freed: freed, notMoved: notMoved)
+    }
+
+    static func trashMessage(freed: Int64, notMoved: Int) -> String {
         var message = tr("\(Fmt.bytes(freed)) foram para a Lixeira.", "\(Fmt.bytes(freed)) moved to the Trash.")
-        if !failed.isEmpty {
-            message += " " + tr("\(failed.count) não puderam ser movidos.", "\(failed.count) couldn't be moved.")
+        if notMoved > 0 {
+            message += " " + tr("\(notMoved) itens não puderam ser movidos.", "\(notMoved) items couldn't be moved.")
         }
-        toast = message
+        return message
     }
 
     func protect(_ item: FoundItem) {
@@ -97,7 +103,17 @@ final class AppModel: ObservableObject {
     }
 
     func revealInFinder(_ item: FoundItem) {
-        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        revealInFinder(item.url)
+    }
+
+    func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    var runningApps: Engine.Running {
+        let open = NSWorkspace.shared.runningApplications
+        return Engine.Running(bundleIds: open.compactMap { $0.bundleIdentifier },
+                              names: open.compactMap { $0.localizedName })
     }
 
     func openFullDiskAccessSettings() {

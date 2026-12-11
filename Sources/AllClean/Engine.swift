@@ -54,11 +54,67 @@ enum Engine {
 
     struct TrashRequest: Codable {
         var items: [TrashTarget]
+        var rules: [Rule]
     }
 
     struct TrashResult: Codable {
         var done: [String]
         var failed: [String]
+        var refused: [String]?
+    }
+
+    struct AppsRequest: Codable {
+        var lang: String
+        var rules: [Rule]
+        var running: Running
+        var ownBundleId: String
+    }
+
+    struct Leftover: Codable, Hashable {
+        var path: String
+        var size: Int64
+    }
+
+    struct InstalledApp: Codable, Hashable, Identifiable {
+        var path: String
+        var name: String
+        var bundleId: String
+        var version: String?
+        var size: Int64
+        var leftovers: [Leftover]
+        var leftoverSize: Int64
+        var running: Bool
+
+        var id: String { path }
+        var total: Int64 { size + leftoverSize }
+    }
+
+    struct AppsResult: Codable {
+        var apps: [InstalledApp]
+        var supported: Bool
+    }
+
+    struct LargeFilesRequest: Codable {
+        var lang: String
+        var rules: [Rule]
+        var minSizeBytes: Int64
+        var limit: Int
+    }
+
+    struct LargeFile: Codable, Hashable, Identifiable {
+        var path: String
+        var name: String
+        var size: Int64
+        var modified: Double?
+        var ageDays: Int
+        var kind: String
+        var protected: Bool
+
+        var id: String { path }
+    }
+
+    struct LargeFilesResult: Codable {
+        var items: [LargeFile]
     }
 
     struct Defaults: Codable {
@@ -100,18 +156,13 @@ enum Engine {
         init(_ report: @escaping (String) -> Void) { self.report = report }
     }
 
-    /// Runs a full scan. Blocks until done, so call it off the main thread.
-    static func scan(options: ScanOptions, running: Running,
-                     progress: @escaping (String) -> Void) -> (items: [FoundItem], fullDiskAccess: Bool) {
-        let request = ScanRequest(
-            lang: language,
-            rules: options.rules.map { Rule(kind: $0.kind.rawValue, value: $0.value, note: nil) },
-            skipRecentDays: options.skipRecentDays,
-            skipDirtyWorktrees: options.skipDirtyWorktrees,
-            skipRunningApps: options.skipRunningApps,
-            devRoots: options.devRoots,
-            running: running)
+    private typealias ProgressCall = (UnsafePointer<CChar>?, allclean_progress_fn?, UnsafeMutableRawPointer?)
+        -> UnsafeMutablePointer<CChar>?
 
+    /// Calls an engine function that reports progress. The box keeps the Swift closure
+    /// alive for the whole call; the engine only uses the context while the call runs.
+    private static func withProgress(_ request: String, _ progress: @escaping (String) -> Void,
+                                     _ function: ProgressCall) -> Data? {
         let box = Unmanaged.passRetained(ProgressBox(progress))
         defer { box.release() }
         let callback: allclean_progress_fn = { message, context in
@@ -119,18 +170,51 @@ enum Engine {
             let box = Unmanaged<ProgressBox>.fromOpaque(context).takeUnretainedValue()
             box.report(String(cString: message))
         }
-        let data = json(request).withCString { allclean_scan($0, callback, box.toOpaque()) }
-        guard let result = decode(ScanResult.self, take(data)) else {
-            return ([], hasFullDiskAccess())
-        }
+        return take(request.withCString { function($0, callback, box.toOpaque()) })
+    }
+
+    static func rules(_ list: [ExclusionRule]) -> [Rule] {
+        list.map { Rule(kind: $0.kind.rawValue, value: $0.value, note: nil) }
+    }
+
+    /// Runs a full scan. Blocks until done, so call it off the main thread.
+    static func scan(options: ScanOptions, running: Running,
+                     progress: @escaping (String) -> Void) -> (items: [FoundItem], fullDiskAccess: Bool)? {
+        let request = ScanRequest(
+            lang: language,
+            rules: rules(options.rules),
+            skipRecentDays: options.skipRecentDays,
+            skipDirtyWorktrees: options.skipDirtyWorktrees,
+            skipRunningApps: options.skipRunningApps,
+            devRoots: options.devRoots,
+            running: running)
+
+        let data = withProgress(json(request), progress, allclean_scan)
+        guard let result = decode(ScanResult.self, data) else { return nil }
         return (result.items.map(FoundItem.init(engine:)), result.fullDiskAccess)
     }
 
-    /// Moves the items to the Trash. Returns the paths that are gone and the ones that failed.
-    static func moveToTrash(_ items: [FoundItem]) -> TrashResult {
-        let request = TrashRequest(items: items.map { TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path) })
+    /// Moves paths to the Trash. The engine refuses anything protected or outside the places it cleans.
+    static func moveToTrash(_ targets: [TrashTarget], rules list: [ExclusionRule]) -> TrashResult {
+        let request = TrashRequest(items: targets, rules: rules(list))
         let data = json(request).withCString { allclean_move_to_trash($0) }
-        return decode(TrashResult.self, take(data)) ?? TrashResult(done: [], failed: items.map { $0.url.path })
+        return decode(TrashResult.self, take(data))
+            ?? TrashResult(done: [], failed: targets.map(\.path), refused: nil)
+    }
+
+    /// Lists installed apps with their leftovers. Blocks, so call it off the main thread.
+    static func listApps(rules list: [ExclusionRule], running: Running,
+                         progress: @escaping (String) -> Void) -> AppsResult? {
+        let request = AppsRequest(lang: language, rules: rules(list), running: running,
+                                  ownBundleId: Bundle.main.bundleIdentifier ?? "")
+        return decode(AppsResult.self, withProgress(json(request), progress, allclean_list_apps))
+    }
+
+    /// Finds big files in the home folder. Blocks, so call it off the main thread.
+    static func findLargeFiles(rules list: [ExclusionRule], minSizeBytes: Int64,
+                               progress: @escaping (String) -> Void) -> [LargeFile]? {
+        let request = LargeFilesRequest(lang: language, rules: rules(list), minSizeBytes: minSizeBytes, limit: 300)
+        return decode(LargeFilesResult.self, withProgress(json(request), progress, allclean_find_large_files))?.items
     }
 
     static func defaults() -> Defaults {

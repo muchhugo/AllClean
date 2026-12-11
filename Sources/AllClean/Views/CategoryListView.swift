@@ -51,18 +51,18 @@ struct CategoryListView: View {
         .searchable(text: $search, placement: .toolbar, prompt: tr("Buscar", "Search"))
         .navigationTitle(category.title)
         .confirmationDialog(
-            tr("Mover \(chosen.count) itens (\(Fmt.bytes(chosenSize))) para a Lixeira?",
-               "Move \(chosen.count) items (\(Fmt.bytes(chosenSize))) to the Trash?"),
+            tr("Mover \(chosen.count) itens à Lixeira?", "Move \(chosen.count) items to the Trash?"),
             isPresented: $confirming,
             titleVisibility: .visible
         ) {
-            Button(tr("Mover para a Lixeira", "Move to Trash"), role: .destructive) {
+            Button(tr("Mover \(Fmt.bytes(chosenSize)) à Lixeira", "Move \(Fmt.bytes(chosenSize)) to the Trash"),
+                   role: .destructive) {
                 model.moveToTrash(chosen)
             }
             Button(tr("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("Você pode recuperar tudo na Lixeira enquanto não esvaziar.",
-                    "You can get everything back from the Trash until you empty it."))
+            Text(tr("Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder. O espaço em disco será liberado quando a Lixeira for esvaziada.",
+                    "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied."))
         }
     }
 
@@ -70,8 +70,9 @@ struct CategoryListView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(category.title)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.title2.weight(.semibold))
                 Text(category.subtitle)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -83,50 +84,40 @@ struct CategoryListView: View {
                 .secondaryButton()
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 22)
-        .padding(.bottom, 12)
+        .padding(.horizontal, Space.xl)
+        .padding(.top, Space.xl)
+        .padding(.bottom, Space.m)
     }
 
     private var chips: some View {
-        HStack(spacing: 8) {
-            chip(.all, tr("Todos · \(all.count)", "All · \(all.count)"))
+        Picker(tr("Mostrar", "Show"), selection: $filter) {
+            Text(tr("Todos (\(all.count))", "All (\(all.count))")).tag(Filter.all)
             if all.contains(where: { $0.tagKind == .old }) {
-                chip(.unused, tr("Sem uso há tempo", "Unused for a while"))
+                Text(tr("Sem uso há tempo", "Unused for a while")).tag(Filter.unused)
             }
             if all.contains(where: { $0.tagKind == .gone }) {
-                chip(.removed, tr("De apps removidos", "From removed apps"))
+                Text(tr("De apps removidos", "From removed apps")).tag(Filter.removed)
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 8)
-    }
-
-    @ViewBuilder
-    private func chip(_ value: Filter, _ title: String) -> some View {
-        if filter == value {
-            Button(title) { filter = value }
-                .primaryButton()
-                .controlSize(.small)
-        } else {
-            Button(title) { filter = value }
-                .secondaryButton()
-                .controlSize(.small)
-        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .padding(.horizontal, Space.xl)
+        .padding(.bottom, Space.s)
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.s) {
             Spacer()
             if model.isScanning {
-                ProgressView()
-                Text(tr("Procurando…", "Looking…")).foregroundStyle(.secondary)
+                ProgressView().controlSize(.small)
+                Text(tr("Analisando…", "Scanning…")).foregroundStyle(.secondary)
+            } else if !search.isEmpty {
+                Text(tr("Nenhum item com “\(search)”.", "No items match “\(search)”."))
+                    .foregroundStyle(.secondary)
             } else {
-                Image(systemName: "checkmark.seal")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.brandDeep)
-                Text(tr("Nada aqui. Tudo limpo.", "Nothing here. All clean."))
-                    .font(.headline)
+                Text(tr("Nenhum item encontrado nesta categoria.", "No items found in this category."))
+                    .foregroundStyle(.secondary)
             }
             Spacer()
         }
@@ -142,8 +133,8 @@ struct CategoryListView: View {
                             "\(chosen.count) selected · \(Fmt.bytes(chosenSize))"))
                         .font(.headline)
                         .monospacedDigit()
-                    Text(tr("Tudo vai para a Lixeira. Dá para desfazer.",
-                            "Everything goes to the Trash. You can undo it."))
+                    Text(tr("Vai para a Lixeira. Dá para restaurar pelo Finder.",
+                            "Goes to the Trash. You can restore it from the Finder."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -151,18 +142,19 @@ struct CategoryListView: View {
                 Button {
                     confirming = true
                 } label: {
-                    Text(tr("Mover para a Lixeira", "Move to Trash")).padding(.horizontal, 8)
+                    Text(tr("Mover à Lixeira…", "Move to Trash…")).padding(.horizontal, Space.xs)
                 }
                 .primaryButton()
                 .controlSize(.large)
                 .disabled(chosen.isEmpty)
+                .keyboardShortcut(.delete, modifiers: .command)
             }
-            .padding(.leading, 22)
-            .padding(.trailing, 10)
-            .padding(.vertical, 10)
-            .glassCapsule()
-            .padding(.horizontal, 22)
-            .padding(.bottom, 18)
+            .padding(.leading, Space.l)
+            .padding(.trailing, Space.s)
+            .padding(.vertical, Space.s)
+            .floatingSurface()
+            .padding(.horizontal, Space.xl)
+            .padding(.bottom, Space.l)
         }
     }
 }
@@ -183,7 +175,8 @@ struct ItemRow: View {
 
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable()
-                .frame(width: 30, height: 30)
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
@@ -200,10 +193,7 @@ struct ItemRow: View {
 
             Text(item.tag)
                 .font(.caption)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
                 .foregroundStyle(item.tagKind.color)
-                .background(item.tagKind.color.opacity(0.14), in: Capsule())
 
             Text(Fmt.bytes(item.size))
                 .font(.body.weight(.semibold))
@@ -213,13 +203,14 @@ struct ItemRow: View {
             Button {
                 model.protect(item)
             } label: {
-                Image(systemName: "checkmark.shield")
+                Image(systemName: "lock.shield")
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.borderless)
             .help(tr("Nunca apagar", "Never delete"))
             .accessibilityLabel(Text(tr("Nunca apagar \(item.name)", "Never delete \(item.name)")))
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.xs)
         .contextMenu {
             Button(tr("Mostrar no Finder", "Show in Finder")) { model.revealInFinder(item) }
             Button(tr("Nunca apagar", "Never delete")) { model.protect(item) }

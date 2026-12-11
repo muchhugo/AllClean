@@ -58,6 +58,8 @@ final class SettingsStore: ObservableObject {
     @Published var showMenuBar: Bool { didSet { save() } }
     @Published var showDockBadge: Bool { didSet { save(); AppModel.shared.updateDockBadge() } }
     @Published var devRoots: [String] { didSet { save() } }
+    @Published var showInNotch: Bool { didSet { save(); NotchController.shared.refresh() } }
+    @Published var checkForUpdates: Bool { didSet { save() } }
 
     /// Starting "never delete" list and project folders. They come from the engine,
     /// so every interface (Mac now, maybe Windows later) starts from the same list.
@@ -84,6 +86,8 @@ final class SettingsStore: ObservableObject {
         showMenuBar = defaults.object(forKey: "showMenuBar") as? Bool ?? true
         showDockBadge = defaults.object(forKey: "showDockBadge") as? Bool ?? true
         devRoots = defaults.stringArray(forKey: "devRoots") ?? Self.defaultDevRoots
+        showInNotch = defaults.object(forKey: "showInNotch") as? Bool ?? NotchController.mainScreenHasNotch
+        checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
     }
 
     private func save() {
@@ -95,6 +99,8 @@ final class SettingsStore: ObservableObject {
         defaults.set(showMenuBar, forKey: "showMenuBar")
         defaults.set(showDockBadge, forKey: "showDockBadge")
         defaults.set(devRoots, forKey: "devRoots")
+        defaults.set(showInNotch, forKey: "showInNotch")
+        defaults.set(checkForUpdates, forKey: "checkForUpdates")
     }
 
     func snapshot() -> ScanOptions {
