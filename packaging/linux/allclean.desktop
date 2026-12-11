@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=AllClean
+GenericName=Disk cleaner
+GenericName[pt_BR]=Limpador de disco
+Comment=Find caches and leftovers you can move to the Trash
+Comment[pt_BR]=Encontre caches e restos que você pode mover para a Lixeira
+Exec=allclean
+Icon=allclean
+Terminal=false
+Categories=System;
+Keywords=clean;cache;disk;space;trash;
+StartupWMClass=allclean
