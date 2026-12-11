@@ -20,10 +20,10 @@ Precisa de um Mac com Xcode 26 (ou Swift 6.2) e Rust (`rustup`).
 
 ```bash
 ./scripts/build-app.sh 0.1.0
-open build/AllClean.app
+open "build/$(uname -m)/AllClean.app"
 ```
 
-O script compila o motor para Apple silicon e Intel, junta os dois e depois compila o app.
+O script compila o motor para Apple silicon e Intel, compila um app para cada chip e monta um DMG para cada um em `build/` (com a janela de arrastar para Aplicativos se o `dmgbuild` estiver instalado: `pip install dmgbuild==1.6.7`).
 
 Para testar só o motor, em qualquer sistema (ele só lê, não apaga nada):
 
@@ -51,7 +51,7 @@ O GitHub Actions compila o motor no Mac, no Windows e no Linux e compila o app e
 
 ## Versões
 
-Uma versão nova sai quando o número no arquivo `VERSION` muda na `main`. O GitHub Actions compila o app e publica o release com o zip e o `SHA256SUMS.txt`.
+Uma versão nova sai quando o número no arquivo `VERSION` muda na `main`. O GitHub Actions compila o app e publica o release com os dois DMGs (Apple silicon e Intel) e o `SHA256SUMS.txt`.
 
 ---
 
@@ -69,8 +69,10 @@ Thanks for helping.
 
 ```bash
 ./scripts/build-app.sh 0.1.0
-open build/AllClean.app
+open "build/$(uname -m)/AllClean.app"
 ```
+
+The script builds one app and one DMG per chip in `build/`. Install `dmgbuild==1.6.7` with pip for the drag-to-Applications window.
 
 **Before a pull request:** open an issue first for big changes, run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `engine/`, add a test for any new place AllClean cleans, and use [Conventional Commits](https://www.conventionalcommits.org/). Describe what changes for people using the app and how you tested it.
 

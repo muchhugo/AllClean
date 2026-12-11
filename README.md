@@ -69,12 +69,17 @@ O ícone na barra de menus mostra o total e tem um botão para limpar só os cac
 
 ## Instalar
 
-1. Baixe o `AllClean-x.y.z.zip` na [página de Releases](https://github.com/muchhugo/AllClean/releases/latest).
-2. Abra o zip e arraste o **AllClean** para **Aplicativos**.
+1. Na [página de Releases](https://github.com/muchhugo/AllClean/releases/latest), baixe o DMG do seu Mac:
+   - `AllClean-x.y.z-apple-silicon.dmg` para Macs com chip M1 ou mais novo.
+   - `AllClean-x.y.z-intel.dmg` para Macs com Intel.
+
+   Não sabe qual é o seu? O menu Apple › **Sobre Este Mac** mostra o chip.
+2. Clique duas vezes no DMG e arraste o **AllClean** para a pasta **Aplicativos** na janela que abre.
 3. Na primeira vez, o macOS avisa que não consegue verificar o desenvolvedor, porque o app não é assinado com uma conta paga da Apple. Para liberar:
    - Tente abrir uma vez e feche o aviso.
    - Vá em **Ajustes do Sistema › Privacidade e Segurança**, role até o fim e clique em **Abrir Mesmo Assim**.
-4. Para achar tudo (cache do Safari e pastas de apps removidos), libere o **Acesso Total ao Disco** em **Privacidade e Segurança**. O app mostra um botão que abre a tela certa.
+4. O AllClean abre sem analisar nada. A análise começa quando você clica em **Analisar o Mac**, e dá pra cancelar a qualquer momento.
+5. Para achar tudo (cache do Safari e pastas de apps removidos), libere o **Acesso Total ao Disco** em **Privacidade e Segurança**. O app mostra um botão que abre a tela certa.
 
 Funciona no macOS 14 ou mais novo, em Macs com Apple silicon ou Intel.
 
@@ -82,7 +87,7 @@ Funciona no macOS 14 ou mais novo, em Macs com Apple silicon ou Intel.
 
 O AllClean olha os [Releases](https://github.com/muchhugo/AllClean/releases) deste repositório e avisa quando sai uma versão nova. Ele não baixa nem instala nada: o botão abre a página do release. Dá pra desligar em **Ajustes › Atualizações**.
 
-Cada release traz um `SHA256SUMS.txt`. Para conferir o download, rode `shasum -a 256 AllClean-x.y.z.zip` no Terminal e compare.
+Cada release traz um `SHA256SUMS.txt`. Para conferir o download, rode `shasum -a 256 AllClean-x.y.z-apple-silicon.dmg` (ou `-intel.dmg`) no Terminal e compare.
 
 ## Contribuir
 
@@ -130,16 +135,17 @@ The menu bar icon shows the total and has a button to clean only the safe caches
 
 ### Install
 
-1. Download `AllClean-x.y.z.zip` from the [Releases page](https://github.com/muchhugo/AllClean/releases/latest).
-2. Unzip it and drag **AllClean** into **Applications**.
+1. From the [Releases page](https://github.com/muchhugo/AllClean/releases/latest), download the DMG for your Mac: `AllClean-x.y.z-apple-silicon.dmg` for M1 or newer, `AllClean-x.y.z-intel.dmg` for Intel. The Apple menu › **About This Mac** shows your chip.
+2. Double-click the DMG and drag **AllClean** into **Applications** in the window that opens.
 3. The first time, macOS can't verify the developer, because the app isn't signed with a paid Apple account. Try to open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
-4. To find everything (Safari's cache and removed apps' folders), give AllClean **Full Disk Access** in **Privacy & Security**.
+4. AllClean opens without scanning. The scan starts when you click **Scan this Mac**, and you can cancel it any time.
+5. To find everything (Safari's cache and removed apps' folders), give AllClean **Full Disk Access** in **Privacy & Security**.
 
 Runs on macOS 14 or later, on Apple silicon and Intel Macs.
 
 ### Updates
 
-AllClean looks at this repository's [Releases](https://github.com/muchhugo/AllClean/releases) and tells you when a new version is out. It doesn't download or install anything: the button opens the release page. Turn it off in **Settings › Updates**. Each release has a `SHA256SUMS.txt`, so you can check the download with `shasum -a 256 AllClean-x.y.z.zip`.
+AllClean looks at this repository's [Releases](https://github.com/muchhugo/AllClean/releases) and tells you when a new version is out. It doesn't download or install anything: the button opens the release page. Turn it off in **Settings › Updates**. Each release has a `SHA256SUMS.txt`, so you can check the download with `shasum -a 256 AllClean-x.y.z-apple-silicon.dmg` (or `-intel.dmg`).
 
 ### Contributing
 
