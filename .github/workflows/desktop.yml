@@ -166,8 +166,11 @@ jobs:
           & $iscc /Qp "/DAppVersion=$env:VERSION" "/DBinDir=$env:GITHUB_WORKSPACE\desktop\target\release" "/DOutDir=$env:GITHUB_WORKSPACE\build" packaging\windows\allclean.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # 7-Zip can't read the newer Inno Setup format; the smoke test checks what gets installed.
       - name: Inspect installer
-        run: 7z l build/AllClean-*-setup.exe
+        run: |
+          ls -l build/AllClean-*-setup.exe
+          [[ "$(head -c 2 build/AllClean-*-setup.exe)" == "MZ" ]] || { echo "not a Windows program"; exit 1; }
 
       # Installs for this user, opens the app, checks it stays open, then uninstalls.
       - name: Smoke test
@@ -177,6 +180,7 @@ jobs:
           Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART' -Wait
           $app = Join-Path $env:LOCALAPPDATA 'Programs\AllClean\allclean.exe'
           if (-not (Test-Path $app)) { throw "allclean.exe was not installed at $app" }
+          Get-ChildItem (Split-Path $app) | Select-Object Name, Length | Format-Table | Out-String | Write-Host
           $process = Start-Process $app -PassThru
           Start-Sleep -Seconds 10
           if ($process.HasExited) { throw "AllClean exited with code $($process.ExitCode)" }
