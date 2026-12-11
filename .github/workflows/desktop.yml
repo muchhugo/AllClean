@@ -1,0 +1,146 @@
+name: Desktop
+
+# AllClean for Windows and Linux (desktop/, GPUI). Builds, checks and packages the
+# installers as artifacts; publishing a release is left to the caller.
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The Mac reads Tokens.swift; it has to match design/tokens.json.
+  tokens:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generated Swift tokens are up to date
+        run: python3 design/generate.py --check
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: System libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libgtk-3-dev libayatana-appindicator3-dev libxdo-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev \
+            libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev
+
+      - name: Version
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          rustup show active-toolchain || rustup default stable
+          rustup component add rustfmt clippy
+
+      - name: Engine checks
+        working-directory: engine
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Format, lint and test
+        working-directory: desktop
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Build
+        working-directory: desktop
+        run: cargo build --release --locked
+
+      - name: Package .deb
+        working-directory: desktop
+        run: |
+          cargo install cargo-deb --locked --version 3.8.0
+          mkdir -p ../build
+          cargo deb --no-build --deb-version "$VERSION" -o "../build/AllClean-$VERSION-linux-amd64.deb"
+          dpkg-deb -I "../build/AllClean-$VERSION-linux-amd64.deb"
+
+      - name: Package AppImage
+        run: |
+          # appimagetool publishes only a rolling build; its hash goes to the log.
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          sha256sum "$RUNNER_TEMP/appimagetool"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          packaging/linux/build-appimage.sh "$VERSION" desktop/target/release/allclean build "$RUNNER_TEMP/appimagetool"
+
+      - name: Checksums
+        working-directory: build
+        run: sha256sum AllClean-*.deb AllClean-*.AppImage > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AllClean-linux
+          path: |
+            build/AllClean-*.deb
+            build/AllClean-*.AppImage
+            build/SHA256SUMS-linux.txt
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Version
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          rustup show active-toolchain || rustup default stable
+          rustup component add rustfmt clippy
+
+      - name: Format, lint and test
+        working-directory: desktop
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Build
+        working-directory: desktop
+        run: cargo build --release --locked
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          & $iscc /Qp "/DAppVersion=$env:VERSION" "/DBinDir=$env:GITHUB_WORKSPACE\desktop\target\release" "/DOutDir=$env:GITHUB_WORKSPACE\build" packaging\windows\allclean.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Checksums
+        working-directory: build
+        run: sha256sum AllClean-*-setup.exe > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AllClean-windows
+          path: |
+            build/AllClean-*-windows-x64-setup.exe
+            build/SHA256SUMS-windows.txt
+          if-no-files-found: error
