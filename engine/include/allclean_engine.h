@@ -11,9 +11,31 @@ extern "C" {
 
 typedef void (*allclean_progress_fn)(const char *message, void *context);
 
+// A flag that stops a running scan. Free it only after the scan that uses it has returned.
+typedef struct CancelToken allclean_cancel_token;
+allclean_cancel_token *allclean_cancel_token_new(void);
+void allclean_cancel_token_cancel(const allclean_cancel_token *token);
+void allclean_cancel_token_free(allclean_cancel_token *token);
+
+// A flag that stops a running scan. Free it only after the scan that uses it has returned.
+typedef struct CancelToken allclean_cancel_token;
+allclean_cancel_token *allclean_cancel_token_new(void);
+void allclean_cancel_token_cancel(const allclean_cancel_token *token);
+void allclean_cancel_token_free(allclean_cancel_token *token);
+
 // Scans the disk. request_json is a ScanRequest; returns a ScanResult or {"error": "..."}.
 // Blocks until done; call it off the main thread. progress may be NULL.
 char *allclean_scan(const char *request_json, allclean_progress_fn progress, void *context);
+
+// Same as allclean_scan, but stops soon after token is cancelled. The result then has
+// "cancelled": true and no items. token may be NULL.
+char *allclean_scan_cancellable(const char *request_json, allclean_progress_fn progress, void *context,
+                                const allclean_cancel_token *token);
+
+// Same as allclean_scan, but stops soon after token is cancelled. The result then has
+// "cancelled": true and no items. token may be NULL.
+char *allclean_scan_cancellable(const char *request_json, allclean_progress_fn progress, void *context,
+                                const allclean_cancel_token *token);
 
 // Lists installed apps with the files they keep in the Library. request_json is an AppsRequest;
 // returns an AppsResult. Blocks; call it off the main thread.

@@ -4,6 +4,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
@@ -72,6 +73,62 @@ pub unsafe extern "C" fn allclean_scan(
         let request: ScanRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let mut report = reporter(progress, context);
         Ok(to_c(&crate::scan(&request, &mut report)))
+    })
+}
+
+/// A flag the interface sets to stop a running scan. Make one with
+/// [`allclean_cancel_token_new`] and give it back with [`allclean_cancel_token_free`]
+/// only after the scan that uses it has returned.
+pub struct CancelToken(AtomicBool);
+
+/// Makes a new, unset cancel token.
+#[unsafe(no_mangle)]
+pub extern "C" fn allclean_cancel_token_new() -> *mut CancelToken {
+    Box::into_raw(Box::new(CancelToken(AtomicBool::new(false))))
+}
+
+/// Asks the scan that uses `token` to stop. Safe to call from any thread, any number of times.
+///
+/// # Safety
+/// `token` must come from [`allclean_cancel_token_new`] and not be freed yet, or be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_cancel_token_cancel(token: *const CancelToken) {
+    if let Some(token) = unsafe { token.as_ref() } {
+        token.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Frees a cancel token.
+///
+/// # Safety
+/// `token` must come from [`allclean_cancel_token_new`], be freed once, and no scan may still use it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_cancel_token_free(token: *mut CancelToken) {
+    if !token.is_null() {
+        drop(unsafe { Box::from_raw(token) });
+    }
+}
+
+/// Same as [`allclean_scan`], but stops soon after `token` is cancelled. The result then has
+/// `"cancelled": true` and no items. A null `token` means the scan can't be stopped.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `context` is passed back to `progress` as is.
+/// `token` must stay alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_scan_cancellable(
+    request_json: *const c_char,
+    progress: ProgressFn,
+    context: *mut c_void,
+    token: *const CancelToken,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: ScanRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut report = reporter(progress, context);
+        let never = AtomicBool::new(false);
+        let flag = unsafe { token.as_ref() }.map_or(&never, |t| &t.0);
+        Ok(to_c(&crate::scan_cancellable(&request, &mut report, flag)))
     })
 }
 

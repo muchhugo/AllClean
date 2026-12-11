@@ -35,8 +35,13 @@ struct MenuBarView: View {
             Divider()
 
             HStack(spacing: Space.m) {
-                Button(tr("Analisar de novo", "Scan again")) { model.scan() }
-                    .disabled(model.isScanning)
+                if model.isScanning {
+                    Button(tr("Cancelar análise", "Cancel scan")) { model.cancelScan() }
+                } else {
+                    Button(model.neverScanned ? tr("Analisar", "Scan") : tr("Analisar de novo", "Scan again")) {
+                        model.scan()
+                    }
+                }
                 Spacer()
                 Button(tr("Sair", "Quit")) { NSApp.terminate(nil) }
                     .keyboardShortcut("q")

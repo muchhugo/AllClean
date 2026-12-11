@@ -205,3 +205,32 @@ fn dedupe_keeps_the_outer_folder() {
     let paths: Vec<&str> = kept.iter().map(|i| i.path.as_str()).collect();
     assert_eq!(paths, ["/a/b", "/a/bc"]);
 }
+
+#[test]
+fn a_cancelled_scan_stops_and_returns_nothing() {
+    use std::sync::atomic::AtomicBool;
+
+    let (home, temp) = sandbox("cancel");
+    big_file(&home.join(".cargo/registry/cache/crate.tar"), 2_000_000);
+    let request = ScanRequest {
+        home: Some(home.to_string_lossy().into_owned()),
+        temp_dir: Some(temp.to_string_lossy().into_owned()),
+        ..ScanRequest::default()
+    };
+
+    let stopped = AtomicBool::new(true);
+    let mut messages = Vec::new();
+    let result =
+        allclean_engine::scan_cancellable(&request, &mut |m| messages.push(m.to_owned()), &stopped);
+    assert!(result.cancelled);
+    assert!(result.items.is_empty());
+
+    let running = AtomicBool::new(false);
+    let mut steps = Vec::new();
+    let result =
+        allclean_engine::scan_cancellable(&request, &mut |m| steps.push(m.to_owned()), &running);
+    assert!(!result.cancelled);
+    assert!(!result.items.is_empty());
+    // Each step is named, so the screen never sits on "Starting…".
+    assert!(steps.iter().any(|s| s == "Known caches and folders"));
+}

@@ -72,6 +72,12 @@ pub fn allocated(meta: &Metadata) -> u64 {
 
 /// Total size on disk and the newest change inside. Links are not followed.
 pub fn measure(target: &Path) -> (u64, Option<SystemTime>) {
+    measure_until(target, &|| false)
+}
+
+/// Like [`measure`], but gives up early when `stop` returns true. Big folders
+/// can take seconds, so a cancelled scan should not wait for them.
+pub fn measure_until(target: &Path, stop: &dyn Fn() -> bool) -> (u64, Option<SystemTime>) {
     let Ok(top) = fs::symlink_metadata(target) else {
         return (0, None);
     };
@@ -81,12 +87,16 @@ pub fn measure(target: &Path) -> (u64, Option<SystemTime>) {
     }
     let mut total = 0u64;
     let mut newest = top.modified().ok();
-    for entry in walkdir::WalkDir::new(target)
+    for (index, entry) in walkdir::WalkDir::new(target)
         .min_depth(1)
         .follow_links(false)
         .into_iter()
         .flatten()
+        .enumerate()
     {
+        if index % 512 == 0 && stop() {
+            break;
+        }
         let Ok(meta) = entry.metadata() else { continue };
         if meta.is_file() {
             total += allocated(&meta);

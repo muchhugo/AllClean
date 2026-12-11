@@ -26,13 +26,21 @@ struct ContentView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        model.scan()
-                    } label: {
-                        Label(tr("Analisar de novo", "Scan again"), systemImage: "arrow.clockwise")
+                    if model.isScanning {
+                        Button {
+                            model.cancelScan()
+                        } label: {
+                            Label(tr("Cancelar análise", "Cancel scan"), systemImage: "xmark")
+                        }
+                        .help(tr("Cancelar análise", "Cancel scan"))
+                    } else {
+                        Button {
+                            model.scan()
+                        } label: {
+                            Label(tr("Analisar", "Scan"), systemImage: "arrow.clockwise")
+                        }
+                        .help(tr("Analisar (⌘R)", "Scan (⌘R)"))
                     }
-                    .disabled(model.isScanning)
-                    .help(tr("Analisar de novo (⌘R)", "Scan again (⌘R)"))
                 }
             }
         }
@@ -103,6 +111,18 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) {
+            HStack(spacing: Space.s) {
+                BrandTile(size: 26)
+                Text("AllClean")
+                    .font(.headline)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Space.l)
+            .padding(.bottom, Space.xs)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        }
         .safeAreaInset(edge: .bottom) {
             DiskUsage()
                 .padding(Space.m)

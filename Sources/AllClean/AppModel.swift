@@ -39,20 +39,40 @@ final class AppModel: ObservableObject {
 
     // MARK: - Scan
 
+    private var scanCancel: Engine.ScanCancel?
+    /// Bumped on every start and cancel, so a late answer from an old scan is ignored.
+    private var scanGeneration = 0
+
+    /// True before the first scan finishes. The overview shows a start screen then.
+    var neverScanned: Bool { lastScan == nil }
+
     func scan() {
         guard !isScanning else { return }
+        scanGeneration += 1
+        let generation = scanGeneration
+        let cancel = Engine.ScanCancel()
+        scanCancel = cancel
         isScanning = true
+        scanFailed = false
         progressText = tr("Começando…", "Starting…")
         let options = SettingsStore.shared.snapshot()
         let running = runningApps
         let started = Date()
 
         Task.detached(priority: .userInitiated) {
-            let result = Engine.scan(options: options, running: running) { message in
-                Task { @MainActor in AppModel.shared.progressText = message }
+            let result = Engine.scan(options: options, running: running, cancel: cancel) { message in
+                Task { @MainActor in
+                    let model = AppModel.shared
+                    if model.scanGeneration == generation { model.progressText = message }
+                }
             }
             await MainActor.run {
                 let model = AppModel.shared
+                guard model.scanGeneration == generation else { return }
+                model.scanCancel = nil
+                model.isScanning = false
+                model.progressText = ""
+                if result?.cancelled == true { return }
                 let found = result?.items ?? []
                 model.scanFailed = result == nil
                 model.items = found
@@ -60,11 +80,20 @@ final class AppModel: ObservableObject {
                 model.hasFullDiskAccess = result?.fullDiskAccess ?? Engine.hasFullDiskAccess()
                 model.lastScan = Date()
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
-                model.isScanning = false
-                model.progressText = ""
                 model.updateDockBadge()
             }
         }
+    }
+
+    /// Stops the running scan. Results from the last finished scan stay on screen.
+    func cancelScan() {
+        guard isScanning else { return }
+        scanCancel?.cancel()
+        scanCancel = nil
+        scanGeneration += 1
+        isScanning = false
+        progressText = ""
+        toast = tr("Análise cancelada.", "Scan cancelled.")
     }
 
     // MARK: - Clean

@@ -120,6 +120,13 @@ extension View {
         #endif
     }
 
+    /// The one brand surface on a page: a pale blue panel for the main summary.
+    func brandPanel() -> some View {
+        self.background(Color.brandIce, in: RoundedRectangle(cornerRadius: Radius.floating, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.floating, style: .continuous)
+                .strokeBorder(Color.brandLight.opacity(0.6)))
+    }
+
     /// A quiet panel for grouped content inside a page.
     func panel() -> some View {
         self.background(Color(nsColor: .controlBackgroundColor),

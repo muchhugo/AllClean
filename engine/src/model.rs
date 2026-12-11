@@ -107,6 +107,9 @@ pub struct Item {
 pub struct ScanResult {
     pub items: Vec<Item>,
     pub full_disk_access: bool,
+    /// True when the scan was stopped before the end. `items` is empty then.
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

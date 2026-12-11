@@ -45,6 +45,24 @@ enum Engine {
     struct ScanResult: Codable {
         var items: [Item]
         var fullDiskAccess: Bool
+        var cancelled: Bool?
+    }
+
+    /// Stops a running scan. The engine checks it often, so a scan ends soon after `cancel()`.
+    final class ScanCancel: @unchecked Sendable {
+        private let token = allclean_cancel_token_new()
+
+        func cancel() { allclean_cancel_token_cancel(token) }
+
+        fileprivate var pointer: OpaquePointer? { token }
+
+        deinit { allclean_cancel_token_free(token) }
+    }
+
+    struct ScanOutcome {
+        var items: [FoundItem]
+        var fullDiskAccess: Bool
+        var cancelled: Bool
     }
 
     struct TrashTarget: Codable {
@@ -177,9 +195,10 @@ enum Engine {
         list.map { Rule(kind: $0.kind.rawValue, value: $0.value, note: nil) }
     }
 
-    /// Runs a full scan. Blocks until done, so call it off the main thread.
-    static func scan(options: ScanOptions, running: Running,
-                     progress: @escaping (String) -> Void) -> (items: [FoundItem], fullDiskAccess: Bool)? {
+    /// Runs a full scan. Blocks until done or cancelled, so call it off the main thread.
+    /// `cancel` must stay alive until this returns; the caller's reference does that.
+    static func scan(options: ScanOptions, running: Running, cancel: ScanCancel,
+                     progress: @escaping (String) -> Void) -> ScanOutcome? {
         let request = ScanRequest(
             lang: language,
             rules: rules(options.rules),
@@ -189,9 +208,15 @@ enum Engine {
             devRoots: options.devRoots,
             running: running)
 
-        let data = withProgress(json(request), progress, allclean_scan)
+        let data = withExtendedLifetime(cancel) {
+            withProgress(json(request), progress) { request, callback, context in
+                allclean_scan_cancellable(request, callback, context, cancel.pointer)
+            }
+        }
         guard let result = decode(ScanResult.self, data) else { return nil }
-        return (result.items.map(FoundItem.init(engine:)), result.fullDiskAccess)
+        return ScanOutcome(items: result.items.map(FoundItem.init(engine:)),
+                           fullDiskAccess: result.fullDiskAccess,
+                           cancelled: result.cancelled ?? false)
     }
 
     /// Moves paths to the Trash. The engine refuses anything protected or outside the places it cleans.

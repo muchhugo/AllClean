@@ -26,6 +26,6 @@ pub mod uninstaller;
 pub use l10n::Lang;
 pub use large_files::find_large_files;
 pub use model::*;
-pub use scanner::{has_full_disk_access, scan};
+pub use scanner::{has_full_disk_access, scan, scan_cancellable};
 pub use trash_ops::move_to_trash;
 pub use uninstaller::list_apps;

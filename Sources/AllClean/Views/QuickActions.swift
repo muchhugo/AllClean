@@ -77,7 +77,7 @@ struct QuickSummary: View {
             Text(tr("Dá pra liberar", "Can be freed"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(model.isScanning && model.items.isEmpty ? "…" : Fmt.bytes(model.total))
+            Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.bytes(model.total))
                 .font(.system(size: 30, weight: .semibold, design: .rounded))
                 .monospacedDigit()
             Group {
@@ -89,6 +89,8 @@ struct QuickSummary: View {
                     Text(tr("A última análise falhou. Tente de novo.", "The last scan failed. Try again."))
                 } else if let last = model.lastScan {
                     Text(tr("Última análise \(Fmt.relative(last))", "Last scan \(Fmt.relative(last))"))
+                } else {
+                    Text(tr("Ainda sem análise.", "Not scanned yet."))
                 }
             }
             .font(.caption)

@@ -24,7 +24,9 @@ struct OverviewView: View {
                                     "Without Full Disk Access, AllClean can't see Safari, Mail and some app caches."),
                            action: tr("Abrir Ajustes", "Open Settings")) { model.openFullDiskAccessSettings() }
                 }
-                categories
+                if !model.neverScanned || model.isScanning {
+                    categories
+                }
             }
             .padding(Space.xxl)
             .frame(maxWidth: 820, alignment: .leading)
@@ -33,11 +35,42 @@ struct OverviewView: View {
         .navigationTitle(tr("Visão geral", "Overview"))
     }
 
+    @ViewBuilder
     private var summary: some View {
+        if model.neverScanned && !model.isScanning {
+            welcome
+        } else {
+            results
+        }
+    }
+
+    /// First screen, before any scan: what AllClean does and one button.
+    private var welcome: some View {
+        HStack(alignment: .center, spacing: Space.xl) {
+            BrandTile(size: 88)
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text(tr("Encontre o que você pode mover à Lixeira", "Find what you can move to the Trash"))
+                    .font(.title2.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(tr("O AllClean olha caches, restos de apps, pastas de projetos e Downloads. Nada é removido sem a sua confirmação.",
+                        "AllClean looks at caches, app leftovers, project folders and Downloads. Nothing is removed without your confirmation."))
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                scanButton
+                    .padding(.top, Space.s)
+            }
+        }
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .brandPanel()
+    }
+
+    private var results: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text(model.isScanning ? tr("Analisando", "Scanning") : tr("Dá para liberar", "Can be freed"))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            Text(model.isScanning ? tr("Analisando", "Scanning") : tr("Espaço que dá para liberar", "Space you can free"))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Color.brandDeep)
             if model.isScanning {
                 HStack(spacing: Space.m) {
                     ProgressView().controlSize(.small)
@@ -48,19 +81,25 @@ struct OverviewView: View {
                         .truncationMode(.middle)
                 }
                 .frame(height: 56, alignment: .leading)
+                .accessibilityElement(children: .combine)
             } else {
                 Text(Fmt.bytes(model.total))
                     .font(.system(size: 48, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .foregroundStyle(Color.brand)
+                    .contentTransition(.numericText())
                     .accessibilityLabel(Text(tr("\(Fmt.bytes(model.total)) para liberar",
                                                 "\(Fmt.bytes(model.total)) can be freed")))
             }
             HStack(spacing: Space.m) {
-                Button(tr("Analisar o Mac", "Scan this Mac")) { model.scan() }
-                    .primaryButton()
-                    .controlSize(.large)
-                    .disabled(model.isScanning)
-                    .keyboardShortcut("r", modifiers: .command)
+                if model.isScanning {
+                    Button(tr("Cancelar", "Cancel"), role: .cancel) { model.cancelScan() }
+                        .secondaryButton()
+                        .controlSize(.large)
+                        .keyboardShortcut(.cancelAction)
+                } else {
+                    scanButton
+                }
                 if let last = model.lastScan, !model.isScanning {
                     Text(tr("Última análise \(Fmt.relative(last)), em \(model.lastScanSeconds) s.",
                             "Last scan \(Fmt.relative(last)), took \(model.lastScanSeconds) s."))
@@ -74,6 +113,22 @@ struct OverviewView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .brandPanel()
+    }
+
+    private var scanButton: some View {
+        Button {
+            model.scan()
+        } label: {
+            Label(model.neverScanned ? tr("Analisar o Mac", "Scan this Mac") : tr("Analisar de novo", "Scan again"),
+                  systemImage: "magnifyingglass")
+                .padding(.horizontal, Space.xs)
+        }
+        .primaryButton()
+        .controlSize(.large)
+        .keyboardShortcut("r", modifiers: .command)
     }
 
     private var categories: some View {

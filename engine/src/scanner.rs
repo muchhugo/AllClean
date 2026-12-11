@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::apps::{self, InstalledApps};
@@ -31,6 +32,16 @@ pub fn has_full_disk_access() -> bool {
 
 /// Runs a full scan. `progress` gets a short path now and then while it works.
 pub fn scan(request: &ScanRequest, progress: &mut dyn FnMut(&str)) -> ScanResult {
+    scan_cancellable(request, progress, &AtomicBool::new(false))
+}
+
+/// Same as [`scan`], but stops soon after `cancel` becomes true. A stopped scan
+/// returns no items and `cancelled: true`, so nothing half done reaches the screen.
+pub fn scan_cancellable(
+    request: &ScanRequest,
+    progress: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> ScanResult {
     let home = request
         .home
         .as_deref()
@@ -41,6 +52,11 @@ pub fn scan(request: &ScanRequest, progress: &mut dyn FnMut(&str)) -> ScanResult
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
+    progress(
+        request
+            .lang
+            .tr("Procurando apps instalados", "Looking for installed apps"),
+    );
     let apps = InstalledApps::load(&request.running, &home);
     let mut s = Scanner {
         req: request,
@@ -54,21 +70,34 @@ pub fn scan(request: &ScanRequest, progress: &mut dyn FnMut(&str)) -> ScanResult
         items: Vec::new(),
         progress,
         last_report: None,
+        cancel,
     };
+    s.phase("Caches e pastas conhecidas", "Known caches and folders");
     s.scan_catalog();
+    s.phase("Pastas de projetos", "Project folders");
     s.scan_developer_folders();
     if cfg!(target_os = "macos") {
+        s.phase("Restos de apps removidos", "Leftovers from removed apps");
         s.scan_orphans();
     }
+    s.phase("Lixo do sistema", "System junk");
     s.scan_system_junk();
+    s.phase("Downloads", "Downloads");
     s.scan_downloads();
 
+    if s.stopped() {
+        return ScanResult {
+            cancelled: true,
+            ..ScanResult::default()
+        };
+    }
     let full_disk_access = has_full_disk_access_in(&s.home);
     let mut items = dedupe(std::mem::take(&mut s.items));
     items.sort_by_key(|i| std::cmp::Reverse(i.size));
     ScanResult {
         items,
         full_disk_access,
+        cancelled: false,
     }
 }
 
@@ -95,11 +124,25 @@ struct Scanner<'r, 'p> {
     items: Vec<Item>,
     progress: &'p mut dyn FnMut(&str),
     last_report: Option<Instant>,
+    cancel: &'r AtomicBool,
 }
 
 impl Scanner<'_, '_> {
     fn tr(&self, pt: &'static str, en: &'static str) -> &'static str {
         self.lang.tr(pt, en)
+    }
+
+    fn stopped(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Names the step that starts now. Not throttled, so the screen never sits on an old message.
+    fn phase(&mut self, pt: &'static str, en: &'static str) {
+        if !self.stopped() {
+            let text = self.tr(pt, en);
+            (self.progress)(text);
+            self.last_report = Some(Instant::now());
+        }
     }
 
     fn report(&mut self, path: &Path) {
@@ -122,6 +165,9 @@ impl Scanner<'_, '_> {
     }
 
     fn add(&mut self, target: &Path, name: String, category: Category, opts: Add) {
+        if self.stopped() {
+            return;
+        }
         let target = target.to_path_buf();
         if self.overlaps_claimed(&target)
             || self.exclusions.is_excluded(&target)
@@ -132,8 +178,8 @@ impl Scanner<'_, '_> {
         self.claimed.insert(target.clone());
         self.report(&target);
 
-        let (size, newest) = fsutil::measure(&target);
-        if size < MIN_SIZE {
+        let (size, newest) = fsutil::measure_until(&target, &|| self.stopped());
+        if size < MIN_SIZE || self.stopped() {
             return;
         }
         let age = fsutil::days_since(newest, self.now);
@@ -442,7 +488,7 @@ impl Scanner<'_, '_> {
         repos: &mut Vec<PathBuf>,
         node_modules: &mut Vec<PathBuf>,
     ) {
-        if self.exclusions.is_inside_excluded(dir) {
+        if self.stopped() || self.exclusions.is_inside_excluded(dir) {
             return;
         }
         let list = children(dir);
