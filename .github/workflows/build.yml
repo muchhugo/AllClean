@@ -28,12 +28,13 @@ jobs:
           cargo test --locked
           cargo build --release --locked
 
-  build:
+  # The Windows and Linux app and installers.
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+
+  mac:
     needs: engine
     runs-on: macos-26
-    # Only this job may publish a release.
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,18 +78,52 @@ jobs:
             build/AllClean-*.dmg
             build/SHA256SUMS.txt
 
-      # A new release is published whenever VERSION changes on main.
+  # A new release is published whenever VERSION changes on main, with every installer.
+  release:
+    needs: [mac, desktop]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Only this job may publish a release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: AllClean-*
+          path: dist
+          merge-multiple: true
+
       - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
           TAG="v$VERSION"
+          cd dist
+          rm -f SHA256SUMS*.txt
+          assets=(
+            "AllClean-$VERSION-apple-silicon.dmg"
+            "AllClean-$VERSION-intel.dmg"
+            "AllClean-$VERSION-windows-x64-setup.exe"
+            "AllClean-$VERSION-linux-amd64.deb"
+            "AllClean-$VERSION-x86_64.AppImage"
+          )
+          for file in "${assets[@]}"; do
+            [[ -f "$file" ]] || { echo "missing $file"; ls -l; exit 1; }
+          done
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, skipping."
           else
-            gh release create "$TAG" build/AllClean-*.dmg build/SHA256SUMS.txt \
+            gh release create "$TAG" "${assets[@]}" SHA256SUMS.txt \
               --target "$GITHUB_SHA" \
               --title "AllClean $TAG" \
-              --notes-file docs/release-notes.md
+              --notes-file ../docs/release-notes.md
           fi

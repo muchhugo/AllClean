@@ -2,11 +2,8 @@ name: Desktop
 
 # AllClean for Windows and Linux (desktop/, GPUI). Builds, checks and packages the
 # installers as artifacts; publishing a release is left to the caller.
+# Called by build.yml on every push to main and pull request; can also run alone.
 on:
-  # Temporary: runs on this branch until the workflow reaches main.
-  push:
-    branches: [feat/desktop-gpui]
-  pull_request:
   workflow_dispatch:
   workflow_call:
 
