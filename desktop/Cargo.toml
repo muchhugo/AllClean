@@ -47,7 +47,7 @@ winresource = "0.1.34"
 [package.metadata.deb]
 name = "allclean"
 maintainer = "Hugo Masuk"
-copyright = "2026 AllClean contributors"
+copyright = "2026 Hugo Masuk and AllClean contributors"
 license-file = ["../LICENSE", "0"]
 extended-description = """\
 AllClean finds caches, leftovers from removed apps, idle project folders and \
