@@ -8,6 +8,7 @@ mod app;
 mod assets;
 mod i18n;
 mod input;
+mod log;
 mod settings;
 mod system;
 mod theme;
@@ -35,6 +36,7 @@ struct Main {
 impl Global for Main {}
 
 fn main() {
+    log::init();
     // HTTPS for the update check uses rustls with ring: it builds for every
     // target without extra tools. The check only reads a public version number.
     #[allow(deprecated)]

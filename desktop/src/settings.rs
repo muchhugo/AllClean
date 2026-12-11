@@ -103,14 +103,14 @@ impl Settings {
             Ok(Some(text)) => match serde_json::from_str::<Settings>(&text) {
                 Ok(settings) => settings.sanitized(),
                 Err(error) => {
-                    eprintln!("settings unreadable, using defaults: {error}");
+                    crate::log::line(&format!("settings unreadable, using defaults: {error}"));
                     let _ = fs::rename(&path, path.with_extension("json.broken"));
                     Settings::default()
                 }
             },
             Ok(None) => Settings::default(),
             Err(error) => {
-                eprintln!("settings unreadable, using defaults: {error}");
+                crate::log::line(&format!("settings unreadable, using defaults: {error}"));
                 Settings::default()
             }
         }
@@ -120,7 +120,7 @@ impl Settings {
     pub fn save(&self) {
         let Some(path) = file_path() else { return };
         if let Err(error) = write_atomic(&path, self) {
-            eprintln!("could not save settings: {error}");
+            crate::log::line(&format!("could not save settings: {error}"));
         }
     }
 

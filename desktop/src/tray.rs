@@ -32,7 +32,7 @@ impl Tray {
     /// Starts the icon. Events arrive on the returned receiver.
     pub fn start(total: String) -> Option<(Tray, Receiver<Event>)> {
         if !available() {
-            eprintln!("no tray support on this desktop");
+            crate::log::line("no tray support on this desktop");
             return None;
         }
         let (commands, inbox) = mpsc::channel();
@@ -66,7 +66,7 @@ pub fn total_label(text: &str) -> String {
 fn run(total: String, inbox: Receiver<Command>, events: Sender<Event>) {
     #[cfg(target_os = "linux")]
     if gtk::init().is_err() {
-        eprintln!("tray: GTK did not start");
+        crate::log::line("tray: GTK did not start");
         return;
     }
 
@@ -91,7 +91,7 @@ fn run(total: String, inbox: Receiver<Command>, events: Sender<Event>) {
     {
         Ok(tray) => tray,
         Err(error) => {
-            eprintln!("tray: {error}");
+            crate::log::line(&format!("tray: {error}"));
             return;
         }
     };
