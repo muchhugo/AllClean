@@ -96,6 +96,18 @@ impl TextInput {
         }
     }
 
+    /// Changes the hint and the accessible name, for example after a language change.
+    pub fn set_hint(
+        &mut self,
+        placeholder: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.placeholder = placeholder.into();
+        self.label = label.into();
+        cx.notify();
+    }
+
     pub fn text(&self) -> &str {
         &self.content
     }

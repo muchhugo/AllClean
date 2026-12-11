@@ -1,15 +1,39 @@
 //! Portuguese when the system is set to Portuguese, Spanish when it is set to Spanish,
-//! English otherwise. Same rule as the Mac app.
+//! English otherwise. Same rule as the Mac app. A language picked in Settings wins over
+//! the system one.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, SystemTime};
 
 use allclean_engine::Lang;
 
-static LANG: OnceLock<Lang> = OnceLock::new();
+static SYSTEM: OnceLock<Lang> = OnceLock::new();
+/// The language picked in Settings: 0 follows the system.
+static CHOSEN: AtomicU8 = AtomicU8::new(0);
+
+fn system() -> Lang {
+    *SYSTEM.get_or_init(|| Lang::from_tag(&sys_locale::get_locale().unwrap_or_default()))
+}
 
 pub fn lang() -> Lang {
-    *LANG.get_or_init(|| Lang::from_tag(&sys_locale::get_locale().unwrap_or_default()))
+    match CHOSEN.load(Ordering::Relaxed) {
+        1 => Lang::Pt,
+        2 => Lang::En,
+        3 => Lang::Es,
+        _ => system(),
+    }
+}
+
+/// Uses this language from now on; `None` goes back to the system one.
+pub fn set_lang(lang: Option<Lang>) {
+    let code = match lang {
+        None => 0,
+        Some(Lang::Pt) => 1,
+        Some(Lang::En) => 2,
+        Some(Lang::Es) => 3,
+    };
+    CHOSEN.store(code, Ordering::Relaxed);
 }
 
 /// Picks the text for the current language.
@@ -159,6 +183,28 @@ mod tests {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(19_723), (2024, 1, 1));
         assert_eq!(civil(20_513), (2026, 3, 1));
+    }
+
+    #[test]
+    fn a_picked_language_wins_over_the_system() {
+        // Other tests read the language too, so they only check what every language shares.
+        set_lang(Some(Lang::Es));
+        assert_eq!(lang(), Lang::Es);
+        assert_eq!(tr("Sair", "Quit", "Salir"), "Salir");
+        assert_eq!(selected(3), "3 seleccionados");
+        assert_eq!(
+            count(
+                1,
+                ("item", "itens"),
+                ("item", "items"),
+                ("elemento", "elementos")
+            ),
+            "1 elemento"
+        );
+        set_lang(Some(Lang::Pt));
+        assert_eq!(selected(1), "1 selecionado");
+        set_lang(None);
+        assert_eq!(lang(), system());
     }
 
     #[test]

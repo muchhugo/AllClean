@@ -4,7 +4,7 @@ use gpui::{Context, FontWeight, IntoElement, Role, SharedString, Window, div, pr
 
 use crate::app::{Root, SettingsTab, UpdateStatus};
 use crate::i18n::{self, tr};
-use crate::settings::Appearance;
+use crate::settings::{Appearance, Language};
 use crate::theme::{Theme, space, text_size};
 use crate::ui::kit::{self, Kind};
 use crate::ui::protection::setting_row;
@@ -87,6 +87,19 @@ impl Root {
                 })),
             );
         }
+        let mut languages =
+            kit::segments("language-choice", tr("Idioma", "Language", "Idioma"), theme);
+        for language in Language::ALL {
+            languages = languages.child(
+                kit::segment(
+                    SharedString::from(format!("language-{language:?}")),
+                    language.title(),
+                    self.settings.language == language,
+                    theme,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_language(language, cx))),
+            );
+        }
         let tray_missing = self.settings.show_tray && !self.tray_running();
         div()
             .flex()
@@ -98,6 +111,27 @@ impl Root {
                     .p(px(space::L))
                     .child(setting_row(tr("Tema", "Theme", "Tema"), theme).child(themes)),
             )
+            .child(div().pt(px(space::M)).child(kit::section_label(
+                tr("Idioma", "Language", "Idioma"),
+                theme,
+            )))
+            .child(
+                kit::panel(theme).p(px(space::L)).child(
+                    setting_row(
+                        tr("Idioma do app", "App language", "Idioma de la app"),
+                        theme,
+                    )
+                    .child(languages),
+                ),
+            )
+            .child(kit::footnote(
+                tr(
+                    "Os itens já encontrados trocam de idioma na próxima análise.",
+                    "Items already found switch language on the next scan.",
+                    "Los elementos ya encontrados cambian de idioma en el próximo análisis.",
+                ),
+                theme,
+            ))
             .child(div().pt(px(space::M)).child(kit::section_label(
                 tr("Bandeja do sistema", "System tray", "Bandeja del sistema"),
                 theme,

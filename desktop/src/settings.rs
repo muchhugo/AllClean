@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use allclean_engine::{Rule, RuleKind, catalog};
+use allclean_engine::{Lang, Rule, RuleKind, catalog};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::{self, tr};
@@ -36,6 +36,41 @@ impl Appearance {
     }
 }
 
+/// The language the app speaks. `System` follows the system language, like the Mac app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    Es,
+    Pt,
+}
+
+impl Language {
+    pub const ALL: [Language; 4] = [Language::System, Language::En, Language::Es, Language::Pt];
+
+    /// Each language is written in itself, so anyone can find theirs.
+    pub fn title(self) -> String {
+        match self {
+            Language::System => tr("Sistema", "System", "Sistema"),
+            Language::En => "English".into(),
+            Language::Es => "Español".into(),
+            Language::Pt => "Português".into(),
+        }
+    }
+
+    /// The language to use, or `None` to follow the system.
+    pub fn lang(self) -> Option<Lang> {
+        match self {
+            Language::System => None,
+            Language::En => Some(Lang::En),
+            Language::Es => Some(Lang::Es),
+            Language::Pt => Some(Lang::Pt),
+        }
+    }
+}
+
 /// One "never delete" entry, as shown in the list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +92,7 @@ pub struct Settings {
     pub skip_running_apps: bool,
     pub dev_roots: Vec<String>,
     pub appearance: Appearance,
+    pub language: Language,
     pub show_tray: bool,
     pub check_for_updates: bool,
 }
@@ -70,6 +106,7 @@ impl Default for Settings {
             skip_running_apps: true,
             dev_roots: catalog::default_dev_roots(),
             appearance: Appearance::System,
+            language: Language::System,
             show_tray: true,
             check_for_updates: true,
         }
@@ -242,6 +279,16 @@ mod tests {
         let s = s.sanitized();
         assert_eq!(s.skip_recent_days, MAX_SKIP_DAYS);
         assert!(s.rules.is_empty());
+    }
+
+    #[test]
+    fn language_is_saved_and_defaults_to_the_system() {
+        let s: Settings = serde_json::from_str(r#"{"language": "es"}"#).unwrap();
+        assert_eq!(s.language, Language::Es);
+        assert_eq!(s.language.lang(), Some(Lang::Es));
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.language, Language::System);
+        assert_eq!(s.language.lang(), None);
     }
 
     #[test]

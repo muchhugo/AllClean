@@ -20,7 +20,7 @@ use gpui::{
 
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
-use crate::settings::{Appearance, Settings};
+use crate::settings::{Appearance, Language, Settings};
 use crate::system;
 use crate::theme::Theme;
 use crate::tray::{self, Tray};
@@ -156,6 +156,7 @@ impl Progress {
 impl Root {
     pub fn new(cx: &mut Context<Self>) -> Root {
         let settings = Settings::load();
+        i18n::set_lang(settings.language.lang());
         let search = cx.new(|cx| {
             TextInput::new(
                 tr("Buscar", "Search", "Buscar"),
@@ -701,6 +702,40 @@ impl Root {
         self.settings.appearance = appearance;
         self.settings.save();
         Theme::refresh(appearance, window, cx);
+        cx.notify();
+    }
+
+    /// Switches the language right away. Items already found keep their names until the next scan.
+    pub fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
+        if self.settings.language == language {
+            return;
+        }
+        self.settings.language = language;
+        self.settings.save();
+        i18n::set_lang(language.lang());
+        self.search.update(cx, |input, cx| {
+            input.set_hint(
+                tr("Buscar", "Search", "Buscar"),
+                tr("Buscar", "Search", "Buscar"),
+                cx,
+            )
+        });
+        self.pattern.update(cx, |input, cx| {
+            input.set_hint(
+                tr(
+                    "Padrão de nome, ex.: *.psd",
+                    "Name pattern, e.g. *.psd",
+                    "Patrón de nombre, p. ej.: *.psd",
+                ),
+                tr("Padrão de nome", "Name pattern", "Patrón de nombre"),
+                cx,
+            )
+        });
+        // The tray menu is built once, so build it again in the new language.
+        if self.tray.is_some() {
+            self.tray = None;
+            self.apply_tray(cx);
+        }
         cx.notify();
     }
 
