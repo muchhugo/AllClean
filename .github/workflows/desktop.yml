@@ -84,6 +84,32 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           packaging/linux/build-appimage.sh "$VERSION" desktop/target/release/allclean build "$RUNNER_TEMP/appimagetool"
 
+      - name: Inspect packages
+        run: |
+          dpkg-deb -c build/AllClean-*.deb | awk '{print $6}'
+          file build/AllClean-*.AppImage
+          cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/build/AllClean-*.AppImage --appimage-extract >/dev/null
+          find squashfs-root -maxdepth 3 | sort
+
+      # Opens the AppImage on a virtual screen: fails if it exits, keeps a screenshot.
+      - name: Smoke test
+        run: |
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers imagemagick
+          mkdir -p build/smoke
+          export DISPLAY=:99 XDG_CONFIG_HOME="$RUNNER_TEMP/smoke-config"
+          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          "$RUNNER_TEMP/squashfs-root/AppRun" > build/smoke/app.log 2>&1 & pid=$!
+          sleep 10
+          import -window root build/smoke/linux.png
+          kill -0 "$pid" || { cat build/smoke/app.log; exit 1; }
+          kill "$pid"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-linux
+          path: build/smoke
+
       - name: Checksums
         working-directory: build
         run: sha256sum AllClean-*.deb AllClean-*.AppImage > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt
@@ -135,6 +161,24 @@ jobs:
           }
           & $iscc /Qp "/DAppVersion=$env:VERSION" "/DBinDir=$env:GITHUB_WORKSPACE\desktop\target\release" "/DOutDir=$env:GITHUB_WORKSPACE\build" packaging\windows\allclean.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Inspect installer
+        run: 7z l build/AllClean-*-setup.exe
+
+      # Installs for this user, opens the app, checks it stays open, then uninstalls.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build\AllClean-*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\AllClean\allclean.exe'
+          if (-not (Test-Path $app)) { throw "allclean.exe was not installed at $app" }
+          $process = Start-Process $app -PassThru
+          Start-Sleep -Seconds 10
+          if ($process.HasExited) { throw "AllClean exited with code $($process.ExitCode)" }
+          Stop-Process -Id $process.Id
+          $uninstaller = Join-Path $env:LOCALAPPDATA 'Programs\AllClean\unins000.exe'
+          Start-Process $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
 
       - name: Checksums
         working-directory: build
