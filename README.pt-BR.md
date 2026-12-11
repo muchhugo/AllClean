@@ -1,0 +1,170 @@
+English: [README.md](README.md)
+
+<p align="center">
+  <img src="docs/assets/icon.png" width="128" height="128" alt="Ícone do AllClean">
+</p>
+
+<h1 align="center">AllClean</h1>
+
+<p align="center">
+  Um limpador simples e de código aberto para Mac, Windows e Linux.<br>
+  Ele acha o que dá pra apagar, mostra o tamanho e deixa você escolher. Tudo vai para a Lixeira.
+</p>
+
+<p align="center">
+  <a href="https://github.com/muchhugo/AllClean/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/muchhugo/AllClean?label=vers%C3%A3o&color=2463EB"></a>
+  <img alt="macOS 14 ou mais novo" src="https://img.shields.io/badge/macOS-14%2B-2463EB">
+  <img alt="Windows 10 ou mais novo" src="https://img.shields.io/badge/Windows-10%2B-2463EB">
+  <img alt="Linux x86_64" src="https://img.shields.io/badge/Linux-x86__64-2463EB">
+  <a href="LICENSE"><img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-2463EB"></a>
+  <a href="https://github.com/muchhugo/AllClean/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/muchhugo/AllClean/build.yml?branch=main&label=build"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/muchhugo/AllClean/releases/latest"><b>Baixar</b></a> •
+  <a href="https://github.com/muchhugo/AllClean/releases"><b>Novidades</b></a> •
+  <a href="https://github.com/muchhugo/AllClean/issues/new?template=bug.md"><b>Reportar um problema</b></a> •
+  <a href="https://github.com/muchhugo/AllClean/issues/new?template=feature_request.md"><b>Sugerir uma ideia</b></a> •
+  <a href="CONTRIBUTING.pt-BR.md"><b>Contribuir</b></a>
+</p>
+
+---
+
+## Índice
+
+- [Instalar](#instalar)
+- [O que ele limpa](#o-que-ele-limpa)
+- [Ferramentas](#ferramentas)
+- [Como ele protege você](#como-ele-protege-você)
+- [Barra de menus, notch e bandeja](#barra-de-menus-notch-e-bandeja)
+- [Idiomas](#idiomas)
+- [Atualizações](#atualizações)
+- [Logs e relatórios de crash](#logs-e-relatórios-de-crash)
+- [Contribuir](#contribuir)
+- [Licença](#licença)
+
+## Instalar
+
+Todos os arquivos ficam na [página de Releases](https://github.com/muchhugo/AllClean/releases/latest). Em qualquer sistema, o AllClean abre sem analisar nada: a análise começa quando você clica em **Analisar**, e dá pra cancelar a qualquer momento.
+
+| Sistema | Arquivo |
+|---|---|
+| Mac com Apple silicon (M1 ou mais novo) | `AllClean-x.y.z-apple-silicon.dmg` |
+| Mac com Intel | `AllClean-x.y.z-intel.dmg` |
+| Windows 10 ou 11 (64 bits) | `AllClean-x.y.z-windows-x64-setup.exe` |
+| Ubuntu, Debian, Mint e parecidos | `AllClean-x.y.z-linux-amd64.deb` |
+| Outras distribuições Linux | `AllClean-x.y.z-x86_64.AppImage` |
+
+### macOS
+
+1. Baixe o DMG do seu Mac. Não sabe qual é? O menu Apple › **Sobre Este Mac** mostra o chip.
+2. Clique duas vezes no DMG e arraste o **AllClean** para a pasta **Aplicativos** na janela que abre.
+3. Na primeira vez, o macOS avisa que não consegue verificar o desenvolvedor, porque o app não é assinado com uma conta paga da Apple. Tente abrir uma vez, feche o aviso, vá em **Ajustes do Sistema › Privacidade e Segurança**, role até o fim e clique em **Abrir Mesmo Assim**.
+4. Para achar tudo (cache do Safari e pastas de apps removidos), libere o **Acesso Total ao Disco** em **Privacidade e Segurança**. O app mostra um botão que abre a tela certa.
+
+Funciona no macOS 14 ou mais novo.
+
+### Windows
+
+1. Baixe o `AllClean-x.y.z-windows-x64-setup.exe` e clique duas vezes.
+2. O instalador não é assinado, então o Windows pode mostrar a tela azul do SmartScreen. Clique em **Mais informações** e depois em **Executar assim mesmo**.
+3. Siga o instalador. Ele instala só para o seu usuário, sem pedir senha de administrador, a menos que você escolha instalar para todos.
+
+Para desinstalar, use **Configurações › Aplicativos › AllClean › Desinstalar**. Funciona no Windows 10 e 11, 64 bits.
+
+### Linux
+
+**.deb** (Ubuntu, Debian, Mint, Pop!_OS):
+
+```bash
+sudo apt install ./AllClean-x.y.z-linux-amd64.deb
+```
+
+O AllClean aparece no menu de aplicativos. Para remover: `sudo apt remove allclean`.
+
+**AppImage** (qualquer distribuição):
+
+```bash
+chmod +x AllClean-x.y.z-x86_64.AppImage
+./AllClean-x.y.z-x86_64.AppImage
+```
+
+Se ele não abrir e falar de FUSE, instale o `libfuse2` (no Ubuntu 24.04 o pacote se chama `libfuse2t64`).
+
+O ícone na bandeja precisa da biblioteca AppIndicator (`libayatana-appindicator3-1`) e, no GNOME, da extensão AppIndicator. Sem elas, o app funciona normalmente, só sem o ícone. Funciona em Linux x86_64 com glibc 2.35 ou mais nova (Ubuntu 22.04, Debian 12, Fedora 36 e mais novos).
+
+### Conferir o download
+
+Cada release traz um `SHA256SUMS.txt`. Compare com:
+
+- macOS: `shasum -a 256 AllClean-x.y.z-apple-silicon.dmg`
+- Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe`
+- Linux: `sha256sum AllClean-x.y.z-linux-amd64.deb`
+
+## O que ele limpa
+
+Cada sistema tem a sua lista de lugares conhecidos. Os principais:
+
+| Categoria | Mac | Windows | Linux |
+|---|---|---|---|
+| **Lixo do sistema** | Caches de apps, logs e temporários parados há dias | Cache de internet, caches de shader (DirectX, NVIDIA, AMD), relatórios de erro arquivados e caches do Discord, Slack e Spotify | Miniaturas, caches de shader (Mesa, NVIDIA) e caches do Discord, Slack e Spotify |
+| **Navegadores** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi e Dia | Chrome, Edge, Brave, Opera e Vivaldi | Chrome, Chromium, Firefox, Brave, Edge, Opera e Vivaldi |
+| **Ferramentas de IA** | Ollama, LM Studio, Hugging Face, PyTorch, Whisper, Cursor, Windsurf, Claude, ChatGPT, Claude Code e Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code e Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code e Codex |
+| **Apps removidos** | Pastas em `~/Library` de apps que não estão mais instalados | | |
+| **Desenvolvimento** | Worktrees do git, `node_modules` parados, DerivedData do Xcode e caches de npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo e Go | Worktrees do git, `node_modules` parados e caches de VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron e Playwright | Worktrees do git, `node_modules` parados e caches de VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron e Playwright |
+| **Arquivos antigos** | `.dmg` e `.pkg` esquecidos em Downloads | `.exe`, `.msi` e `.iso` esquecidos em Downloads | `.deb`, `.rpm`, `.AppImage` e `.iso` esquecidos em Downloads |
+
+Favoritos, senhas e histórico dos navegadores ficam. Worktrees com mudanças não salvas e `node_modules` usados nos últimos 60 dias também.
+
+## Ferramentas
+
+- **Arquivos grandes** (todos os sistemas): acha arquivos de 100 MB até 5 GB na sua pasta pessoal, com tipo e idade, para você escolher o que sai.
+- **Desinstalar apps** (só no Mac): lista os apps instalados com o tamanho e os arquivos que cada um deixa em `~/Library`. O app vai para a Lixeira primeiro, e os arquivos dele só vão junto se o app sair. Apps abertos não podem ser desinstalados.
+
+## Como ele protege você
+
+- Tudo vai para a **Lixeira** do sistema, e dá pra restaurar de lá.
+- Nada sai sem você escolher. Só os caches que os apps recriam sozinhos vêm marcados.
+- A lista **Nunca apagar** já vem com Documentos, Mesa, Imagens, Vídeos e Música, mais o que é de cada sistema: iCloud Drive, Mail, Mensagens e chaves no Mac; OneDrive e senhas salvas no Windows; chaveiros e o `pass` no Linux. Você pode adicionar pastas, arquivos ou padrões de nome como `*.fcpbundle`.
+- Pula o que mudou nos últimos 7 dias (dá pra ajustar), worktrees com mudanças não salvas no git e caches de apps abertos.
+- Antes de mover, o AllClean confere cada item de novo. Ele recusa o que estiver fora dos lugares que limpa, as pastas principais da sua pasta pessoal e o que estiver em **Nunca apagar**. Chaves SSH e GPG, senhas salvas, e-mail, perfis de navegador e pastas sincronizadas (iCloud, OneDrive) nunca saem, mesmo se você tirar da lista.
+
+## Barra de menus, notch e bandeja
+
+- **Mac:** o ícone na barra de menus mostra o total e tem um botão para limpar só os caches seguros, com confirmação. Em Macs com notch, o total aparece ao lado do notch e os mesmos atalhos abrem quando você passa o mouse. O ícone do Dock mostra o total encontrado.
+- **Windows e Linux:** um ícone na bandeja do sistema abre o AllClean e mostra o total. Com ele ligado, fechar a janela deixa o app rodando na bandeja.
+
+Dá pra ligar ou desligar cada um em **Ajustes › Geral**.
+
+## Idiomas
+
+O AllClean fala inglês, espanhol e português. Ele segue o idioma do sistema, e dá pra escolher outro em **Ajustes**.
+
+## Atualizações
+
+O AllClean olha os [Releases](https://github.com/muchhugo/AllClean/releases) deste repositório e avisa quando sai uma versão nova. Ele não baixa nem instala nada: o botão abre a página do release. Dá pra desligar em **Ajustes › Atualizações**.
+
+## Logs e relatórios de crash
+
+Se algo der errado, estes arquivos ajudam a achar a causa. Dê uma olhada neles antes de anexar numa issue.
+
+| Sistema | Onde olhar |
+|---|---|
+| macOS | Relatórios de crash em `~/Library/Logs/DiagnosticReports`, com nome `AllClean-….ips` (no Finder, **Ir › Ir para a Pasta**). Mensagens do app no app **Console**, buscando por `AllClean`, ou no Terminal: `log show --last 30m --predicate 'process == "AllClean"'`. Se o app travar com a roda girando, abra o **Monitor de Atividade**, escolha AllClean e use **⋯ › Amostrar processo** enquanto ele está travado; esse arquivo mostra onde ele parou. |
+| Windows | Log do app em `%LOCALAPPDATA%\AllClean\logs\allclean.log` (cole o caminho na barra de endereço do Explorador de Arquivos). Crashes também aparecem no **Visualizador de Eventos › Logs do Windows › Aplicativo**, como "Erro de Aplicativo" do `allclean.exe`. |
+| Linux | Log do app em `~/.local/share/AllClean/logs/allclean.log`. Para ver as mensagens ao vivo, abra pelo terminal: `allclean` (pacote .deb) ou `./AllClean-x.y.z-x86_64.AppImage`. |
+
+Os ajustes ficam em `~/Library/Preferences/io.github.muchhugo.allclean.plist` no Mac, em `%APPDATA%\AllClean\settings.json` no Windows e em `~/.config/AllClean/settings.json` no Linux.
+
+## Contribuir
+
+O AllClean é de código aberto, e toda ajuda é bem-vinda.
+
+- Achou um problema? [Abra uma issue](https://github.com/muchhugo/AllClean/issues/new?template=bug.md) contando o que aconteceu, o sistema e a versão. O log ajuda muito.
+- Tem uma ideia, ou conhece uma pasta que vale limpar em qualquer sistema? [Sugira aqui](https://github.com/muchhugo/AllClean/issues/new?template=feature_request.md).
+- Quer mandar código? O [guia de contribuição](CONTRIBUTING.pt-BR.md) explica como o projeto é feito, como compilar cada versão e como enviar um pull request.
+- Achou uma falha de segurança? Veja a [política de segurança](SECURITY.pt-BR.md).
+
+## Licença
+
+[MIT](LICENSE). Feito por [Hugo Masuk](https://github.com/muchhugo). A versão de Windows e Linux usa o [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), da Zed Industries, sob a licença Apache 2.0 (veja [`desktop/NOTICE`](desktop/NOTICE)).
