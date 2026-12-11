@@ -234,3 +234,37 @@ fn a_cancelled_scan_stops_and_returns_nothing() {
     // Each step is named, so the screen never sits on "Starting…".
     assert!(steps.iter().any(|s| s == "Known caches and folders"));
 }
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn finds_firefox_profile_and_flatpak_caches() {
+    let (home, temp) = sandbox("profiles");
+    big_file(
+        &home.join("AppData/Local/Mozilla/Firefox/Profiles/ab12.default/cache2/entries/x"),
+        2_000_000,
+    );
+    big_file(&home.join(".var/app/org.gimp.GIMP/cache/x"), 2_000_000);
+    big_file(&home.join(".var/app/org.gimp.GIMP/data/keep"), 2_000_000);
+    let req = ScanRequest {
+        lang: Lang::En,
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_: &str| {});
+    let paths: Vec<String> = result
+        .items
+        .iter()
+        .map(|i| i.path.replace('\\', "/"))
+        .collect();
+    assert!(
+        paths.iter().any(|p| p.ends_with("ab12.default/cache2")),
+        "{paths:?}"
+    );
+    assert!(
+        paths.iter().any(|p| p.ends_with("org.gimp.GIMP/cache")),
+        "{paths:?}"
+    );
+    assert!(!paths.iter().any(|p| p.contains("/data")), "{paths:?}");
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}

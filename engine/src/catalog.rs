@@ -689,6 +689,158 @@ pub fn windows() -> Vec<Location> {
             true,
             &[],
         ),
+        l(
+            "Brave: cache de código",
+            "Brave: code cache",
+            "~/AppData/Local/BraveSoftware/Brave-Browser/User Data/Default/Code Cache",
+            Browsers,
+            true,
+            &["BraveSoftware", "Brave-Browser"],
+        ),
+        l(
+            "Vivaldi",
+            "Vivaldi",
+            "~/AppData/Local/Vivaldi/User Data/Default/Cache",
+            Browsers,
+            true,
+            &["Vivaldi"],
+        ),
+        l(
+            "Opera",
+            "Opera",
+            "~/AppData/Local/Opera Software/Opera Stable/Cache",
+            Browsers,
+            true,
+            &["Opera"],
+        ),
+        l(
+            "Cache da internet do Windows",
+            "Windows internet cache",
+            "~/AppData/Local/Microsoft/Windows/INetCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de shaders do DirectX",
+            "DirectX shader cache",
+            "~/AppData/Local/D3DSCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de shaders da NVIDIA",
+            "NVIDIA shader cache",
+            "~/AppData/Local/NVIDIA/DXCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache OpenGL da NVIDIA",
+            "NVIDIA OpenGL cache",
+            "~/AppData/Local/NVIDIA/GLCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de shaders da AMD",
+            "AMD shader cache",
+            "~/AppData/Local/AMD/DxCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Relatórios de erro arquivados",
+            "Archived error reports",
+            "~/AppData/Local/Microsoft/Windows/WER/ReportArchive",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Discord: cache",
+            "Discord: cache",
+            "~/AppData/Roaming/discord/Cache",
+            System,
+            true,
+            &["Discord", "bin:discord"],
+        ),
+        l(
+            "Slack: cache",
+            "Slack: cache",
+            "~/AppData/Roaming/Slack/Cache",
+            System,
+            true,
+            &["Slack"],
+        ),
+        l(
+            "Spotify: músicas em cache",
+            "Spotify: cached music",
+            "~/AppData/Local/Spotify/Storage",
+            System,
+            true,
+            &["Spotify"],
+        ),
+        l(
+            "Modelos do LM Studio",
+            "LM Studio models",
+            "~/.cache/lm-studio/models",
+            Ai,
+            false,
+            &["LM Studio"],
+        ),
+        l(
+            "Cache do NuGet",
+            "NuGet cache",
+            "~/AppData/Local/NuGet/v3-cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Pacotes do NuGet",
+            "NuGet packages",
+            "~/.nuget/packages",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Loja do pnpm",
+            "pnpm store",
+            "~/AppData/Local/pnpm/store",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Bun",
+            "Bun cache",
+            "~/.bun/install/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Repositório do Maven",
+            "Maven repository",
+            "~/.m2/repository",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Electron",
+            "Electron cache",
+            "~/AppData/Local/electron/Cache",
+            Developer,
+            true,
+            &[],
+        ),
     ]
 }
 
@@ -798,6 +950,203 @@ pub fn linux() -> Vec<Location> {
             true,
             &[],
         ),
+        l(
+            "Chromium",
+            "Chromium",
+            "~/.cache/chromium",
+            Browsers,
+            true,
+            &[
+                "chromium",
+                "chromium-browser",
+                "bin:chromium",
+                "bin:chromium-browser",
+            ],
+        ),
+        l(
+            "Brave",
+            "Brave",
+            "~/.cache/BraveSoftware",
+            Browsers,
+            true,
+            &["brave-browser", "bin:brave-browser"],
+        ),
+        l(
+            "Microsoft Edge",
+            "Microsoft Edge",
+            "~/.cache/microsoft-edge",
+            Browsers,
+            true,
+            &["microsoft-edge", "bin:microsoft-edge"],
+        ),
+        l(
+            "Vivaldi",
+            "Vivaldi",
+            "~/.cache/vivaldi",
+            Browsers,
+            true,
+            &["vivaldi-stable", "bin:vivaldi"],
+        ),
+        l(
+            "Opera",
+            "Opera",
+            "~/.cache/opera",
+            Browsers,
+            true,
+            &["opera", "bin:opera"],
+        ),
+        l(
+            "Miniaturas",
+            "Thumbnails",
+            "~/.cache/thumbnails",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de shaders do Mesa",
+            "Mesa shader cache",
+            "~/.cache/mesa_shader_cache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache OpenGL da NVIDIA",
+            "NVIDIA OpenGL cache",
+            "~/.cache/nvidia/GLCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Discord: cache",
+            "Discord: cache",
+            "~/.config/discord/Cache",
+            System,
+            true,
+            &["discord", "bin:discord"],
+        ),
+        l(
+            "Slack: cache",
+            "Slack: cache",
+            "~/.config/Slack/Cache",
+            System,
+            true,
+            &["slack", "bin:slack"],
+        ),
+        l(
+            "Spotify: músicas em cache",
+            "Spotify: cached music",
+            "~/.cache/spotify",
+            System,
+            true,
+            &["spotify", "bin:spotify"],
+        ),
+        l(
+            "VS Code: cache",
+            "VS Code: cache",
+            "~/.config/Code/Cache",
+            Developer,
+            true,
+            &["code", "bin:code"],
+        ),
+        l(
+            "VS Code: dados em cache",
+            "VS Code: cached data",
+            "~/.config/Code/CachedData",
+            Developer,
+            true,
+            &["code", "bin:code"],
+        ),
+        l(
+            "Cursor: cache",
+            "Cursor: cache",
+            "~/.config/Cursor/Cache",
+            Ai,
+            true,
+            &["cursor", "bin:cursor"],
+        ),
+        l(
+            "Cursor: dados em cache",
+            "Cursor: cached data",
+            "~/.config/Cursor/CachedData",
+            Ai,
+            true,
+            &["cursor", "bin:cursor"],
+        ),
+        l(
+            "Modelos do LM Studio",
+            "LM Studio models",
+            "~/.lmstudio/models",
+            Ai,
+            false,
+            &["lm-studio", "bin:lms"],
+        ),
+        l(
+            "Cache do JetBrains",
+            "JetBrains cache",
+            "~/.cache/JetBrains",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Yarn",
+            "Yarn cache",
+            "~/.cache/yarn",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Loja do pnpm",
+            "pnpm store",
+            "~/.local/share/pnpm/store",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Bun",
+            "Bun cache",
+            "~/.bun/install/cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Repositório do Maven",
+            "Maven repository",
+            "~/.m2/repository",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Navegadores do Playwright",
+            "Playwright browsers",
+            "~/.cache/ms-playwright",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Electron",
+            "Electron cache",
+            "~/.cache/electron",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do node-gyp",
+            "node-gyp cache",
+            "~/.cache/node-gyp",
+            Developer,
+            true,
+            &[],
+        ),
     ]
 }
 
@@ -903,6 +1252,54 @@ pub fn default_rules(lang: Lang) -> Vec<Rule> {
                 "Saved credentials",
                 lang,
             ),
+            rule(
+                "~/AppData/Roaming/Microsoft/Protect",
+                "Chaves de criptografia do Windows",
+                "Windows encryption keys",
+                lang,
+            ),
+            rule(
+                "~/AppData/Roaming/Microsoft/Crypto",
+                "Certificados e chaves",
+                "Certificates and keys",
+                lang,
+            ),
+            rule(
+                "~/AppData/Roaming/Thunderbird",
+                "E-mails do Thunderbird",
+                "Thunderbird mail",
+                lang,
+            ),
+            rule(
+                "~/AppData/Roaming/Mozilla",
+                "Perfis do Firefox",
+                "Firefox profiles",
+                lang,
+            ),
+        ]);
+    }
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        list.extend([
+            rule("~/Videos", "Vídeos", "Videos", lang),
+            rule(
+                "~/.local/share/keyrings",
+                "Chaves e senhas",
+                "Keyrings",
+                lang,
+            ),
+            rule(
+                "~/.password-store",
+                "Senhas do pass",
+                "pass passwords",
+                lang,
+            ),
+            rule(
+                "~/.thunderbird",
+                "E-mails do Thunderbird",
+                "Thunderbird mail",
+                lang,
+            ),
+            rule("~/.mozilla", "Perfis do Firefox", "Firefox profiles", lang),
         ]);
     }
     list.extend([
@@ -966,5 +1363,50 @@ mod tests {
         }
         assert!(app_support_owners("Slack").is_some());
         assert!(default_rules(Lang::Pt).iter().any(|r| r.value == "~/.ssh"));
+    }
+
+    #[test]
+    fn no_place_is_listed_twice() {
+        for list in [mac(), windows(), linux()] {
+            let mut seen = std::collections::HashSet::new();
+            for loc in list {
+                assert!(seen.insert(loc.path), "listed twice: {}", loc.path);
+            }
+        }
+    }
+
+    #[test]
+    fn windows_and_linux_know_the_common_caches() {
+        let win: Vec<_> = windows().into_iter().map(|l| l.path).collect();
+        for path in [
+            "~/AppData/Local/Microsoft/Windows/INetCache",
+            "~/AppData/Local/D3DSCache",
+            "~/AppData/Local/NuGet/v3-cache",
+        ] {
+            assert!(win.contains(&path), "{path}");
+        }
+        let lin: Vec<_> = linux().into_iter().map(|l| l.path).collect();
+        for path in ["~/.cache/thumbnails", "~/.cache/chromium", "~/.cache/yarn"] {
+            assert!(lin.contains(&path), "{path}");
+        }
+    }
+
+    #[test]
+    fn default_rules_keep_keys_on_each_system() {
+        let rules: Vec<_> = default_rules(Lang::En)
+            .into_iter()
+            .map(|r| r.value)
+            .collect();
+        if cfg!(windows) {
+            assert!(
+                rules
+                    .iter()
+                    .any(|r| r == "~/AppData/Roaming/Microsoft/Protect")
+            );
+        } else if cfg!(target_os = "macos") {
+            assert!(rules.iter().any(|r| r == "~/Library/Keychains"));
+        } else {
+            assert!(rules.iter().any(|r| r == "~/.local/share/keyrings"));
+        }
     }
 }

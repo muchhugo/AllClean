@@ -382,6 +382,10 @@ impl Scanner<'_, '_> {
                 );
             }
         }
+        if !cfg!(target_os = "macos") {
+            self.scan_firefox_profiles();
+            self.scan_flatpak_caches();
+        }
         // The per-user temporary folder. Only things untouched for 3+ days.
         let temp_label = self.tr("Temporário", "Temporary");
         for child in children(&self.temp.clone()) {
@@ -400,6 +404,51 @@ impl Scanner<'_, '_> {
                     ..Add::default()
                 },
             );
+        }
+    }
+
+    /// Firefox on Windows keeps its cache inside each profile folder.
+    fn scan_firefox_profiles(&mut self) {
+        if self.req.skip_running_apps && self.apps.is_running("firefox") {
+            return;
+        }
+        let profiles = self.home.join("AppData/Local/Mozilla/Firefox/Profiles");
+        for profile in children(&profiles) {
+            let cache = profile.join("cache2");
+            if is_real_dir(&cache) {
+                let name = format!("Firefox: cache ({})", fsutil::file_name(&profile));
+                self.add(
+                    &cache,
+                    name,
+                    Category::Browsers,
+                    Add {
+                        cache: true,
+                        ..Add::default()
+                    },
+                );
+            }
+        }
+    }
+
+    /// Flatpak apps on Linux each get a cache folder under ~/.var/app/<id>/cache.
+    fn scan_flatpak_caches(&mut self) {
+        for app in children(&self.home.join(".var/app")) {
+            let id = fsutil::file_name(&app);
+            if self.req.skip_running_apps && self.apps.is_running(&id) {
+                continue;
+            }
+            let cache = app.join("cache");
+            if is_real_dir(&cache) {
+                self.add(
+                    &cache,
+                    format!("Cache: {}", apps::friendly_name(&id)),
+                    Category::System,
+                    Add {
+                        cache: true,
+                        ..Add::default()
+                    },
+                );
+            }
         }
     }
 

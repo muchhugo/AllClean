@@ -39,6 +39,20 @@ const ALWAYS_KEPT: &[&str] = &[
     "Library/Messages",
     "Library/Mobile Documents",
     "Library/CloudStorage",
+    // Windows: saved passwords, encryption keys, certificates, synced files, mail and browser profiles.
+    "AppData/Roaming/Microsoft/Credentials",
+    "AppData/Local/Microsoft/Credentials",
+    "AppData/Roaming/Microsoft/Protect",
+    "AppData/Roaming/Microsoft/Crypto",
+    "AppData/Roaming/Microsoft/SystemCertificates",
+    "AppData/Roaming/Thunderbird",
+    "AppData/Roaming/Mozilla",
+    "OneDrive",
+    // Linux: keyrings, password store, mail and browser profiles.
+    ".local/share/keyrings",
+    ".password-store",
+    ".thunderbird",
+    ".mozilla",
 ];
 
 /// Folders where installed apps live (macOS). Apps inside can be moved, the folder itself never.
@@ -211,6 +225,21 @@ mod tests {
         assert!(!g.allows(&home.join(".ssh/id_ed25519")));
         assert!(!g.allows(&home.join("Library/keychains/login.keychain-db")));
         assert!(!g.allows(&home.join("Library/Mobile Documents/com~apple~CloudDocs/a")));
+        for kept in [
+            "AppData/Roaming/Microsoft/Protect/S-1-5/key",
+            "AppData/Roaming/Microsoft/Crypto/RSA/key",
+            "AppData/Roaming/Mozilla/Firefox/Profiles/a/places.sqlite",
+            "AppData/Roaming/Thunderbird/Profiles/a/Mail",
+            "OneDrive/notes.txt",
+            ".local/share/keyrings/login.keyring",
+            ".password-store/mail.gpg",
+            ".thunderbird/a/Mail",
+            ".mozilla/firefox/a/places.sqlite",
+        ] {
+            assert!(!g.allows(&home.join(kept)), "{kept}");
+        }
+        assert!(g.allows(&home.join("AppData/Local/Mozilla/Firefox/Profiles/a/cache2")));
+        assert!(g.allows(&home.join(".var/app/org.gimp.GIMP/cache")));
     }
 
     #[test]
