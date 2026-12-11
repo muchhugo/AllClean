@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # The engine on its own, on all three systems, so it stays ready for other interfaces.
@@ -19,6 +19,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Test the engine
         working-directory: engine
         run: |
@@ -29,8 +31,13 @@ jobs:
   build:
     needs: engine
     runs-on: macos-26
+    # Only this job may publish a release.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Tool versions
         run: |
@@ -42,13 +49,17 @@ jobs:
       - name: Build AllClean.app
         run: |
           VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           ./scripts/build-app.sh "$VERSION"
+          cd build && shasum -a 256 AllClean-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: AllClean
-          path: build/AllClean-*.zip
+          path: |
+            build/AllClean-*.zip
+            build/SHA256SUMS.txt
 
       # A new release is published whenever VERSION changes on main.
       - name: Publish release
@@ -60,7 +71,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, skipping."
           else
-            gh release create "$TAG" build/AllClean-*.zip \
+            gh release create "$TAG" build/AllClean-*.zip build/SHA256SUMS.txt \
               --target "$GITHUB_SHA" \
               --title "AllClean $TAG" \
               --notes-file docs/release-notes.md
