@@ -12,7 +12,9 @@ filesystem = "HFS+"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 
-window_rect = ((200, 120), (640, 400))
+# The background is 640 x 420; the extra height is for the Finder's title bar,
+# so the line at the bottom of the picture is never cut off.
+window_rect = ((200, 120), (640, 452))
 default_view = "icon-view"
 show_status_bar = False
 show_tab_view = False

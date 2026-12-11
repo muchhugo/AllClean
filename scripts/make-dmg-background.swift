@@ -1,11 +1,11 @@
-// Draws the background of the AllClean disk image window (640 x 400 points), in the app's
+// Draws the background of the AllClean disk image window (640 x 420 points), in the app's
 // colors: pale blue surface, the brush, a short line telling what to do and an arrow
 // from the app to Applications. build-app.sh runs it together with BrushPath.swift.
 // Usage: swift build/dmg-script.swift out.png out@2x.png
 import AppKit
 
 let width: CGFloat = 640
-let height: CGFloat = 400
+let height: CGFloat = 420
 /// Icon centers, in points from the top left. Must match packaging/macos/dmg-settings.py.
 let appCenter = CGPoint(x: 170, y: 215)
 let applicationsCenter = CGPoint(x: 470, y: 215)
@@ -88,8 +88,9 @@ func render(scale: CGFloat, to path: String) -> Bool {
     cg.addLine(to: CGPoint(x: endX - 10, y: y + 10))
     cg.strokePath()
 
+    // Kept well above the bottom edge: the Finder's title bar takes some of the window's height.
     drawText("Código aberto · MIT", size: 11, weight: .regular, color: rgb(0x5B6478),
-             centerX: width / 2, top: 362)
+             centerX: width / 2, top: 372)
 
     NSGraphicsContext.restoreGraphicsState()
     guard let png = rep.representation(using: .png, properties: [:]) else { return false }
