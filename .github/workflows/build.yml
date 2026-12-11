@@ -46,19 +46,35 @@ jobs:
           swift --version
           cargo --version || true
 
-      - name: Build AllClean.app
+      - name: Install dmgbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet dmgbuild==1.6.7
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Build AllClean.app and the disk images
         run: |
           VERSION="$(tr -d '[:space:]' < VERSION)"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           ./scripts/build-app.sh "$VERSION"
-          cd build && shasum -a 256 AllClean-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cd build && shasum -a 256 AllClean-*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      # Opens the app on this Mac: fails on a crash, and keeps screenshots to look at.
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh "build/$(uname -m)/AllClean.app"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: build/smoke
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AllClean
+          name: AllClean-mac
           path: |
-            build/AllClean-*.zip
+            build/AllClean-*.dmg
             build/SHA256SUMS.txt
 
       # A new release is published whenever VERSION changes on main.
@@ -71,7 +87,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, skipping."
           else
-            gh release create "$TAG" build/AllClean-*.zip build/SHA256SUMS.txt \
+            gh release create "$TAG" build/AllClean-*.dmg build/SHA256SUMS.txt \
               --target "$GITHUB_SHA" \
               --title "AllClean $TAG" \
               --notes-file docs/release-notes.md
