@@ -13,6 +13,14 @@ struct AllCleanApp: App {
     private let updater = Updater.shared
     @State private var settingsTab = SettingsView.Tab.general
 
+    /// The menu bar switch. macOS can write this value back while it lays out the menu bar;
+    /// writing the same value again still counts as a change for SwiftUI and makes it rebuild
+    /// every window, so only a real change is passed on.
+    private var menuBarShown: Binding<Bool> {
+        Binding(get: { settings.showMenuBar },
+                set: { shown in if settings.showMenuBar != shown { settings.showMenuBar = shown } })
+    }
+
     var body: some Scene {
         Window("AllClean", id: "main") {
             ContentView()
@@ -29,7 +37,7 @@ struct AllCleanApp: App {
         }
         .windowResizability(.contentSize)
 
-        MenuBarExtra(isInserted: $settings.showMenuBar) {
+        MenuBarExtra(isInserted: menuBarShown) {
             MenuBarView()
                 .shared(model, settings, tools, updater)
         } label: {
