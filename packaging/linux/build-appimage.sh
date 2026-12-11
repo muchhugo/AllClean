@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Builds AllClean-<version>-x86_64.AppImage from an already built release binary.
-# usage: build-appimage.sh <version> <path-to-allclean-binary> <out-dir> <appimagetool>
+# usage: build-appimage.sh <version> <path-to-allclean-binary> <out-dir> <appimagetool> <runtime>
+# The runtime is passed in so appimagetool doesn't download one while building.
 set -euo pipefail
 
 version="$1"
 binary="$2"
 out="$3"
 tool="$4"
+runtime="$5"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must look like 1.2.3" >&2; exit 1; }
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,4 +33,4 @@ RUN
 chmod 755 "$appdir/AppRun"
 
 mkdir -p "$out"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$appdir" "$out/AllClean-$version-x86_64.AppImage"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$out/AllClean-$version-x86_64.AppImage"
