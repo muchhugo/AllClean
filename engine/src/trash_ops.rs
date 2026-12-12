@@ -62,6 +62,7 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
     let ctx = context();
     let roots = roots_for(request);
     let guard = guard_for(request, &roots);
+    let swept = catalog::swept_places(&roots);
     let mut result = TrashResult::default();
     let mut repos: BTreeSet<PathBuf> = BTreeSet::new();
     for item in &request.items {
@@ -71,7 +72,7 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
         }
         // A folder cleaned from the inside, like the temporary folder: the folder stays,
         // and entries in use or not ours are skipped without making the clean fail.
-        if let Some(sweep) = catalog::sweep_at(path, &roots) {
+        if let Some(place) = catalog::swept_place(&swept, path) {
             if guard.is_protected(path) {
                 result.refused.push(item.path.clone());
                 continue;
@@ -83,7 +84,7 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
                     ctx.delete(p).map_err(std::io::Error::other)
                 }
             };
-            let outcome = sweep::clean(path, &sweep, &|p| guard.allows(p), &remove);
+            let outcome = sweep::clean(path, &place.sweep, &|p| guard.allows(p), &remove);
             result.skipped += outcome.skipped;
             result.skipped_bytes += outcome.kept_bytes;
             result.done.push(item.path.clone());

@@ -194,13 +194,34 @@ pub fn places_outside_home(roots: &Roots) -> Vec<(PathBuf, bool)> {
         .collect()
 }
 
-/// The swept place `path` names, if it is one.
-pub fn sweep_at(path: &Path, roots: &Roots) -> Option<Sweep> {
-    let real = crate::fsutil::real_path(path);
-    locations().into_iter().find_map(|loc| {
-        let sweep = loc.sweep.filter(|_| !loc.show_only)?;
-        let place = resolve(loc.path, roots)?;
-        (place == path || crate::fsutil::real_path(&place) == real).then_some(sweep)
+/// The places cleaned from the inside, with their real path, so a path sent back by the
+/// interface can be matched against them.
+pub fn swept_places(roots: &Roots) -> Vec<SweptPlace> {
+    locations()
+        .into_iter()
+        .filter(|loc| !loc.show_only)
+        .filter_map(|loc| {
+            let sweep = loc.sweep?;
+            let path = resolve(loc.path, roots)?;
+            let real = crate::fsutil::real_path(&path);
+            Some(SweptPlace { path, real, sweep })
+        })
+        .collect()
+}
+
+/// A folder the catalog cleans from the inside.
+#[derive(Clone, Debug)]
+pub struct SweptPlace {
+    pub path: PathBuf,
+    real: PathBuf,
+    pub sweep: Sweep,
+}
+
+/// The swept place `path` names, as written or through links.
+pub fn swept_place<'a>(places: &'a [SweptPlace], path: &Path) -> Option<&'a SweptPlace> {
+    places.iter().find(|p| p.path == path).or_else(|| {
+        let real = crate::fsutil::real_path(path);
+        places.iter().find(|p| p.real == real)
     })
 }
 
