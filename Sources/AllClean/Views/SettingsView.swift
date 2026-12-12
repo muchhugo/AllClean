@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 /// The Settings window (⌘,): one tab per topic.
@@ -72,12 +73,47 @@ struct CleanupModeSection: View {
     }
 }
 
+/// Opening AllClean when the Mac starts. The same switch as on Windows and Linux.
+struct StartAtLoginSection: View {
+    @ObservedObject private var login = LaunchAtLogin.shared
+
+    private var enabled: Binding<Bool> {
+        Binding(get: { login.isEnabled }, set: { login.set($0) })
+    }
+
+    var body: some View {
+        Section {
+            Toggle(tr("Abrir o AllClean quando o Mac ligar", "Open AllClean when the Mac starts",
+                      "Abrir AllClean al encender el Mac"), isOn: enabled)
+                .disabled(login.isChanging)
+            if login.needsApproval {
+                Button(tr("Permitir em Ajustes do Sistema…", "Allow in System Settings…",
+                          "Permitir en Ajustes del Sistema…")) {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+        } header: {
+            Text(tr("Início", "Startup", "Inicio"))
+        } footer: {
+            Text(login.needsApproval
+                 ? tr("O macOS pede que você permita o AllClean em Itens de Início.",
+                      "macOS asks you to allow AllClean in Login Items.",
+                      "macOS te pide permitir AllClean en Ítems de inicio.")
+                 : tr("Ele entra nos Itens de Início do macOS, onde você também pode tirar.",
+                      "It goes into macOS Login Items, where you can also turn it off.",
+                      "Entra en los Ítems de inicio de macOS, donde también puedes quitarlo."))
+        }
+        .onAppear { login.refresh() }
+    }
+}
+
 struct GeneralSettings: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         Form {
             CleanupModeSection()
+            StartAtLoginSection()
             Section(tr("Aparência", "Appearance", "Apariencia")) {
                 Picker(tr("Tema", "Theme", "Tema"), selection: $settings.appearance) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
