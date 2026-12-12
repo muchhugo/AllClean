@@ -185,15 +185,17 @@ struct SidebarView: View {
             Section(tr("Preferências", "Preferences", "Preferencias")) {
                 Label(tr("Nunca apagar", "Never delete", "Nunca borrar"), systemImage: "lock.shield")
                     .tag(SidebarItem.protection)
-                Label(tr("Ajustes", "Settings", "Ajustes"), systemImage: "gearshape")
-                    .tag(SidebarItem.settings)
             }
         }
         .listStyle(.sidebar)
+        // Settings sit at the bottom, above the disk, in the same place as on Windows and Linux.
         .safeAreaInset(edge: .bottom) {
-            DiskUsage()
-                .padding(.horizontal, Space.m)
-                .padding(.bottom, Space.m)
+            VStack(spacing: Space.s) {
+                SettingsRow(selected: selection == .settings) { selection = .settings }
+                DiskUsage()
+            }
+            .padding(.horizontal, Space.m)
+            .padding(.bottom, Space.m)
         }
     }
 
@@ -209,6 +211,35 @@ struct SidebarView: View {
             }
         }
         .tag(item)
+    }
+}
+
+/// The Settings row pinned under the sidebar list. It looks like a sidebar row and shows
+/// the same highlight when its page is open.
+private struct SettingsRow: View {
+    let selected: Bool
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            Label(tr("Ajustes", "Settings", "Ajustes"), systemImage: "gearshape")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.s)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(selected ? Color.white : Color.primary)
+        .background(background, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var background: Color {
+        if selected { return Color.accentColor }
+        return hovering ? Color.primary.opacity(0.06) : Color.clear
     }
 }
 
