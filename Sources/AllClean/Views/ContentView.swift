@@ -39,6 +39,9 @@ enum SmokeTour {
                     try? await Task.sleep(for: .seconds(2))
                     await capture(to: "\(folder)/\(index)-\(name).png", sheet: true)
                 }
+                // Closed again, or the next sheet couldn't open over it.
+                try? await Task.sleep(for: .seconds(1))
+                ToolsModel.shared.openedApp = nil
                 continue
             }
             guard let page = page(named: name) else { continue }
