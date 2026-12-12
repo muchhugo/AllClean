@@ -288,3 +288,30 @@ pub struct LargeFile {
 pub struct LargeFilesResult {
     pub items: Vec<LargeFile>,
 }
+
+/// Asks for the mounted disks. `lang` names the ones without a label of their own.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VolumesRequest {
+    pub lang: Lang,
+}
+
+/// A mounted disk a person would recognise: the system disk, another partition or a drive.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Volume {
+    pub name: String,
+    /// Where the disk is mounted: `/`, `/Volumes/Backup`, `D:\`.
+    pub path: String,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    /// The disk the system starts from. AllClean only cleans its usual places there.
+    pub is_system: bool,
+    pub is_removable_or_external: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumesResult {
+    pub volumes: Vec<Volume>,
+}

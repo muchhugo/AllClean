@@ -8,12 +8,14 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "glob",
+ "libc",
  "plist",
  "serde",
  "serde_json",
  "trash",
  "unicode-normalization",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

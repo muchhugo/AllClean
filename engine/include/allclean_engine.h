@@ -58,6 +58,9 @@ char *allclean_engine_version(void);
 
 void allclean_free_string(char *s);
 
+// Lists the mounted disks. request_json is a VolumesRequest; returns a VolumesResult. Only reads.
+char *allclean_list_volumes(const char *request_json);
+
 #ifdef __cplusplus
 }
 #endif

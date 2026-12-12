@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::catalog;
 use crate::l10n::Lang;
+use crate::model::VolumesRequest;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
 
 /// Called with a short path while a scan runs, on the scanning thread.
@@ -219,4 +220,18 @@ pub unsafe extern "C" fn allclean_free_string(s: *mut c_char) {
     if !s.is_null() {
         drop(unsafe { CString::from_raw(s) });
     }
+}
+
+/// Lists the mounted disks. `request_json` is a VolumesRequest. Returns a VolumesResult,
+/// or `{"error": "..."}`. Only reads.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_list_volumes(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: VolumesRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::list_volumes(&request)))
+    })
 }
