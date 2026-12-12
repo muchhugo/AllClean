@@ -18,6 +18,17 @@ enum SmokeTour {
         let env = ProcessInfo.processInfo.environment
         guard let list = env["ALLCLEAN_TEST_PAGES"] else { return }
         for (index, name) in list.split(separator: ",").map(String.init).enumerated() {
+            if name == "appDetail" {
+                try? await Task.sleep(for: .seconds(3))
+                open(.tool(.uninstaller))
+                guard await openFirstApp() else { continue }
+                NSLog("AllClean opened page %@", name)
+                if let folder = env["ALLCLEAN_TEST_SHOTS"] {
+                    try? await Task.sleep(for: .seconds(2))
+                    await capture(to: "\(folder)/\(index)-\(name).png", sheet: true)
+                }
+                continue
+            }
             guard let page = page(named: name) else { continue }
             try? await Task.sleep(for: .seconds(3))
             open(page)
@@ -29,11 +40,27 @@ enum SmokeTour {
         }
     }
 
-    /// Saves the main window, without its shadow, through the system's screencapture tool.
-    /// Waits for the tool off the main thread, or the wait itself would trip the watchdog.
-    private static func capture(to path: String) async {
-        guard let window = NSApp.windows.filter({ $0.isVisible }).max(by: { $0.frame.width < $1.frame.width })
+    /// Waits for the app list, then opens the first app's own screen.
+    private static func openFirstApp() async -> Bool {
+        let tools = ToolsModel.shared
+        for _ in 0..<60 where tools.appsPhase != .loaded {
+            try? await Task.sleep(for: .seconds(1))
+        }
+        guard let first = tools.apps.first else {
+            NSLog("AllClean found no app to open")
+            return false
+        }
+        tools.openedApp = first
+        return true
+    }
+
+    /// Saves the main window, or the sheet on it, without its shadow, through the system's
+    /// screencapture tool. Waits for the tool off the main thread, or the wait itself would
+    /// trip the watchdog.
+    private static func capture(to path: String, sheet: Bool = false) async {
+        guard let main = NSApp.windows.filter({ $0.isVisible }).max(by: { $0.frame.width < $1.frame.width })
         else { return }
+        let window = sheet ? (main.attachedSheet ?? main) : main
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         task.arguments = ["-x", "-o", "-l\(window.windowNumber)", path]

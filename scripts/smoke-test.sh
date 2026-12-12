@@ -80,7 +80,7 @@ run slow-disk 8 ALLCLEAN_TEST_SLOW_DISK=5
 # Clicks through the pages, the tools included, as a person would.
 # Each page is saved as a picture, and a page whose sidebar or header drew nothing fails.
 mkdir -p "$OUT/pages"
-run pages 40 ALLCLEAN_TEST_PAGES=largeFiles,overview,uninstaller,system,protection,largeFiles,developer,settings \
+run pages 70 ALLCLEAN_TEST_PAGES=largeFiles,overview,uninstaller,system,protection,largeFiles,developer,settings,appDetail \
   ALLCLEAN_TEST_SHOTS="$OUT/pages"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 swift "$HERE/check-window-shots.swift" "$OUT"/pages/*.png || failed=1
@@ -90,7 +90,7 @@ run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1
 # The pages again, dark and in Spanish, where the empty sidebar was first seen.
 defaults write "$DOMAIN" language es
 mkdir -p "$OUT/pages-dark-es"
-run pages-dark-es 26 ALLCLEAN_TEST_PAGES=largeFiles,uninstaller,overview,settings \
+run pages-dark-es 50 ALLCLEAN_TEST_PAGES=largeFiles,uninstaller,overview,settings,appDetail \
   ALLCLEAN_TEST_SHOTS="$OUT/pages-dark-es"
 swift "$HERE/check-window-shots.swift" "$OUT"/pages-dark-es/*.png || failed=1
 defaults delete "$DOMAIN" >/dev/null 2>&1
