@@ -120,6 +120,21 @@ impl LargeFiles {
         self.selected.retain(|p| !done.contains(p));
     }
 
+    /// Takes the home folder's files found for the overview, when this page was never
+    /// searched and would search the same way, so it opens on the same list.
+    pub fn adopt(&mut self, items: Vec<LargeFile>, min_size: u64, min_age: Option<u32>) {
+        if self.phase == Phase::Idle
+            && self.place.is_none()
+            && self.min_size == min_size
+            && self.min_age == min_age
+        {
+            self.items = items;
+            self.sort_items();
+            self.searched = None;
+            self.phase = Phase::Loaded;
+        }
+    }
+
     fn sort_items(&mut self) {
         match self.sort {
             Sort::Size => self.items.sort_by_key(|f| Reverse(f.size)),

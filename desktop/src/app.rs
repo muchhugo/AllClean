@@ -28,6 +28,7 @@ use crate::tools::branches::{self, Branches};
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
+use crate::tools::review::Review;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
@@ -159,6 +160,8 @@ pub struct Root {
     pub trashes: Trashes,
     pub startup: Startup,
     pub branches: Branches,
+    /// "More to review" on the overview, looked at after each scan.
+    pub review: Review,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -267,6 +270,7 @@ impl Root {
             trashes: Trashes::default(),
             startup: Startup::default(),
             branches: Branches::default(),
+            review: Review::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -431,6 +435,7 @@ impl Root {
         if self.scanning {
             return;
         }
+        self.stop_review();
         self.scan_generation += 1;
         let generation = self.scan_generation;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -483,6 +488,8 @@ impl Root {
                         this.load_app_icons(cx);
                         this.last_scan = Some(SystemTime::now());
                         this.last_scan_secs = started.elapsed().as_secs_f64().round() as u64;
+                        // Only now, so the tools' look never slows the scan down.
+                        this.start_review(cx);
                     }
                     None => this.scan_failed = true,
                 }
@@ -503,6 +510,7 @@ impl Root {
         self.scan_generation += 1;
         self.scanning = false;
         self.progress.clear();
+        self.stop_review();
         self.show_toast(
             tr(
                 "Análise cancelada.",
@@ -713,6 +721,7 @@ impl Root {
         self.disk_map.forget(done);
         self.dupes.forget(done);
         self.branches.forget(done);
+        self.review.forget(done);
     }
 
     // Never delete

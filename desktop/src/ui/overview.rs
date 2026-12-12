@@ -7,9 +7,10 @@ use gpui::{
     linear_gradient, prelude::*, px,
 };
 
-use crate::app::{CATEGORIES, Page, Root, category_icon, category_subtitle, category_title};
+use crate::app::{CATEGORIES, Page, Phase, Root, category_icon, category_subtitle, category_title};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
+use crate::tools::review::Look;
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind, icon};
 use crate::ui::orb;
@@ -60,7 +61,10 @@ impl Root {
                             .gap(px(space::XL))
                             .child(main)
                             .children(notice)
-                            .when(!centered, |d| d.child(self.category_cards(theme, cx))),
+                            .when(!centered, |d| d.child(self.category_cards(theme, cx)))
+                            .when(!centered && self.review.active, |d| {
+                                d.child(self.more_to_review(theme, cx))
+                            }),
                     ),
             )
     }
@@ -591,6 +595,298 @@ impl Root {
                     })),
             )
             .child(kit::share_bar(size, scale, tint, theme))
+    }
+}
+
+/// What a "More to review" row shows on its right.
+enum Finding {
+    Looking,
+    Nothing,
+    Found { value: String, note: Option<String> },
+    Failed,
+}
+
+impl Root {
+    /// The tools worth a look after a scan, one row each. They open their pages and are
+    /// never part of what the scan's cards clean.
+    fn more_to_review(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut rows = vec![
+            self.review_row(
+                "review-large",
+                Page::LargeFiles,
+                Icon::FileLarge,
+                theme.brand,
+                tr("Arquivos grandes", "Large files", "Archivos grandes"),
+                {
+                    let min = i18n::bytes(self.review.large_min);
+                    tr(
+                        &format!("A partir de {min} na sua pasta pessoal"),
+                        &format!("At least {min} in your home folder"),
+                        &format!("Desde {min} en tu carpeta personal"),
+                    )
+                },
+                self.large_finding(),
+                theme,
+                cx,
+            )
+            .into_any_element(),
+            self.review_row(
+                "review-dupes",
+                Page::Duplicates,
+                Icon::Copy,
+                theme.tint(Category::Ai),
+                tr("Duplicados", "Duplicates", "Duplicados"),
+                tr(
+                    "Cópias extras de arquivos iguais na sua pasta pessoal",
+                    "Extra copies of identical files in your home folder",
+                    "Copias extra de archivos idénticos en tu carpeta personal",
+                ),
+                self.dupes_finding(),
+                theme,
+                cx,
+            )
+            .into_any_element(),
+        ];
+        if let Some(finding) = self.git_finding() {
+            rows.push(
+                self.review_row(
+                    "review-git",
+                    Page::Branches,
+                    Icon::GitBranch,
+                    theme.tint(Category::Developer),
+                    tr(
+                        "Branches e worktrees",
+                        "Branches and worktrees",
+                        "Ramas y worktrees",
+                    ),
+                    tr(
+                        "Branches que já entraram na principal e worktrees extras",
+                        "Branches already merged and extra worktrees",
+                        "Ramas ya fusionadas y worktrees extra",
+                    ),
+                    finding,
+                    theme,
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        let mut list = kit::panel(theme).flex().flex_col().overflow_hidden();
+        for (index, row) in rows.into_iter().enumerate() {
+            if index > 0 {
+                list = list.child(kit::divider(theme));
+            }
+            list = list.child(row);
+        }
+        div()
+            .id("more-to-review")
+            .role(Role::Group)
+            .aria_label(tr(
+                "Mais para revisar",
+                "More to review",
+                "Más para revisar",
+            ))
+            .flex()
+            .flex_col()
+            .gap(px(space::S))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(kit::section_label(
+                        tr("Mais para revisar", "More to review", "Más para revisar"),
+                        theme,
+                    ))
+                    .child(kit::footnote(
+                        tr(
+                            "Nada daqui sai sem você abrir e escolher.",
+                            "Nothing here goes unless you open it and choose.",
+                            "Nada de aquí se va sin que lo abras y elijas.",
+                        ),
+                        theme,
+                    )),
+            )
+            .child(list)
+    }
+
+    fn large_finding(&self) -> Finding {
+        match &self.review.large {
+            Look::Waiting => Finding::Looking,
+            Look::Failed => Finding::Failed,
+            Look::Ready(_) => match self.review.large_total() {
+                Some((count, size)) if count > 0 => Finding::Found {
+                    value: i18n::bytes(size),
+                    note: Some(i18n::count(
+                        count,
+                        ("arquivo", "arquivos"),
+                        ("file", "files"),
+                        ("archivo", "archivos"),
+                    )),
+                },
+                _ => Finding::Nothing,
+            },
+        }
+    }
+
+    fn dupes_finding(&self) -> Finding {
+        match &self.review.dupes {
+            Look::Waiting => Finding::Looking,
+            Look::Failed => Finding::Failed,
+            Look::Ready(groups) => match self.review.wasted() {
+                Some(wasted) if wasted > 0 => Finding::Found {
+                    value: i18n::bytes(wasted),
+                    note: Some(i18n::count(
+                        groups.len(),
+                        ("grupo", "grupos"),
+                        ("group", "groups"),
+                        ("grupo", "grupos"),
+                    )),
+                },
+                _ => Finding::Nothing,
+            },
+        }
+    }
+
+    /// The branches row, or none when git is missing or there are no repositories,
+    /// so people who don't write code never see it.
+    fn git_finding(&self) -> Option<Finding> {
+        let state = &self.branches;
+        match state.phase {
+            Phase::Idle | Phase::Loading => Some(Finding::Looking),
+            Phase::Failed => Some(Finding::Failed),
+            Phase::Loaded if !state.git_available => None,
+            Phase::Loaded if state.branches.is_empty() && state.worktrees.is_empty() => None,
+            Phase::Loaded => {
+                let merged = state.branches.iter().filter(|b| b.can_delete).count();
+                let worktrees = state.worktrees.len();
+                if merged == 0 && worktrees == 0 {
+                    return Some(Finding::Nothing);
+                }
+                let branches = i18n::count(
+                    merged,
+                    ("branch", "branches"),
+                    ("branch", "branches"),
+                    ("rama", "ramas"),
+                );
+                let worktrees = i18n::count(
+                    worktrees,
+                    ("worktree", "worktrees"),
+                    ("worktree", "worktrees"),
+                    ("worktree", "worktrees"),
+                );
+                Some(Finding::Found {
+                    value: branches,
+                    note: Some(worktrees),
+                })
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn review_row(
+        &self,
+        id: &'static str,
+        page: Page,
+        glyph: Icon,
+        tint: gpui::Hsla,
+        title: String,
+        detail: String,
+        finding: Finding,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let hover = theme.text.opacity(0.035);
+        let looking = tr("Procurando…", "Looking…", "Buscando…");
+        let spoken = match &finding {
+            Finding::Looking => format!("{title}, {looking}"),
+            Finding::Nothing => format!("{title}, {}", tr("nada", "nothing", "nada")),
+            Finding::Found { value, note } => match note {
+                Some(note) => format!("{title}, {value}, {note}"),
+                None => format!("{title}, {value}"),
+            },
+            Finding::Failed => title.clone(),
+        };
+        let value: gpui::AnyElement = match finding {
+            Finding::Looking => div()
+                .flex()
+                .items_center()
+                .gap(px(space::S))
+                .text_size(px(text_size::CALLOUT))
+                .text_color(theme.text_secondary)
+                .child(kit::spinner(
+                    SharedString::from(format!("{id}-spinner")),
+                    theme,
+                ))
+                .child(looking)
+                .into_any_element(),
+            Finding::Nothing => div()
+                .text_color(theme.text_secondary)
+                .child(tr("Nada", "Nothing", "Nada"))
+                .into_any_element(),
+            Finding::Failed => div()
+                .text_size(px(text_size::CALLOUT))
+                .text_color(theme.text_secondary)
+                .child(tr(
+                    "Não deu para ver agora",
+                    "Couldn't check right now",
+                    "No se pudo revisar ahora",
+                ))
+                .into_any_element(),
+            Finding::Found { value, note } => div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+                .children(note.map(|note| {
+                    div()
+                        .text_size(px(text_size::CAPTION))
+                        .text_color(theme.text_secondary)
+                        .child(note)
+                }))
+                .into_any_element(),
+        };
+        div()
+            .id(id)
+            .focusable()
+            .tab_stop(true)
+            .role(Role::Button)
+            .aria_label(SharedString::from(spoken))
+            .aria_description(tr(
+                "Abre a ferramenta",
+                "Opens the tool",
+                "Abre la herramienta",
+            ))
+            .px(px(space::L))
+            .py(px(space::M))
+            .flex()
+            .items_center()
+            .gap(px(space::M))
+            .cursor_pointer()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .focus_visible(|s| s.border_color(theme.brand))
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(page, cx)))
+            .child(kit::icon_tile(glyph, tint, 32.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                    .child(
+                        div()
+                            .text_size(px(text_size::CAPTION))
+                            .text_color(theme.text_secondary)
+                            .truncate()
+                            .child(detail),
+                    ),
+            )
+            .child(div().flex_none().child(value))
+            .child(icon(Icon::ChevronRight, 16.0, theme.text_tertiary))
     }
 }
 

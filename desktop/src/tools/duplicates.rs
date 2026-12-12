@@ -172,13 +172,35 @@ impl Duplicates {
 
     /// Takes removed copies off; a group with one copy left is no longer a group.
     pub fn forget(&mut self, done: &HashSet<&String>) {
-        for group in &mut self.groups {
-            group.files.retain(|f| !done.contains(&f.path));
-            group.wasted = group.size * group.files.len().saturating_sub(1) as u64;
-        }
-        self.groups.retain(|g| g.files.len() > 1);
+        forget_in(&mut self.groups, done);
         self.selected.retain(|p| !done.contains(p));
     }
+
+    /// Shows what a search found, biggest waste first.
+    fn show(&mut self, mut groups: Vec<DuplicateGroup>, truncated: bool, searched: Place) {
+        groups.sort_by_key(|g| Reverse(g.wasted));
+        self.groups = groups;
+        self.truncated = truncated;
+        self.searched = searched;
+        self.phase = Phase::Loaded;
+    }
+
+    /// Takes the home folder's groups found for the overview, when this page was never
+    /// searched and would search the same way, so it opens on the same list.
+    pub fn adopt(&mut self, groups: Vec<DuplicateGroup>, truncated: bool, min_size: u64) {
+        if self.phase == Phase::Idle && self.place.is_none() && self.min_size == min_size {
+            self.show(groups, truncated, None);
+        }
+    }
+}
+
+/// Takes removed copies off `groups`; a group with one copy left is no longer a group.
+pub fn forget_in(groups: &mut Vec<DuplicateGroup>, done: &HashSet<&String>) {
+    for group in groups.iter_mut() {
+        group.files.retain(|f| !done.contains(&f.path));
+        group.wasted = group.size * group.files.len().saturating_sub(1) as u64;
+    }
+    groups.retain(|g| g.files.len() > 1);
 }
 
 impl Root {
@@ -236,13 +258,7 @@ impl Root {
                 dupes.progress.clear();
                 match result {
                     Some(result) if result.cancelled => dupes.phase = Phase::Idle,
-                    Some(mut result) => {
-                        result.groups.sort_by_key(|g| Reverse(g.wasted));
-                        dupes.groups = result.groups;
-                        dupes.truncated = result.truncated;
-                        dupes.searched = place;
-                        dupes.phase = Phase::Loaded;
-                    }
+                    Some(result) => dupes.show(result.groups, result.truncated, place),
                     None => {
                         dupes.groups.clear();
                         dupes.phase = Phase::Failed;
