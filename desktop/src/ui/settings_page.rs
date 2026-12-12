@@ -66,9 +66,9 @@ impl Root {
                         theme.brand,
                         tr("Ajustes", "Settings", "Ajustes"),
                         tr(
-                            "Tema, idioma, onde o AllClean aparece e atualizações.",
-                            "Theme, language, where AllClean shows up and updates.",
-                            "Tema, idioma, dónde aparece AllClean y actualizaciones.",
+                            "Como limpar, tema, idioma, inicialização e atualizações.",
+                            "How to clean, theme, language, startup and updates.",
+                            "Cómo limpiar, tema, idioma, inicio y actualizaciones.",
                         ),
                         theme,
                     )
@@ -106,7 +106,6 @@ impl Root {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_language(language, cx))),
             );
         }
-        let tray_missing = self.settings.show_tray && !self.tray_running();
         div()
             .flex()
             .flex_col()
@@ -142,41 +141,81 @@ impl Root {
                 ),
                 theme,
             ))
-            .child(div().pt(px(space::M)).child(kit::section_label(
-                tr("Bandeja do sistema", "System tray", "Bandeja del sistema"),
-                theme,
-            )))
-            .child(
-                kit::panel(theme).p(px(space::L)).child(
-                    setting_row(
-                        tr("Mostrar o AllClean na bandeja", "Show AllClean in the tray", "Mostrar AllClean en la bandeja"),
-                        theme,
-                    )
-                    .child(
+            .child(div().pt(px(space::M)).child(self.system_section(theme, cx)))
+    }
+
+    /// Starting with the computer and the tray icon, which go together: a start with the
+    /// computer waits in the tray.
+    fn system_section(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let tray_missing = self.settings.show_tray && !self.tray_running();
+        let mut rows = kit::panel(theme)
+            .p(px(space::L))
+            .flex()
+            .flex_col()
+            .gap(px(space::M));
+        if crate::autostart::SUPPORTED {
+            rows = rows
+                .child(
+                    setting_row(start_with_computer_label(), theme).child(
                         kit::switch(
-                            "show-tray",
-                            self.settings.show_tray,
-                            tr("Mostrar na bandeja", "Show in the tray", "Mostrar en la bandeja"),
+                            "start-with-computer",
+                            self.starts_with_computer,
+                            start_with_computer_label(),
                             theme,
                         )
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx))),
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.toggle_start_with_computer(cx)),
+                        ),
                     ),
+                )
+                .child(kit::divider(theme));
+        }
+        rows = rows.child(
+            setting_row(
+                tr(
+                    "Mostrar o AllClean na bandeja",
+                    "Show AllClean in the tray",
+                    "Mostrar AllClean en la bandeja",
                 ),
+                theme,
             )
-            .child(kit::footnote(
-                if tray_missing {
+            .child(
+                kit::switch(
+                    "show-tray",
+                    self.settings.show_tray,
                     tr(
-                        "Esta área de trabalho não tem bandeja do sistema, então o ícone não aparece.",
-                        "This desktop has no system tray, so the icon doesn't show.", "Este escritorio no tiene bandeja del sistema, así que el icono no aparece.",
-                    )
-                } else {
-                    tr(
-                        "O ícone mostra quanto dá para liberar. Com ele ligado, fechar a janela deixa o AllClean aberto na bandeja.",
-                        "The icon shows how much you can free. With it on, closing the window keeps AllClean in the tray.", "El icono muestra cuánto puedes liberar. Si está activado, cerrar la ventana deja AllClean abierto en la bandeja.",
-                    )
-                },
+                        "Mostrar na bandeja",
+                        "Show in the tray",
+                        "Mostrar en la bandeja",
+                    ),
+                    theme,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx))),
+            ),
+        );
+        let note = if tray_missing {
+            tr(
+                "Esta área de trabalho não tem bandeja do sistema, então o ícone não aparece e o AllClean abre com a janela.",
+                "This desktop has no system tray, so the icon doesn't show and AllClean opens with its window.",
+                "Este escritorio no tiene bandeja del sistema, así que el icono no aparece y AllClean se abre con su ventana.",
+            )
+        } else {
+            tr(
+                "Ao iniciar com o computador, o AllClean fica só na bandeja até você abrir. O ícone mostra quanto dá para liberar.",
+                "When it starts with the computer, AllClean waits in the tray until you open it. The icon shows how much you can free.",
+                "Al iniciar con el equipo, AllClean espera en la bandeja hasta que lo abras. El icono muestra cuánto puedes liberar.",
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(kit::section_label(
+                tr("Sistema", "System", "Sistema"),
                 theme,
             ))
+            .child(rows)
+            .child(kit::footnote(note, theme))
     }
 
     /// Trash or delete forever. Choosing "forever" asks first, in `set_cleanup_mode`.
@@ -446,5 +485,22 @@ impl Root {
                 tr("Licença MIT", "MIT License", "Licencia MIT"),
                 theme,
             ))
+    }
+}
+
+/// "Start with Windows" on Windows, "Start with the computer" elsewhere.
+pub(super) fn start_with_computer_label() -> String {
+    if cfg!(windows) {
+        tr(
+            "Iniciar com o Windows",
+            "Start with Windows",
+            "Iniciar con Windows",
+        )
+    } else {
+        tr(
+            "Iniciar com o computador",
+            "Start with the computer",
+            "Iniciar con el equipo",
+        )
     }
 }

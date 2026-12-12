@@ -19,6 +19,7 @@ use gpui::{
 };
 
 use crate::app_icons::AppIcons;
+use crate::autostart;
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
 use crate::settings::{Appearance, CleanupMode, Language, Settings};
@@ -138,6 +139,9 @@ pub struct Root {
     pub update_checked: Option<SystemTime>,
     pub update_dismissed: bool,
 
+    /// Read from the system, never from the settings file, so it can't go stale.
+    pub starts_with_computer: bool,
+
     pub toast: Option<String>,
     toast_id: u64,
     pub disk: Option<(u64, u64)>,
@@ -234,6 +238,7 @@ impl Root {
             update: UpdateStatus::NotChecked,
             update_checked: None,
             update_dismissed: false,
+            starts_with_computer: autostart::is_enabled(),
             toast: None,
             toast_id: 0,
             disk: None,
@@ -307,6 +312,10 @@ impl Root {
             self.search.update(cx, |input, cx| input.clear(cx));
             self.list_scroll
                 .scroll_to_item(0, gpui::ScrollStrategy::Top);
+        }
+        if page == Page::Settings {
+            // It may have been changed outside the app since the last look.
+            self.starts_with_computer = autostart::is_enabled();
         }
         self.page = page;
         self.confirm = None;
@@ -833,6 +842,25 @@ impl Root {
         self.settings.show_tray = !self.settings.show_tray;
         self.settings.save();
         self.apply_tray(cx);
+        cx.notify();
+    }
+
+    pub fn toggle_start_with_computer(&mut self, cx: &mut Context<Self>) {
+        let wanted = !self.starts_with_computer;
+        if let Err(error) = autostart::set_enabled(wanted) {
+            crate::log::line(&format!(
+                "could not change start with the computer: {error}"
+            ));
+            self.show_toast(
+                tr(
+                    "Não deu para mudar isso agora.",
+                    "Couldn't change that right now.",
+                    "No se pudo cambiar eso ahora.",
+                ),
+                cx,
+            );
+        }
+        self.starts_with_computer = autostart::is_enabled();
         cx.notify();
     }
 

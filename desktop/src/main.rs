@@ -7,6 +7,7 @@
 mod app;
 mod app_icons;
 mod assets;
+mod autostart;
 mod i18n;
 mod input;
 mod log;
