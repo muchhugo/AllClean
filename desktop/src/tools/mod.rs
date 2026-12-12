@@ -1,5 +1,6 @@
 //! State and actions of the tool pages. Each tool keeps its own state in `Root` and runs
 //! its disk work on a worker thread through `Root::run`, like the scan.
 
+pub mod disk_map;
 pub mod large_files;
 pub mod places;

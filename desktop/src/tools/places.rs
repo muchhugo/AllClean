@@ -55,6 +55,9 @@ impl Root {
         if !is_offered(&self.large.place, &self.volumes) {
             self.large.place = None;
         }
+        if !is_offered(&self.disk_map.place, &self.volumes) {
+            self.disk_map.place = None;
+        }
     }
 }
 

@@ -104,7 +104,7 @@ impl Root {
     pub(super) fn confirm_view(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let question = match self.confirm? {
             Confirm::PermanentMode => permanent_mode_question(),
-            confirm @ (Confirm::Items | Confirm::LargeFiles) => self.clean_question(confirm),
+            confirm => self.clean_question(confirm),
         };
         Some(self.dialog(question, theme, cx))
     }

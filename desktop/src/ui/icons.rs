@@ -7,6 +7,7 @@ pub enum Icon {
     Archive,
     ArrowDownCircle,
     Check,
+    ChevronRight,
     Disc,
     File,
     FileLarge,
@@ -19,6 +20,7 @@ pub enum Icon {
     History,
     Home,
     Image,
+    LayoutDashboard,
     Loader,
     Lock,
     Minus,
@@ -37,12 +39,13 @@ pub enum Icon {
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 32] = [
+pub const ALL: [Icon; 34] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::Archive,
     Icon::ArrowDownCircle,
     Icon::Check,
+    Icon::ChevronRight,
     Icon::Disc,
     Icon::File,
     Icon::FileLarge,
@@ -55,6 +58,7 @@ pub const ALL: [Icon; 32] = [
     Icon::History,
     Icon::Home,
     Icon::Image,
+    Icon::LayoutDashboard,
     Icon::Loader,
     Icon::Lock,
     Icon::Minus,
@@ -80,6 +84,7 @@ impl Icon {
             Icon::Archive => "icons/archive.svg",
             Icon::ArrowDownCircle => "icons/arrow-down-circle.svg",
             Icon::Check => "icons/check.svg",
+            Icon::ChevronRight => "icons/chevron-right.svg",
             Icon::Disc => "icons/disc.svg",
             Icon::File => "icons/file.svg",
             Icon::FileLarge => "icons/file-large.svg",
@@ -92,6 +97,7 @@ impl Icon {
             Icon::History => "icons/history.svg",
             Icon::Home => "icons/home.svg",
             Icon::Image => "icons/image.svg",
+            Icon::LayoutDashboard => "icons/layout-dashboard.svg",
             Icon::Loader => "icons/loader.svg",
             Icon::Lock => "icons/lock.svg",
             Icon::Minus => "icons/minus.svg",

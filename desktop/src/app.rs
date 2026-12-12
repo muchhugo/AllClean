@@ -24,6 +24,7 @@ use crate::input::{InputEvent, TextInput};
 use crate::settings::{Appearance, CleanupMode, Language, Settings};
 use crate::system;
 use crate::theme::Theme;
+use crate::tools::disk_map::DiskMap;
 use crate::tools::large_files::LargeFiles;
 use crate::tray::{self, Tray};
 use crate::update::{self, Outcome, Release};
@@ -46,6 +47,7 @@ pub enum Page {
     Overview,
     Category(Category),
     LargeFiles,
+    DiskMap,
     Protection,
     Settings,
 }
@@ -77,6 +79,7 @@ pub struct ChartHover {
 pub enum Confirm {
     Items,
     LargeFiles,
+    DiskMap,
     PermanentMode,
 }
 
@@ -138,6 +141,7 @@ pub struct Root {
     pub list_scroll: UniformListScrollHandle,
 
     pub large: LargeFiles,
+    pub disk_map: DiskMap,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -241,6 +245,7 @@ impl Root {
             pattern,
             list_scroll: UniformListScrollHandle::new(),
             large: LargeFiles::default(),
+            disk_map: DiskMap::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -374,7 +379,7 @@ impl Root {
 
     /// Reads what a tool page shows each time it opens, off the UI thread.
     fn load_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if page == Page::LargeFiles {
+        if matches!(page, Page::LargeFiles | Page::DiskMap) {
             self.refresh_disk();
             self.refresh_volumes(cx);
         }
@@ -559,7 +564,7 @@ impl Root {
         window.focus(&self.focus, cx);
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
-            Confirm::Items | Confirm::LargeFiles => self.clean(confirm, cx),
+            Confirm::Items | Confirm::LargeFiles | Confirm::DiskMap => self.clean(confirm, cx),
         }
     }
 
@@ -571,6 +576,7 @@ impl Root {
                 _ => CleanPlan::default(),
             },
             Confirm::LargeFiles => self.large.plan(),
+            Confirm::DiskMap => self.disk_map.plan(),
             Confirm::PermanentMode => CleanPlan::default(),
         }
     }
@@ -645,6 +651,7 @@ impl Root {
         self.items.retain(|i| !done.contains(&i.path));
         self.selected.retain(|p| !done.contains(p));
         self.large.forget(done);
+        self.disk_map.forget(done);
     }
 
     // Never delete

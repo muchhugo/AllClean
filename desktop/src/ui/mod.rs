@@ -3,6 +3,7 @@
 
 mod category;
 mod chart;
+mod disk_map;
 mod disk_picker;
 pub mod entrance;
 pub mod icons;
@@ -14,6 +15,7 @@ mod overview;
 mod protection;
 mod settings_page;
 pub mod tour;
+mod treemap;
 
 use gpui::{
     App, Context, Decorations, FontWeight, IntoElement, KeyBinding, Render, Role, SharedString,
@@ -54,6 +56,7 @@ impl Render for Root {
             Page::Overview => self.overview(&theme, cx).into_any_element(),
             Page::Category(category) => self.category_page(category, &theme, cx).into_any_element(),
             Page::LargeFiles => self.large_files_page(&theme, cx).into_any_element(),
+            Page::DiskMap => self.disk_map_page(&theme, cx).into_any_element(),
             Page::Protection => self.protection_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
@@ -78,6 +81,8 @@ impl Render for Root {
                     this.finish_tour(window, cx);
                 } else if this.scanning {
                     this.cancel_scan(cx);
+                } else if this.page == Page::DiskMap {
+                    this.cancel_map(cx);
                 }
             }))
             .size_full()
@@ -191,6 +196,15 @@ impl Root {
                 Page::LargeFiles,
                 Icon::FileLarge,
                 tr("Arquivos grandes", "Large files", "Archivos grandes"),
+                0,
+                theme,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-disk-map",
+                Page::DiskMap,
+                Icon::LayoutDashboard,
+                tr("Mapa do disco", "Disk map", "Mapa del disco"),
                 0,
                 theme,
                 cx,
