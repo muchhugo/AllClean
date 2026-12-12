@@ -5,6 +5,7 @@ enum SidebarItem: Hashable {
     case category(CleanCategory)
     case tool(Tool)
     case protection
+    case settings
 }
 
 /// For the build's smoke test: opens the pages named in ALLCLEAN_TEST_PAGES one after
@@ -42,6 +43,7 @@ enum SmokeTour {
     private static func page(named name: String) -> SidebarItem? {
         if name == "overview" { return .overview }
         if name == "protection" { return .protection }
+        if name == "settings" { return .settings }
         if let tool = Tool(rawValue: name) { return .tool(tool) }
         if let category = CleanCategory(rawValue: name) { return .category(category) }
         return nil
@@ -122,8 +124,9 @@ struct ContentView: View {
         case .tool(.largeFiles):
             LargeFilesView()
         case .protection:
-            ProtectionSettings()
-                .navigationTitle(tr("Nunca apagar", "Never delete", "Nunca borrar"))
+            ProtectionPage()
+        case .settings:
+            SettingsPage()
         }
     }
 }
@@ -147,27 +150,18 @@ struct SidebarView: View {
                     Label(tool.title, systemImage: tool.symbol).tag(SidebarItem.tool(tool))
                 }
             }
-            Section(tr("Proteção", "Protection", "Protección")) {
+            Section(tr("Preferências", "Preferences", "Preferencias")) {
                 Label(tr("Nunca apagar", "Never delete", "Nunca borrar"), systemImage: "lock.shield")
                     .tag(SidebarItem.protection)
+                Label(tr("Ajustes", "Settings", "Ajustes"), systemImage: "gearshape")
+                    .tag(SidebarItem.settings)
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .top) {
-            HStack(spacing: Space.s) {
-                BrandTile(size: 26)
-                Text("AllClean")
-                    .font(.headline)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.l)
-            .padding(.bottom, Space.xs)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-        }
         .safeAreaInset(edge: .bottom) {
             DiskUsage()
-                .padding(Space.m)
+                .padding(.horizontal, Space.m)
+                .padding(.bottom, Space.m)
         }
     }
 
@@ -196,7 +190,9 @@ struct DiskUsage: View {
                 let used = usage.total - usage.free
                 let fraction = Double(used) / Double(max(usage.total, 1))
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(tr("Disco", "Disk", "Disco")).font(.caption).foregroundStyle(.secondary)
+                    Label(tr("Disco", "Disk", "Disco"), systemImage: "internaldrive")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
                     Text(tr("\(Fmt.bytes(usage.free)) livres de \(Fmt.bytes(usage.total))",
                             "\(Fmt.bytes(usage.free)) free of \(Fmt.bytes(usage.total))",
                             "\(Fmt.bytes(usage.free)) libres de \(Fmt.bytes(usage.total))"))
@@ -206,7 +202,10 @@ struct DiskUsage: View {
                         .tint(fraction > 0.9 ? .orange : .brand)
                         .accessibilityLabel(Text(tr("Espaço usado", "Space used", "Espacio usado")))
                 }
+                .padding(Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             }
         }
         // Read again after a scan and after anything goes to the Trash (each one shows a toast).

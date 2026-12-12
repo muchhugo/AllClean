@@ -223,3 +223,59 @@ struct ProtectionSettings: View {
         }
     }
 }
+
+// MARK: - Pages in the main window
+
+/// "Never delete" as a page of the main window.
+struct ProtectionPage: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PageHeader(symbol: "lock.shield", title: tr("Nunca apagar", "Never delete", "Nunca borrar"),
+                       detail: tr("Pastas, arquivos e padrões de nome que o AllClean nunca mostra nem move.",
+                                  "Folders, files and name patterns AllClean never shows or moves.",
+                                  "Carpetas, archivos y patrones de nombre que AllClean nunca muestra ni mueve."))
+            ProtectionSettings()
+        }
+        .navigationTitle(tr("Nunca apagar", "Never delete", "Nunca borrar"))
+    }
+}
+
+/// The settings as a page of the main window, so they're one click away in the sidebar. The
+/// Settings window (⌘,) shows the same sections.
+struct SettingsPage: View {
+    enum Part: Hashable { case general, updates, about }
+
+    @State private var part = Part.general
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PageHeader(symbol: "gearshape", title: tr("Ajustes", "Settings", "Ajustes"),
+                       detail: tr("Tema, idioma, avisos, onde o AllClean aparece e atualizações.",
+                                  "Theme, language, notifications, where AllClean shows up and updates.",
+                                  "Tema, idioma, avisos, dónde aparece AllClean y actualizaciones.")) {
+                Picker(tr("Seção", "Section", "Sección"), selection: $part) {
+                    Text(tr("Geral", "General", "General")).tag(Part.general)
+                    Text(tr("Atualizações", "Updates", "Actualizaciones")).tag(Part.updates)
+                    Text(tr("Sobre", "About", "Acerca de")).tag(Part.about)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 420)
+            }
+            switch part {
+            case .general:
+                GeneralSettings()
+            case .updates:
+                UpdateSettings()
+            case .about:
+                ScrollView {
+                    AboutView()
+                        .frame(maxWidth: 480)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Space.xl)
+                }
+            }
+        }
+        .navigationTitle(tr("Ajustes", "Settings", "Ajustes"))
+    }
+}
