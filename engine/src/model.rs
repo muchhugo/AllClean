@@ -163,6 +163,10 @@ pub struct TrashResult {
     /// or refused by the system. Normal for temporary folders, so not an error.
     #[serde(default)]
     pub skipped: usize,
+    /// Bytes those skipped entries hold. They were counted in the item's size, so the
+    /// space freed is the size of what is `done` minus this.
+    #[serde(default)]
+    pub skipped_bytes: u64,
 }
 
 /// Starting settings for a new install on this system.

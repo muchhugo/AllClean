@@ -68,6 +68,8 @@ pub struct Outcome {
     pub removed: usize,
     /// In use, locked, refused by the system or changed since the scan.
     pub skipped: usize,
+    /// Bytes still there in entries that could only partly go, or not at all.
+    pub kept_bytes: u64,
 }
 
 /// Removes the entries in `dir` that `sweep` allows right now and `allowed` agrees to.
@@ -93,6 +95,7 @@ pub fn clean(
             outcome.removed += 1;
         } else {
             outcome.skipped += 1;
+            outcome.kept_bytes += fsutil::measure(&child).0;
         }
     }
     outcome
@@ -320,13 +323,7 @@ mod tests {
         write(&dir.join("b.tmp"), 10);
         // Nothing is old enough yet: all skipped, nothing removed, no error.
         let outcome = clean(&dir, &Sweep::new(24), &|_| true, &remove_what_can_go);
-        assert_eq!(
-            outcome,
-            Outcome {
-                removed: 0,
-                skipped: 2
-            }
-        );
+        assert_eq!((outcome.removed, outcome.skipped), (0, 2));
         assert!(dir.join("b.tmp").exists());
 
         // With no age limit, the guard still has the last word.
@@ -336,13 +333,7 @@ mod tests {
             &|p| !p.ends_with("job"),
             &remove_what_can_go,
         );
-        assert_eq!(
-            outcome,
-            Outcome {
-                removed: 1,
-                skipped: 1
-            }
-        );
+        assert_eq!((outcome.removed, outcome.skipped), (1, 1));
         assert!(dir.join("job/a").exists() && !dir.join("b.tmp").exists());
         // The folder itself always stays.
         assert!(dir.exists());
@@ -355,12 +346,10 @@ mod tests {
         write(&dir.join("locked.tmp"), 10);
         let refuse = |_: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
         let outcome = clean(&dir, &Sweep::new(0), &|_| true, &refuse);
-        assert_eq!(
-            outcome,
-            Outcome {
-                removed: 0,
-                skipped: 1
-            }
+        assert_eq!((outcome.removed, outcome.skipped), (0, 1));
+        assert!(
+            outcome.kept_bytes > 0,
+            "what stayed is not counted as freed"
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -380,13 +369,7 @@ mod tests {
         let _ = fs::set_permissions(dir.join("stuck"), fs::Permissions::from_mode(0o755));
         assert!(!dir.join("free.tmp").exists());
         if !root {
-            assert_eq!(
-                outcome,
-                Outcome {
-                    removed: 1,
-                    skipped: 1
-                }
-            );
+            assert_eq!((outcome.removed, outcome.skipped), (1, 1));
             assert!(dir.join("stuck/inner.tmp").exists());
         }
         let _ = fs::remove_dir_all(&dir);

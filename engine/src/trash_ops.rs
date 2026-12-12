@@ -48,14 +48,11 @@ fn guard_for(request: &TrashRequest, roots: &Roots) -> Guard {
     .with_places(catalog::places_outside_home(roots))
 }
 
-/// Deletes a file or a folder for good. A link is removed itself, never what it points to.
+/// Deletes a file or a folder for good, as much of it as the system lets go: one locked
+/// file doesn't stop the rest. A link is removed itself, never what it points to.
 fn delete_for_good(path: &Path) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
-    }
+    std::fs::symlink_metadata(path)?;
+    sweep::remove_what_can_go(path)
 }
 
 /// Moves each item to the Trash (the Recycle Bin on Windows), or deletes it for good when the
@@ -88,6 +85,7 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             };
             let outcome = sweep::clean(path, &sweep, &|p| guard.allows(p), &remove);
             result.skipped += outcome.skipped;
+            result.skipped_bytes += outcome.kept_bytes;
             result.done.push(item.path.clone());
             continue;
         }
