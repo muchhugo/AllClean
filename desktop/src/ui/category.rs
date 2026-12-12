@@ -301,8 +301,14 @@ impl Root {
                             .truncate()
                             .child(item.name.clone()),
                     )
-                    .child(
-                        div()
+                    .child(match &item.note {
+                        // A place worth a look says why in place of its path.
+                        Some(note) => div()
+                            .text_size(px(text_size::CAPTION))
+                            .text_color(theme.text_secondary)
+                            .truncate()
+                            .child(note.clone()),
+                        None => div()
                             .font_family(theme.mono.clone())
                             .text_size(px(text_size::CAPTION))
                             .text_color(theme.text_secondary)
@@ -310,7 +316,7 @@ impl Root {
                             .overflow_hidden()
                             .text_ellipsis_middle()
                             .child(shown_path),
-                    ),
+                    }),
             )
             .child(if choosable {
                 div()
