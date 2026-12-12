@@ -314,6 +314,7 @@ struct ProtectionPage: View {
                        detail: tr("Pastas, arquivos e padrões de nome que o AllClean nunca mostra nem move.",
                                   "Folders, files and name patterns AllClean never shows or moves.",
                                   "Carpetas, archivos y patrones de nombre que AllClean nunca muestra ni mueve."))
+            Divider()
             ProtectionSettings()
         }
         .navigationTitle(tr("Nunca apagar", "Never delete", "Nunca borrar"))
@@ -330,9 +331,9 @@ struct SettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(symbol: "gearshape", title: tr("Ajustes", "Settings", "Ajustes"),
-                       detail: tr("Tema, idioma, avisos, onde o AllClean aparece e atualizações.",
-                                  "Theme, language, notifications, where AllClean shows up and updates.",
-                                  "Tema, idioma, avisos, dónde aparece AllClean y actualizaciones.")) {
+                       detail: tr("Para onde vai o que você limpa, início com o Mac, tema, idioma, avisos e atualizações.",
+                                  "Where cleaned files go, opening at login, theme, language, notifications and updates.",
+                                  "A dónde va lo que limpias, inicio con el Mac, tema, idioma, avisos y actualizaciones.")) {
                 Picker(tr("Seção", "Section", "Sección"), selection: $part) {
                     Text(tr("Geral", "General", "General")).tag(Part.general)
                     Text(tr("Atualizações", "Updates", "Actualizaciones")).tag(Part.updates)
@@ -342,6 +343,7 @@ struct SettingsPage: View {
                 .labelsHidden()
                 .frame(maxWidth: 420)
             }
+            Divider()
             switch part {
             case .general:
                 GeneralSettings()
