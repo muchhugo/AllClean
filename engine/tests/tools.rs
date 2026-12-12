@@ -222,3 +222,26 @@ fn a_cancelled_app_listing_returns_nothing() {
     assert_eq!(value["cancelled"], true, "{value}");
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn review_summary_through_ffi() {
+    use allclean_engine::ffi::allclean_review_summary;
+    let home = sandbox("review");
+    write(&home.join("Downloads/backup.zip"), 2_000_000);
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "steps": ["largeFiles"],
+        "largeFileMinBytes": 1_000_000,
+    });
+    let input = CString::new(request.to_string()).unwrap();
+    let value: serde_json::Value = unsafe {
+        let out = allclean_review_summary(input.as_ptr(), std::ptr::null());
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        serde_json::from_str(&text).unwrap()
+    };
+    assert_eq!(value["largeFiles"]["count"], 1, "{value}");
+    assert!(value["duplicates"].is_null(), "{value}");
+    assert_eq!(value["cancelled"], false, "{value}");
+    let _ = fs::remove_dir_all(&home);
+}

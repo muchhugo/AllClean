@@ -13,6 +13,7 @@ use crate::catalog;
 use crate::l10n::Lang;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
 use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
+use crate::review::ReviewRequest;
 use crate::startup::{SetStartupRequest, StartupRequest};
 use crate::trashes::{EmptyTrashesRequest, TrashesRequest};
 
@@ -408,5 +409,28 @@ pub unsafe extern "C" fn allclean_delete_branches(request_json: *const c_char) -
         let request: DeleteBranchesRequest =
             serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(to_c(&crate::delete_branches(&request)))
+    })
+}
+
+/// Short summaries of what the tools would find in the home folder, for the overview's
+/// "More to review": large files, repeated copies, merged branches and idle worktrees, and
+/// the biggest folders. `request_json` is a ReviewRequest; its `steps` choose which ones.
+/// Returns a ReviewSummary, or `{"error": "..."}`. Each step stops when its time budget runs
+/// out and then gives no summary. Stops soon after `token` is cancelled; the result then has
+/// `"cancelled": true`. A null `token` means it can't be stopped early. Only reads.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `token` must stay alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_review_summary(
+    request_json: *const c_char,
+    token: *const CancelToken,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: ReviewRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let never = AtomicBool::new(false);
+        let flag = unsafe { token.as_ref() }.map_or(&never, |t| &t.0);
+        Ok(to_c(&crate::review_summary(&request, flag)))
     })
 }

@@ -89,6 +89,13 @@ char *allclean_list_branches(const char *request_json);
 // Deletes fully merged branches with `git branch -d`. request_json is a DeleteBranchesRequest.
 char *allclean_delete_branches(const char *request_json);
 
+// Short summaries of what the tools would find in the home folder: large files, repeated
+// copies, merged branches and idle worktrees, and the biggest folders. request_json is a
+// ReviewRequest whose "steps" choose which ones; returns a ReviewSummary. Each step has a time
+// budget and is left out when it runs out. Stops soon after token is cancelled (the result
+// then has "cancelled": true). token may be NULL. Blocks; call it off the main thread. Only reads.
+char *allclean_review_summary(const char *request_json, const allclean_cancel_token *token);
+
 #ifdef __cplusplus
 }
 #endif
