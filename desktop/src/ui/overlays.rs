@@ -385,7 +385,12 @@ impl Root {
                                     kit::button(
                                         "confirm-accept",
                                         question.action,
-                                        Kind::Danger,
+                                        // Red only for what can't be undone, like the action bar.
+                                        if question.permanent {
+                                            Kind::Danger
+                                        } else {
+                                            Kind::Primary
+                                        },
                                         true,
                                         theme,
                                     )
