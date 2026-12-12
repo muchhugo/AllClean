@@ -141,6 +141,7 @@ Favoritos, senhas e histórico dos navegadores ficam. Worktrees com mudanças n�
 
 ## Ferramentas
 
+- **Análise rápida, completa ou personalizada** (só no Mac): a rápida olha caches e lixo em segundos. A completa, que é o padrão, também procura arquivos grandes, duplicados, apps que valem remover e branches antigas do git, e cada um aparece em **Limpeza** com o tamanho. Nada disso vem marcado.
 - **Arquivos grandes** (todos os sistemas): acha arquivos de 100 MB até 5 GB na sua pasta pessoal, com tipo e idade, para você escolher o que sai.
 - **Desinstalar apps** (só no Mac): lista os apps instalados com o tamanho e os arquivos que cada um deixa em `~/Library`. O app vai para a Lixeira primeiro, e os arquivos dele só vão junto se o app sair. Apps abertos não podem ser desinstalados.
 

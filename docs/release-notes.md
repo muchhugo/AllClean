@@ -5,7 +5,9 @@ New in 0.1.0:
 - Disk map: see which folders take the most space, zoom in and clean from there.
 - Duplicate files: find copies with the same contents and pick which ones go. The original is never picked for you.
 - Select only the copies in each duplicate group, with the rule for which file stays shown on screen.
-- More to review: after a scan, the overview also shows large files, duplicates, old git branches, apps worth removing and the biggest folders. Each one opens its tool, and none of it goes into the one-click clean.
+- One scan for everything on the Mac: large files, duplicates, apps worth removing and old git branches show up under Cleanup, with their size, next to the caches. Each one opens its page with the results already there, and none of it goes into the one-click clean.
+- Quick, full or custom scan on the Mac. The quick one takes seconds; the full one, the default, shows the same first results just as fast and fills in the rest after. Scan and ⌘R repeat the last one you picked.
+- The AllClean icon and name at the top of the Mac sidebar.
 - Uninstall suggestions on the Mac: apps you haven't opened in over 6 months or that keep more than 1 GB of cache, each with its reason. Nothing is picked for you.
 - Click anywhere on a row to tick it.
 - Large files, redone: choose the disk, how long a file went unused and its kind.
@@ -59,7 +61,9 @@ Novidades da 0.1.0:
 - Mapa do disco: veja quais pastas ocupam mais, entre nelas e limpe dali.
 - Arquivos duplicados: ache cópias com o mesmo conteúdo e escolha quais saem. O original nunca vem marcado.
 - Selecionar só as cópias em cada grupo de duplicados, com a regra de qual arquivo fica escrita na tela.
-- Mais para revisar: depois da análise, a visão geral também mostra arquivos grandes, duplicados, branches antigas do git, apps que valem remover e as maiores pastas. Cada um abre a sua ferramenta, e nada disso entra na limpeza de um clique.
+- Uma análise só para tudo no Mac: arquivos grandes, duplicados, apps que valem remover e branches antigas do git aparecem em Limpeza, com o tamanho, junto dos caches. Cada um abre a sua página já com o resultado, e nada disso entra na limpeza de um clique.
+- Análise rápida, completa ou personalizada no Mac. A rápida leva segundos; a completa, que é o padrão, mostra os primeiros resultados tão rápido quanto e completa o resto depois. Analisar e ⌘R repetem a última que você escolheu.
+- O ícone e o nome do AllClean no topo da barra lateral do Mac.
 - Sugestões no desinstalador do Mac: apps que você não abre há mais de 6 meses ou que guardam mais de 1 GB de cache, cada um com o motivo. Nada vem marcado.
 - Clique em qualquer parte da linha para marcar o item.
 - Arquivos grandes refeito: escolha o disco, há quanto tempo o arquivo está sem uso e o tipo.
