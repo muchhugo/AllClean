@@ -6,8 +6,9 @@ AllClean has no paid Apple or Windows certificate. Instead, every release can ca
 [minisign](https://jedisct1.github.io/minisign/) signatures: a free key pair that only the
 maintainer holds, so anyone can check that a file came from the project and wasn't changed.
 
-The release job in `.github/workflows/build.yml` signs `SHA256SUMS.txt` and each installer
-with `scripts/sign-release.sh` when the repository has the secret `MINISIGN_SECRET_KEY`.
+The release job in `.github/workflows/build.yml` signs `SHA256SUMS.txt` with
+`scripts/sign-release.sh`. It holds every installer's checksum, so that one signature
+covers them all. It does this when the repository has the secret `MINISIGN_SECRET_KEY`.
 Without it, the job publishes the release unsigned and leaves a notice in the run. The
 `signing` job also signs a test file on every push to main and on manual runs, so a
 missing or wrong secret shows up before a release needs it.

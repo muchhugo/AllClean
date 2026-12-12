@@ -147,8 +147,9 @@ jobs:
           cat SHA256SUMS.txt
           printf '%s\n' "${assets[@]}" SHA256SUMS.txt > ../release-files.txt
 
-      # Signs every file with the project's minisign key, when the repository has one
-      # (see docs/signing.md). The script downloads a pinned minisign 2 and checks its
+      # Signs SHA256SUMS.txt with the project's minisign key, when the repository has one
+      # (see docs/signing.md). It holds every installer's checksum, so one signature covers
+      # them all. The script downloads a pinned minisign 2 and checks its
       # SHA-256; the key goes to a private temporary file, is never printed, and is deleted
       # when the script ends.
       - name: Sign with minisign
@@ -158,7 +159,8 @@ jobs:
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
           status=0
-          ../scripts/sign-release.sh ../release-files.txt "AllClean $VERSION" \
+          echo SHA256SUMS.txt > ../sign-files.txt
+          ../scripts/sign-release.sh ../sign-files.txt "AllClean $VERSION" \
             > ../release-signatures.txt || status=$?
           if [ "$status" -eq 3 ]; then
             echo "::notice::MINISIGN_SECRET_KEY is not set, so this release has no minisign signatures."

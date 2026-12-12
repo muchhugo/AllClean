@@ -48,7 +48,7 @@ Which one to download:
 - Ubuntu, Debian and similar: `AllClean-*-linux-amd64.deb`, with `sudo apt install ./AllClean-*-linux-amd64.deb`.
 - Other distributions: `AllClean-*-x86_64.AppImage`. Make it executable and run it.
 
-To check the download, compare with `SHA256SUMS.txt` (`shasum -a 256` on Mac, `Get-FileHash` on Windows, `sha256sum` on Linux). When a file has a `.minisig2` next to it, you can also check its signature with minisign 2.0 or newer and the public key in the README.
+To check the download, compare with `SHA256SUMS.txt` (`shasum -a 256` on Mac, `Get-FileHash` on Windows, `sha256sum` on Linux). `SHA256SUMS.txt.minisig2` is its minisign signature: check it with minisign 2.0 or newer and the public key in the README.
 
 ---
 
@@ -96,4 +96,4 @@ Novidades da 0.1.0:
 - Corrigido o travamento e o crash ao abrir no Mac.
 - O motor confere cada item antes de mover para a Lixeira.
 
-Qual baixar: `apple-silicon.dmg` para Mac com M1 ou mais novo, `intel.dmg` para Mac com Intel, `windows-x64-setup.exe` para Windows 10 ou 11, `.deb` para Ubuntu e Debian e `.AppImage` para outras distribuições. No Mac, se aparecer o aviso de desenvolvedor, vá em Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim. No Windows, se o SmartScreen aparecer, clique em Mais informações › Executar assim mesmo. Para conferir o download, compare com o `SHA256SUMS.txt`; quando houver um `.minisig2` ao lado do arquivo, dá para conferir a assinatura com o minisign 2.0 ou mais novo e a chave pública do README.
+Qual baixar: `apple-silicon.dmg` para Mac com M1 ou mais novo, `intel.dmg` para Mac com Intel, `windows-x64-setup.exe` para Windows 10 ou 11, `.deb` para Ubuntu e Debian e `.AppImage` para outras distribuições. No Mac, se aparecer o aviso de desenvolvedor, vá em Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim. No Windows, se o SmartScreen aparecer, clique em Mais informações › Executar assim mesmo. Para conferir o download, compare com o `SHA256SUMS.txt`; o `SHA256SUMS.txt.minisig2` é a assinatura dele: confira com o minisign 2.0 ou mais novo e a chave pública do README.

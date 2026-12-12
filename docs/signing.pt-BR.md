@@ -7,8 +7,9 @@ trazer assinaturas do [minisign](https://jedisct1.github.io/minisign/): um par d
 gratuito que só o mantenedor tem, para qualquer pessoa conferir que um arquivo veio do
 projeto e não foi alterado.
 
-O job de release em `.github/workflows/build.yml` assina o `SHA256SUMS.txt` e cada
-instalador com o `scripts/sign-release.sh` quando o repositório tem o segredo
+O job de release em `.github/workflows/build.yml` assina o `SHA256SUMS.txt` com o
+`scripts/sign-release.sh`. Ele tem o checksum de cada instalador, então essa assinatura
+vale para todos. Isso acontece quando o repositório tem o segredo
 `MINISIGN_SECRET_KEY`. Sem ele, o job publica o release sem assinatura e deixa um aviso na
 execução. O job `signing` também assina um arquivo de teste a cada push na main e em cada
 execução manual, para um segredo errado ou faltando aparecer antes de um release precisar.

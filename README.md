@@ -110,14 +110,14 @@ Each release comes with `SHA256SUMS.txt`, a list of the files and their SHA-256 
    - macOS: `grep apple-silicon SHA256SUMS.txt | shasum -a 256 -c` (or `intel` for an Intel Mac)
    - Linux: `sha256sum -c SHA256SUMS.txt --ignore-missing`
    - Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe` and compare the hash with the line in `SHA256SUMS.txt`.
-2. **Signature.** When the release has `.minisig2` files, they are [minisign](https://jedisct1.github.io/minisign/) signatures made with the project's key. Checking `SHA256SUMS.txt` is enough, because it holds the checksum of every file. You need minisign 2.0 or newer, because the key is a post-quantum (SLH-DSA) key and minisign 0.12 and earlier can't check it. Install it with `brew install minisign`, or take the Linux or Windows build from its site (some Linux distributions still ship an older version), and run this in the folder with the downloaded files:
+2. **Signature.** When the release has `SHA256SUMS.txt.minisig2`, it is a [minisign](https://jedisct1.github.io/minisign/) signature of `SHA256SUMS.txt` made with the project's key. That one signature covers every installer, because `SHA256SUMS.txt` holds the checksum of each one: check the signature, then the checksum (step 1). You need minisign 2.0 or newer, because the key is a post-quantum (SLH-DSA) key and minisign 0.12 and earlier can't check it. Install it with `brew install minisign`, or take the Linux or Windows build from its site (some Linux distributions still ship an older version), and run this in the folder with the downloaded files:
 
    ```bash
    minisign -Vm SHA256SUMS.txt -P U0xuRHcB/D0JuEc0EpNeroBjD2JZIC4vzWhGtjIOFXylk/YNSHhQGxlU
    ```
 
    The key above is AllClean's public key (key ID `B8093DFC0177446E`).
-   It must say `Signature and comment signature verified`. You can also check one file directly with `minisign -Vm <file> -P <key>`, for example `minisign -Vm AllClean-x.y.z-linux-amd64.deb -P <key>`.
+   It must say `Signature and comment signature verified`. The general form is `minisign -Vm <file> -P <key>`.
 3. **Provenance.** Once the repository is public, each release file also has a GitHub build attestation, which shows that it was built by this repository's workflow. With the [GitHub CLI](https://cli.github.com):
 
    ```bash
