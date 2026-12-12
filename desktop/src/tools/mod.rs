@@ -5,4 +5,5 @@ pub mod disk_map;
 pub mod duplicates;
 pub mod large_files;
 pub mod places;
+pub mod startup;
 pub mod trashes;

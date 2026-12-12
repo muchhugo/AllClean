@@ -73,7 +73,16 @@ impl AppIcons {
 impl Root {
     /// Reads the pictures of the apps behind the items found, the ones not read yet.
     pub fn load_app_icons(&mut self, cx: &mut Context<Self>) {
-        let paths = self.items.iter().filter_map(|i| i.app_icon.clone());
+        let paths: Vec<String> = self
+            .items
+            .iter()
+            .filter_map(|i| i.app_icon.clone())
+            .collect();
+        self.load_icons(paths, cx);
+    }
+
+    /// Reads the pictures at `paths` that were not read yet, off the UI thread.
+    pub(crate) fn load_icons(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
         let wanted = self.app_icons.claim(paths);
         if wanted.is_empty() {
             return;

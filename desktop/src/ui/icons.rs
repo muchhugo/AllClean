@@ -28,6 +28,7 @@ pub enum Icon {
     Music,
     Package,
     Plus,
+    Power,
     Recycle,
     RotateCw,
     Search,
@@ -37,12 +38,14 @@ pub enum Icon {
     Square,
     Trash,
     Type,
+    User,
+    Users,
     Video,
     X,
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 37] = [
+pub const ALL: [Icon; 40] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::Archive,
@@ -69,6 +72,7 @@ pub const ALL: [Icon; 37] = [
     Icon::Music,
     Icon::Package,
     Icon::Plus,
+    Icon::Power,
     Icon::Recycle,
     Icon::RotateCw,
     Icon::Search,
@@ -78,6 +82,8 @@ pub const ALL: [Icon; 37] = [
     Icon::Square,
     Icon::Trash,
     Icon::Type,
+    Icon::User,
+    Icon::Users,
     Icon::Video,
     Icon::X,
 ];
@@ -111,6 +117,7 @@ impl Icon {
             Icon::Music => "icons/music.svg",
             Icon::Package => "icons/package.svg",
             Icon::Plus => "icons/plus.svg",
+            Icon::Power => "icons/power.svg",
             Icon::Recycle => "icons/recycle.svg",
             Icon::RotateCw => "icons/rotate-cw.svg",
             Icon::Search => "icons/search.svg",
@@ -120,6 +127,8 @@ impl Icon {
             Icon::Square => "icons/square.svg",
             Icon::Trash => "icons/trash.svg",
             Icon::Type => "icons/type.svg",
+            Icon::User => "icons/user.svg",
+            Icon::Users => "icons/users.svg",
             Icon::Video => "icons/video.svg",
             Icon::X => "icons/x.svg",
         }

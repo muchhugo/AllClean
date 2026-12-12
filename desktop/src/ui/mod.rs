@@ -15,6 +15,7 @@ mod overlays;
 mod overview;
 mod protection;
 mod settings_page;
+mod startup;
 pub mod tour;
 mod trashes;
 mod treemap;
@@ -61,6 +62,7 @@ impl Render for Root {
             Page::DiskMap => self.disk_map_page(&theme, cx).into_any_element(),
             Page::Duplicates => self.duplicates_page(&theme, cx).into_any_element(),
             Page::Trashes => self.trashes_page(&theme, cx).into_any_element(),
+            Page::Startup => self.startup_page(&theme, cx).into_any_element(),
             Page::Protection => self.protection_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
@@ -230,6 +232,15 @@ impl Root {
                 Icon::Recycle,
                 tr("Lixeiras", "Trash bins", "Papeleras"),
                 self.trashes.total(),
+                theme,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-startup",
+                Page::Startup,
+                Icon::Power,
+                tr("Itens de login", "Login items", "Elementos de inicio"),
+                0,
                 theme,
                 cx,
             ))

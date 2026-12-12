@@ -27,6 +27,7 @@ use crate::theme::Theme;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
+use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
 use crate::update::{self, Outcome, Release};
@@ -52,6 +53,7 @@ pub enum Page {
     DiskMap,
     Duplicates,
     Trashes,
+    Startup,
     Protection,
     Settings,
 }
@@ -151,6 +153,7 @@ pub struct Root {
     pub disk_map: DiskMap,
     pub dupes: Duplicates,
     pub trashes: Trashes,
+    pub startup: Startup,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -257,6 +260,7 @@ impl Root {
             disk_map: DiskMap::default(),
             dupes: Duplicates::default(),
             trashes: Trashes::default(),
+            startup: Startup::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -396,6 +400,7 @@ impl Root {
                 self.refresh_volumes(cx);
             }
             Page::Trashes => self.load_trashes(cx),
+            Page::Startup => self.load_startup(cx),
             _ => {}
         }
     }
