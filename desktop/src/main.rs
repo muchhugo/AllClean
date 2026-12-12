@@ -48,6 +48,8 @@ fn main() {
         .run(|cx: &mut App| {
             ui::bind_keys(cx);
             input::bind_keys(cx);
+            // The scan animation and spinners stand still when the system asks for less motion.
+            cx.set_reduce_motion(system::reduce_motion());
             let translucent = !matches!(
                 system::window_background(),
                 gpui::WindowBackgroundAppearance::Opaque

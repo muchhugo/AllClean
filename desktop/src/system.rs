@@ -1,5 +1,5 @@
-//! Small questions for the operating system: disk space, open apps, the UI font
-//! and whether the window can be see-through.
+//! Small questions for the operating system: disk space, open apps, the UI font,
+//! whether the window can be see-through and whether to keep animations still.
 
 use std::path::Path;
 
@@ -33,6 +33,11 @@ pub fn mono_font() -> String {
 /// because plain transparency with nothing behind it looks broken.
 pub fn window_background() -> WindowBackgroundAppearance {
     imp::window_background()
+}
+
+/// True when the person turned animations off in the system settings.
+pub fn reduce_motion() -> bool {
+    imp::reduce_motion()
 }
 
 #[cfg(target_os = "linux")]
@@ -92,6 +97,17 @@ mod imp {
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty() && s.len() < 100)
+    }
+
+    /// GNOME and desktops built on it keep the switch in GSettings. Elsewhere the
+    /// question has no common answer, so animations stay on, gentle as they are.
+    pub fn reduce_motion() -> bool {
+        Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "false")
     }
 
     pub fn window_background() -> WindowBackgroundAppearance {
@@ -162,6 +178,24 @@ mod imp {
         "Consolas".to_string()
     }
 
+    /// "Show animations in Windows", under Accessibility > Visual effects.
+    pub fn reduce_motion() -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        let mut animate: windows_sys::core::BOOL = 1;
+        // SAFETY: this question writes one BOOL to the pointer given.
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&mut animate as *mut windows_sys::core::BOOL).cast(),
+                0,
+            )
+        };
+        ok != 0 && animate == 0
+    }
+
     pub fn window_background() -> WindowBackgroundAppearance {
         // Mica needs Windows 11 (build 22000); older systems stay solid.
         if windows_build() >= 22_000 {
@@ -225,5 +259,9 @@ mod imp {
 
     pub fn window_background() -> WindowBackgroundAppearance {
         WindowBackgroundAppearance::Opaque
+    }
+
+    pub fn reduce_motion() -> bool {
+        false
     }
 }
