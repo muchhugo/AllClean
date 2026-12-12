@@ -13,6 +13,7 @@ struct ToolPage: View {
         case .diskMap: DiskMapView()
         case .duplicates: DuplicatesView()
         case .trashes: TrashesView()
+        case .loginItems: LoginItemsView()
         }
     }
 }
