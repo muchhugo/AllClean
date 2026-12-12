@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Hugo Masuk. This file is offered under the CC0-1.0 license. -->
+<component type="desktop-application">
+  <id>io.github.muchhugo.AllClean</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>AllClean</name>
+  <summary>Find caches and leftovers and choose what to clean</summary>
+  <summary xml:lang="pt_BR">Encontre caches e restos e escolha o que limpar</summary>
+
+  <description>
+    <p>
+      AllClean looks through your home folder for space you can safely get back:
+      caches of browsers, apps and developer tools, leftovers of apps you removed,
+      forgotten installers and large files.
+    </p>
+    <p xml:lang="pt_BR">
+      O AllClean procura na sua pasta pessoal o espaço que dá para recuperar com
+      segurança: caches de navegadores, de apps e de ferramentas de desenvolvimento,
+      restos de apps removidos, instaladores esquecidos e arquivos grandes.
+    </p>
+    <p>
+      Nothing is removed on its own. You see what each item is and how much it takes,
+      pick what to clean, and AllClean cleans only that. A Never delete list keeps the
+      folders you care about out of every scan.
+    </p>
+    <p xml:lang="pt_BR">
+      Nada é apagado sozinho. Você vê o que é cada item e quanto ocupa, escolhe o que
+      limpar, e o AllClean limpa só isso. A lista Nunca apagar deixa as pastas que
+      importam para você fora de toda análise.
+    </p>
+    <p>
+      AllClean is free and open source, and works offline. The only thing it asks the
+      internet is whether a new version is out, and you can turn that off.
+    </p>
+    <p xml:lang="pt_BR">
+      O AllClean é livre, de código aberto e funciona sem internet. A única coisa que ele
+      pergunta à internet é se saiu uma versão nova, e dá para desligar isso.
+    </p>
+  </description>
+
+  <developer id="io.github.muchhugo">
+    <name>Hugo Masuk</name>
+  </developer>
+
+  <launchable type="desktop-id">allclean.desktop</launchable>
+
+  <url type="homepage">https://github.com/muchhugo/AllClean</url>
+  <url type="bugtracker">https://github.com/muchhugo/AllClean/issues</url>
+  <url type="vcs-browser">https://github.com/muchhugo/AllClean</url>
+
+  <provides>
+    <binary>allclean</binary>
+  </provides>
+
+  <categories>
+    <category>System</category>
+    <category>Utility</category>
+  </categories>
+
+  <keywords>
+    <keyword>cleaner</keyword>
+    <keyword>disk space</keyword>
+    <keyword>cache</keyword>
+    <keyword>trash</keyword>
+    <keyword xml:lang="pt_BR">limpador</keyword>
+    <keyword xml:lang="pt_BR">espaço em disco</keyword>
+    <keyword xml:lang="pt_BR">lixeira</keyword>
+  </keywords>
+
+  <content_rating type="oars-1.1"/>
+</component>

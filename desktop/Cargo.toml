@@ -6,6 +6,7 @@ description = "Finds caches and leftovers and moves only what you choose to the 
 authors = ["Hugo Masuk"]
 license = "MIT"
 repository = "https://github.com/muchhugo/AllClean"
+homepage = "https://github.com/muchhugo/AllClean"
 publish = false
 build = "build.rs"
 
@@ -49,12 +50,20 @@ winresource = "0.1.34"
 
 [package.metadata.deb]
 name = "allclean"
-maintainer = "Hugo Masuk"
+maintainer = "Hugo Masuk <331690058+muchhugo@users.noreply.github.com>"
 copyright = "2026 Hugo Masuk and AllClean contributors"
 license-file = ["../LICENSE", "0"]
 extended-description = """\
-AllClean finds caches, leftovers from removed apps, idle project folders and \
-large files, and moves only what you choose to the Trash."""
+AllClean looks through your home folder for space you can safely get back: \
+caches of browsers, apps and developer tools, leftovers of apps you removed, \
+forgotten installers and large files.
+.
+Nothing is removed on its own. You see what each item is and how much it \
+takes, pick what to clean, and AllClean cleans only that. A Never delete list \
+keeps the folders you care about out of every scan.
+.
+Free and open source. The only thing it asks the internet is whether a new \
+version is out, and that can be turned off."""
 section = "utils"
 priority = "optional"
 depends = "$auto"
@@ -71,6 +80,9 @@ assets = [
     ["../packaging/linux/icons/hicolor/256x256/apps/allclean.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
     ["../packaging/linux/icons/hicolor/512x512/apps/allclean.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
     ["../packaging/linux/icons/hicolor/scalable/apps/allclean.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../packaging/linux/io.github.muchhugo.AllClean.metainfo.xml", "usr/share/metainfo/", "644"],
+    # A hand-written DEP-5 file, so cargo-deb doesn't generate its own.
+    ["../packaging/linux/copyright", "usr/share/doc/allclean/copyright", "644"],
     ["NOTICE", "usr/share/doc/allclean/", "644"],
     ["LICENSE-APACHE-gpui", "usr/share/doc/allclean/", "644"],
 ]

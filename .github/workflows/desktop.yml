@@ -24,6 +24,30 @@ jobs:
       - name: Generated Swift tokens are up to date
         run: python3 design/generate.py --check
 
+  # The Linux menu entry and the AppStream file software centers read. On 24.04 for
+  # AppStream 1.0, which knows the <developer> tag the file uses.
+  linux-metadata:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the desktop entry and the metainfo file
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq appstream desktop-file-utils
+          desktop-file-validate packaging/linux/allclean.desktop
+          set +e
+          out="$(appstreamcli validate --no-net --explain packaging/linux/io.github.muchhugo.AllClean.metainfo.xml 2>&1)"
+          rc=$?
+          set -e
+          echo "$out"
+          # Errors fail the job; warnings and hints are shown but don't.
+          if [ "$rc" -ne 0 ]; then
+            if grep -q '^E:' <<<"$out" || ! grep -q '^[WIP]:' <<<"$out"; then exit "$rc"; fi
+            echo "::warning::appstreamcli reported warnings for the metainfo file"
+          fi
+
   linux:
     runs-on: ubuntu-22.04
     steps:
@@ -90,7 +114,10 @@ jobs:
 
       - name: Inspect packages
         run: |
-          dpkg-deb -c build/AllClean-*.deb | awk '{print $6}'
+          dpkg-deb -c build/AllClean-*.deb | awk '{print $1, $2, $6}'
+          # No maintainer scripts: installing runs nothing of ours as root.
+          dpkg-deb --ctrl-tarfile build/AllClean-*.deb | tar -t | grep -E 'preinst|postinst|prerm|postrm' \
+            && { echo "unexpected maintainer script"; exit 1; } || true
           file build/AllClean-*.AppImage
           cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/build/AllClean-*.AppImage --appimage-extract >/dev/null
           find squashfs-root -maxdepth 3 | sort
