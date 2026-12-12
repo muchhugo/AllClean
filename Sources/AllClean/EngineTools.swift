@@ -1,0 +1,423 @@
+import Foundation
+import CAllCleanEngine
+
+/// The engine calls behind the tool pages: disks, large files on any disk, the disk map,
+/// duplicates, the Trash folders, login items and git branches. Same JSON in and out as
+/// Engine.swift; the helpers at the bottom mirror its private ones.
+extension Engine {
+    // MARK: - Disks
+
+    struct VolumesRequest: Codable {
+        var lang: String
+    }
+
+    struct Volume: Codable, Hashable, Identifiable {
+        var name: String
+        /// Where the disk is mounted, like `/Volumes/Backup`.
+        var path: String
+        var totalBytes: Int64
+        var freeBytes: Int64
+        var isSystem: Bool
+        var isRemovableOrExternal: Bool
+
+        var id: String { path }
+    }
+
+    struct VolumesResult: Codable {
+        var volumes: [Volume]
+    }
+
+    // MARK: - Large files
+
+    /// Asks for large files under the home folder (no root) or the root of another disk.
+    struct LargeFilesQuery: Codable {
+        var lang: String
+        var rules: [Rule]
+        var minSizeBytes: Int64
+        var limit: Int
+        var root: String?
+        var minAgeDays: Int?
+    }
+
+    // MARK: - Disk map
+
+    struct DiskMapRequest: Codable {
+        var lang: String
+        var rules: [Rule]
+        var root: String?
+        var maxDepth: Int
+        var minShare: Double
+    }
+
+    /// One folder or file in the disk map, its biggest children first.
+    struct DiskNode: Codable, Identifiable {
+        var name: String
+        /// Empty for an "other" node, which stands for several small items.
+        var path: String
+        var size: Int64
+        var isDir: Bool
+        var protected: Bool
+        var children: [DiskNode]
+        /// Only on an "other" node: how many items it stands for.
+        var otherCount: Int64?
+
+        var id: String { path.isEmpty ? "other:\(name)" : path }
+        var isOther: Bool { path.isEmpty }
+        /// A real place that can be selected for cleaning.
+        var isRemovable: Bool { !isOther && !protected }
+        var canOpen: Bool { isDir && !children.isEmpty }
+    }
+
+    struct DiskMapResult: Codable {
+        var root: DiskNode?
+        var skippedFolders: Int64
+        var cancelled: Bool
+    }
+
+    // MARK: - Duplicates
+
+    struct DuplicatesRequest: Codable {
+        var rules: [Rule]
+        var root: String?
+        var minSizeBytes: Int64
+        var limit: Int
+    }
+
+    struct DuplicateFile: Codable, Hashable, Identifiable {
+        var path: String
+        var name: String
+        var modified: Double?
+        var protected: Bool
+        /// The copy the engine suggests keeping: exactly one per group.
+        var keep: Bool
+
+        var id: String { path }
+    }
+
+    struct DuplicateGroup: Codable, Hashable, Identifiable {
+        /// Bytes of one copy.
+        var size: Int64
+        /// Space the extra copies take.
+        var wasted: Int64
+        /// Every copy found, the suggested one to keep first.
+        var files: [DuplicateFile]
+
+        var id: String { files.first?.path ?? "size:\(size)" }
+    }
+
+    struct DuplicatesResult: Codable {
+        var groups: [DuplicateGroup]
+        var wastedBytes: Int64
+        var truncated: Bool
+        var cancelled: Bool
+    }
+
+    // MARK: - Trash folders
+
+    struct TrashesRequest: Codable {
+        var lang: String
+    }
+
+    struct TrashBin: Codable, Hashable, Identifiable {
+        var id: String
+        var name: String
+        /// "home", "volume" or "recycleBin".
+        var kind: String
+        var path: String
+        var volume: String?
+        var size: Int64
+        var items: Int64
+        var needsFullDiskAccess: Bool
+    }
+
+    struct TrashesResult: Codable {
+        var trashes: [TrashBin]
+        var needsFullDiskAccess: Bool
+    }
+
+    struct EmptyTrashesRequest: Codable {
+        var ids: [String]
+        var lang: String
+    }
+
+    struct TrashFailure: Codable, Hashable {
+        var id: String
+        var message: String
+        var remainingItems: Int64
+    }
+
+    struct EmptyTrashesResult: Codable {
+        var freedBytes: Int64
+        var emptied: [String]
+        var failed: [TrashFailure]
+        var refused: [String]
+        var needsFullDiskAccess: Bool
+    }
+
+    // MARK: - Login items
+
+    struct StartupRequest: Codable {
+        var lang: String
+    }
+
+    struct StartupItem: Codable, Hashable, Identifiable {
+        var id: String
+        var name: String
+        /// "launchAgent" or "launchDaemon" on the Mac.
+        var kind: String
+        /// "user" or "system".
+        var scope: String
+        var location: String
+        var program: String?
+        var programMissing: Bool
+        var app: String?
+        var appIcon: String?
+        var enabled: Bool
+        var canChange: Bool
+        var needsAdmin: Bool
+
+        var isSystemWide: Bool { scope == "system" }
+    }
+
+    struct StartupResult: Codable {
+        var items: [StartupItem]
+        var supported: Bool
+    }
+
+    struct SetStartupRequest: Codable {
+        var id: String
+        var enabled: Bool
+        var lang: String
+    }
+
+    struct SetStartupResult: Codable {
+        var changed: Bool
+        var item: StartupItem?
+        var needsAdmin: Bool
+        var error: String?
+    }
+
+    // MARK: - Git branches and worktrees
+
+    struct BranchesRequest: Codable {
+        var devRoots: [String]
+        var rules: [Rule]
+    }
+
+    struct Branch: Codable, Hashable, Identifiable {
+        var repo: String
+        var name: String
+        var lastCommit: Double?
+        var authorDate: Double?
+        var subject: String
+        var ageDays: Int
+        var isCurrent: Bool
+        var checkedOut: Bool
+        var worktree: String?
+        var defaultBranch: String?
+        var merged: Bool
+        var upstream: String?
+        var upstreamGone: Bool
+        var ahead: Int?
+        var behind: Int?
+        var canDelete: Bool
+
+        var id: String { repo + "\n" + name }
+    }
+
+    struct LinkedWorktree: Codable, Hashable, Identifiable {
+        var repo: String
+        var path: String
+        var branch: String?
+        var lastCommit: Double?
+        var ageDays: Int?
+        /// Has changes that are not committed, or git could not tell.
+        var dirty: Bool
+        /// Its folder is gone already.
+        var prunable: Bool
+
+        var id: String { path }
+    }
+
+    struct BranchesResult: Codable {
+        var branches: [Branch]
+        var worktrees: [LinkedWorktree]
+        var gitAvailable: Bool
+    }
+
+    struct BranchTarget: Codable, Hashable {
+        var repo: String
+        var name: String
+    }
+
+    struct DeleteBranchesRequest: Codable {
+        var branches: [BranchTarget]
+        var devRoots: [String]
+        var rules: [Rule]
+    }
+
+    struct BranchDeletion: Codable, Hashable {
+        var repo: String
+        var name: String
+        var deleted: Bool
+        var message: String?
+
+        var id: String { repo + "\n" + name }
+    }
+
+    struct DeleteBranchesResult: Codable {
+        var results: [BranchDeletion]
+    }
+
+    // MARK: - Stopping long calls
+
+    /// Stops a disk map or a duplicate search soon after `cancel()`.
+    /// Keep it alive until the call that uses it returns.
+    final class ToolCancel: @unchecked Sendable {
+        fileprivate let token: OpaquePointer? = allclean_cancel_token_new()
+
+        func cancel() { allclean_cancel_token_cancel(token) }
+
+        deinit { allclean_cancel_token_free(token) }
+    }
+
+    // MARK: - Calls
+
+    /// Lists the mounted disks, the system disk first. Quick, but it touches every disk,
+    /// so call it off the main thread.
+    static func listVolumes() -> [Volume] {
+        let request = VolumesRequest(lang: language)
+        let data = encodeRequest(request).withCString { allclean_list_volumes($0) }
+        return decodeResult(VolumesResult.self, readResult(data))?.volumes ?? []
+    }
+
+    /// Finds big files under the home folder, or under `root` when it is another disk.
+    /// Blocks, so call it off the main thread.
+    static func findLargeFiles(root: String?, minSizeBytes: Int64, minAgeDays: Int?,
+                               rules list: [ExclusionRule],
+                               progress: @escaping (String) -> Void) -> [LargeFile]? {
+        let request = LargeFilesQuery(lang: language, rules: rules(list), minSizeBytes: minSizeBytes,
+                                      limit: 300, root: root, minAgeDays: minAgeDays)
+        let data = callWithProgress(encodeRequest(request), progress) { request, callback, context in
+            allclean_find_large_files(request, callback, context)
+        }
+        return decodeResult(LargeFilesResult.self, data)?.items
+    }
+
+    /// Maps where the space goes. Blocks until done or cancelled, so call it off the main thread.
+    static func diskMap(root: String?, rules list: [ExclusionRule], cancel: ToolCancel,
+                        progress: @escaping (String) -> Void) -> DiskMapResult? {
+        let request = DiskMapRequest(lang: language, rules: rules(list), root: root, maxDepth: 4, minShare: 0.004)
+        let data = withExtendedLifetime(cancel) {
+            callWithProgress(encodeRequest(request), progress) { request, callback, context in
+                allclean_disk_map(request, callback, context, cancel.token)
+            }
+        }
+        return decodeResult(DiskMapResult.self, data)
+    }
+
+    /// Finds files with the same contents. Blocks until done or cancelled, so call it off the main thread.
+    static func findDuplicates(root: String?, minSizeBytes: Int64, rules list: [ExclusionRule],
+                               cancel: ToolCancel, progress: @escaping (String) -> Void) -> DuplicatesResult? {
+        let request = DuplicatesRequest(rules: rules(list), root: root, minSizeBytes: minSizeBytes, limit: 500)
+        let data = withExtendedLifetime(cancel) {
+            callWithProgress(encodeRequest(request), progress) { request, callback, context in
+                allclean_find_duplicates(request, callback, context, cancel.token)
+            }
+        }
+        return decodeResult(DuplicatesResult.self, data)
+    }
+
+    /// Lists the Trash of the home folder and of every other disk. Call it off the main thread.
+    static func listTrashes() -> TrashesResult? {
+        let data = encodeRequest(TrashesRequest(lang: language)).withCString { allclean_list_trashes($0) }
+        return decodeResult(TrashesResult.self, readResult(data))
+    }
+
+    /// Empties the chosen Trash folders for good. Call it off the main thread.
+    static func emptyTrashes(ids: [String]) -> EmptyTrashesResult? {
+        let request = EmptyTrashesRequest(ids: ids, lang: language)
+        let data = encodeRequest(request).withCString { allclean_empty_trashes($0) }
+        return decodeResult(EmptyTrashesResult.self, readResult(data))
+    }
+
+    /// Lists what opens when the person logs in or the Mac starts. Call it off the main thread.
+    static func listStartup() -> StartupResult? {
+        let data = encodeRequest(StartupRequest(lang: language)).withCString { allclean_list_startup($0) }
+        return decodeResult(StartupResult.self, readResult(data))
+    }
+
+    /// Turns one login item on or off. Call it off the main thread.
+    static func setStartup(id: String, enabled: Bool) -> SetStartupResult? {
+        let request = SetStartupRequest(id: id, enabled: enabled, lang: language)
+        let data = encodeRequest(request).withCString { allclean_set_startup($0) }
+        return decodeResult(SetStartupResult.self, readResult(data))
+    }
+
+    /// Lists local branches and linked worktrees in the project folders. Runs git, so call it
+    /// off the main thread.
+    static func listBranches(devRoots: [String], rules list: [ExclusionRule]) -> BranchesResult? {
+        let request = BranchesRequest(devRoots: devRoots, rules: rules(list))
+        let data = encodeRequest(request).withCString { allclean_list_branches($0) }
+        return decodeResult(BranchesResult.self, readResult(data))
+    }
+
+    /// Deletes merged branches with `git branch -d`. Runs git, so call it off the main thread.
+    static func deleteBranches(_ targets: [BranchTarget], devRoots: [String],
+                               rules list: [ExclusionRule]) -> DeleteBranchesResult? {
+        let request = DeleteBranchesRequest(branches: targets, devRoots: devRoots, rules: rules(list))
+        let data = encodeRequest(request).withCString { allclean_delete_branches($0) }
+        return decodeResult(DeleteBranchesResult.self, readResult(data))
+    }
+
+    // MARK: - JSON helpers (same behaviour as the private ones in Engine.swift)
+
+    private struct ToolFailure: Codable {
+        var error: String
+    }
+
+    /// Reads a string the engine returned, then hands it back to the engine to free.
+    private static func readResult(_ pointer: UnsafeMutablePointer<CChar>?) -> Data? {
+        guard let pointer else { return nil }
+        defer { allclean_free_string(pointer) }
+        return Data(String(cString: pointer).utf8)
+    }
+
+    private static func decodeResult<T: Decodable>(_ type: T.Type, _ data: Data?) -> T? {
+        guard let data else { return nil }
+        if let value = try? JSONDecoder().decode(T.self, from: data) { return value }
+        if let failure = try? JSONDecoder().decode(ToolFailure.self, from: data) {
+            NSLog("AllClean engine: %@", failure.error)
+        } else {
+            NSLog("AllClean engine: unexpected answer for %@", String(describing: T.self))
+        }
+        return nil
+    }
+
+    private static func encodeRequest<T: Encodable>(_ value: T) -> String {
+        guard let data = try? JSONEncoder().encode(value) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private final class ToolProgressBox {
+        let report: (String) -> Void
+        init(_ report: @escaping (String) -> Void) { self.report = report }
+    }
+
+    private typealias ToolProgressCall = (UnsafePointer<CChar>?, allclean_progress_fn?, UnsafeMutableRawPointer?)
+        -> UnsafeMutablePointer<CChar>?
+
+    /// Calls an engine function that reports progress. The box keeps the Swift closure
+    /// alive for the whole call; the engine only uses the context while the call runs.
+    private static func callWithProgress(_ request: String, _ progress: @escaping (String) -> Void,
+                                         _ function: ToolProgressCall) -> Data? {
+        let box = Unmanaged.passRetained(ToolProgressBox(progress))
+        defer { box.release() }
+        let callback: allclean_progress_fn = { message, context in
+            guard let message, let context else { return }
+            let box = Unmanaged<ToolProgressBox>.fromOpaque(context).takeUnretainedValue()
+            box.report(String(cString: message))
+        }
+        return readResult(request.withCString { function($0, callback, box.toOpaque()) })
+    }
+}
