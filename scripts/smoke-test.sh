@@ -15,6 +15,7 @@ failed=0
 shot() { screencapture -x "$OUT/$1.png" || echo "screenshot $1 failed"; }
 
 # Runs the app for a while; $1 = name, $2 = seconds, rest = env.
+# With UNTIL set, it stops waiting once the app's log shows that line, and fails without it.
 run() {
   local name="$1" seconds="$2"; shift 2
   # The app samples its own main thread whenever it pauses for a moment (see Watchdog.swift).
@@ -31,12 +32,24 @@ run() {
     osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null
   done
   # The main thread must answer: a frozen app makes this sample show it stuck in one place.
-  sleep "$seconds"
+  local waited=0
+  while [ "$waited" -lt "$seconds" ]; do
+    if [ -n "${UNTIL:-}" ] && grep -q "$UNTIL" "$OUT/$name.log"; then
+      sleep 3
+      break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [ -n "${UNTIL:-}" ] && ! grep -q "$UNTIL" "$OUT/$name.log"; then
+    echo "$name: no \"$UNTIL\" in the log after $seconds s"
+    failed=1
+  fi
   if kill -0 "$pid" 2>/dev/null; then
     shot "$name-end"
     sample "$pid" 2 -file "$OUT/$name-sample.txt" >/dev/null 2>&1
     kill "$pid"; wait "$pid" 2>/dev/null
-    echo "$name: app still running after $((seconds + 6)) s"
+    echo "$name: app still running after $((waited + 6)) s"
     # Where the main thread spends its time: an idle app sits in mach_msg inside the run loop.
     echo "$name: main thread, heaviest frames:"
     awk '/^Call graph:/{on=1} on&&/Thread_[0-9]+.*main-thread/{t=1} t{print; n++} n>=14{exit}' \
@@ -86,9 +99,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 swift "$HERE/check-window-shots.swift" "$OUT"/pages/*.png || failed=1
 # A full scan: the quick results show first, then the review groups run in the background
 # while the window must keep answering. The end picture shows the overview with their cards.
-run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1 ALLCLEAN_SCAN_MODE=full
+# It must end: the quick part and then every review group, each held to its own time limit.
+UNTIL="AllClean scan review finished" run scan 300 ALLCLEAN_SCAN_ON_LAUNCH=1 ALLCLEAN_SCAN_MODE=full
 defaults write "$DOMAIN" appearance dark
-run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1 ALLCLEAN_SCAN_MODE=quick
+UNTIL="AllClean scan finished" run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1 ALLCLEAN_SCAN_MODE=quick
 # The pages again, dark and in Spanish, where the empty sidebar was first seen.
 defaults write "$DOMAIN" language es
 mkdir -p "$OUT/pages-dark-es"
