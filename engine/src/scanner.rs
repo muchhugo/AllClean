@@ -35,6 +35,107 @@ pub(crate) const APP_CACHE_FOLDERS: &[&str] = &[
     "Crashpad/completed",
 ];
 
+/// Chromium browsers: where their profiles live (from the home folder), the name to show,
+/// and the names to check whether it is open.
+fn chromium_browsers() -> &'static [(&'static str, &'static str, &'static [&'static str])] {
+    if cfg!(target_os = "macos") {
+        &[
+            (
+                "Library/Application Support/Google/Chrome",
+                "Google Chrome",
+                &["com.google.Chrome", "Google Chrome"],
+            ),
+            (
+                "Library/Application Support/Microsoft Edge",
+                "Microsoft Edge",
+                &["com.microsoft.edgemac", "Microsoft Edge"],
+            ),
+            (
+                "Library/Application Support/BraveSoftware/Brave-Browser",
+                "Brave",
+                &["com.brave.Browser", "Brave Browser"],
+            ),
+            (
+                "Library/Application Support/Vivaldi",
+                "Vivaldi",
+                &["com.vivaldi.Vivaldi", "Vivaldi"],
+            ),
+            (
+                "Library/Application Support/Chromium",
+                "Chromium",
+                &["org.chromium.Chromium", "Chromium"],
+            ),
+            (
+                "Library/Application Support/Arc/User Data",
+                "Arc",
+                &["company.thebrowser.Browser", "Arc"],
+            ),
+        ]
+    } else if cfg!(windows) {
+        &[
+            (
+                "AppData/Local/Google/Chrome/User Data",
+                "Google Chrome",
+                &["Google Chrome", "Chrome", "chrome"],
+            ),
+            (
+                "AppData/Local/Microsoft/Edge/User Data",
+                "Microsoft Edge",
+                &["Microsoft Edge", "Edge", "msedge"],
+            ),
+            (
+                "AppData/Local/BraveSoftware/Brave-Browser/User Data",
+                "Brave",
+                &["Brave", "BraveSoftware", "brave"],
+            ),
+            (
+                "AppData/Local/Vivaldi/User Data",
+                "Vivaldi",
+                &["Vivaldi", "vivaldi"],
+            ),
+            (
+                "AppData/Local/Chromium/User Data",
+                "Chromium",
+                &["Chromium", "chromium"],
+            ),
+            (
+                "AppData/Roaming/Opera Software/Opera Stable",
+                "Opera",
+                &["Opera", "opera"],
+            ),
+        ]
+    } else {
+        &[
+            (
+                ".config/google-chrome",
+                "Google Chrome",
+                &["google-chrome", "bin:google-chrome"],
+            ),
+            (
+                ".config/chromium",
+                "Chromium",
+                &["chromium", "chromium-browser", "bin:chromium"],
+            ),
+            (
+                ".config/BraveSoftware/Brave-Browser",
+                "Brave",
+                &["brave-browser", "bin:brave-browser"],
+            ),
+            (
+                ".config/microsoft-edge",
+                "Microsoft Edge",
+                &["microsoft-edge", "bin:microsoft-edge"],
+            ),
+            (
+                ".config/vivaldi",
+                "Vivaldi",
+                &["vivaldi-stable", "bin:vivaldi"],
+            ),
+            (".config/opera", "Opera", &["opera", "bin:opera"]),
+        ]
+    }
+}
+
 /// True when this process may remove things inside `place`: a folder outside the person's
 /// own often needs an administrator.
 fn can_change(place: &Path) -> bool {
@@ -572,9 +673,14 @@ impl Scanner<'_, '_> {
                 );
             }
         }
+        self.scan_chromium_profiles();
         if !cfg!(target_os = "macos") {
+            self.scan_app_caches();
             self.scan_firefox_profiles();
             self.scan_flatpak_caches();
+        }
+        if cfg!(windows) {
+            self.scan_jetbrains_caches();
         }
         if cfg!(all(unix, not(target_os = "macos"))) {
             self.scan_xdg_cache();
@@ -582,11 +688,21 @@ impl Scanner<'_, '_> {
     }
 
     /// Chromium and Electron apps (Slack, Discord, Teams, Notion, Figma and many more) keep
-    /// caches inside their own folder in Application Support. The app builds them again on
-    /// its next launch, and an open app is left alone.
+    /// caches inside their own folder: Application Support on a Mac, `%APPDATA%` on
+    /// Windows, `~/.config` on Linux. The app builds them again on its next launch, and an
+    /// open app is left alone.
     fn scan_app_caches(&mut self) {
-        let label = self.tr("cache", "cache", "caché");
-        for app in children(&self.home.join("Library/Application Support")) {
+        let (base, extra): (&str, &[&str]) = if cfg!(target_os = "macos") {
+            ("Library/Application Support", &[])
+        } else if cfg!(windows) {
+            // Classic Teams sits one level down.
+            ("AppData/Roaming", &["AppData/Roaming/Microsoft/Teams"])
+        } else {
+            (".config", &[])
+        };
+        let mut apps = children(&self.home.join(base));
+        apps.extend(extra.iter().map(|e| self.home.join(e)));
+        for app in apps {
             let name = fsutil::file_name(&app);
             if name.starts_with('.')
                 || name.to_lowercase().starts_with("com.apple.")
@@ -602,21 +718,78 @@ impl Scanner<'_, '_> {
             } else {
                 name.clone()
             };
-            for folder in APP_CACHE_FOLDERS {
-                let target = app.join(folder);
-                if is_real_dir(&target) {
-                    self.add(
-                        &target,
-                        format!("{display}: {label}"),
-                        Category::System,
-                        Add {
-                            cache: true,
-                            app: Some(&name),
-                            ..Add::default()
-                        },
-                    );
-                }
+            self.add_app_cache_folders(&app, &display, &name);
+        }
+    }
+
+    /// Each of [`APP_CACHE_FOLDERS`] found directly in `dir`, as a cache of `app`.
+    fn add_app_cache_folders(&mut self, dir: &Path, display: &str, app: &str) {
+        let label = self.tr("cache", "cache", "caché");
+        for folder in APP_CACHE_FOLDERS {
+            let target = dir.join(folder);
+            if is_real_dir(&target) {
+                self.add(
+                    &target,
+                    format!("{display}: {label}"),
+                    Category::System,
+                    Add {
+                        cache: true,
+                        app: Some(app),
+                        ..Add::default()
+                    },
+                );
             }
+        }
+    }
+
+    /// Browsers built on Chromium keep GPU, shader, code and offline-site caches in each
+    /// profile and next to them. All profiles count, not only the first one.
+    fn scan_chromium_profiles(&mut self) {
+        for (root, browser, keys) in chromium_browsers() {
+            if self.req.skip_running_apps && keys.iter().any(|k| self.apps.is_running(k)) {
+                continue;
+            }
+            let root = self.home.join(root);
+            if !is_real_dir(&root) {
+                continue;
+            }
+            let mut places = vec![root.clone()];
+            places.extend(
+                children(&root)
+                    .into_iter()
+                    .filter(|p| is_real_dir(p) && p.join("Preferences").is_file()),
+            );
+            let app = keys.first().copied().unwrap_or(browser);
+            for place in places {
+                let display = if place == root {
+                    browser.to_string()
+                } else {
+                    format!("{browser} ({})", fsutil::file_name(&place))
+                };
+                self.add_app_cache_folders(&place, &display, app);
+            }
+        }
+    }
+
+    /// Windows: JetBrains IDEs keep a `caches` folder per version in `%LOCALAPPDATA%`.
+    /// The IDE builds it again; its settings and the Toolbox apps live elsewhere.
+    fn scan_jetbrains_caches(&mut self) {
+        let label = self.tr("cache", "cache", "caché");
+        for ide in children(&self.home.join("AppData/Local/JetBrains")) {
+            let name = fsutil::file_name(&ide);
+            let caches = ide.join("caches");
+            if name.eq_ignore_ascii_case("Toolbox") || !is_real_dir(&caches) {
+                continue;
+            }
+            self.add(
+                &caches,
+                format!("{name}: {label}"),
+                Category::Developer,
+                Add {
+                    cache: true,
+                    ..Add::default()
+                },
+            );
         }
     }
 

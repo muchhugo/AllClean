@@ -468,8 +468,19 @@ fn linux_caches_and_places_worth_a_look() {
         &home.join(".local/share/Steam/steamapps/shadercache/123/a.bin"),
         2 * mb,
     );
+    let profile = home.join(".config/google-chrome/Profile 1");
+    big_file(&profile.join("Preferences"), 10);
+    big_file(&profile.join("GPUCache/data_1"), 2 * mb);
+    big_file(&profile.join("History"), 2 * mb);
+    big_file(&home.join(".config/discord/Code Cache/js/x"), 2 * mb);
+    // Seen as open, so both count as installed; open apps are checked elsewhere.
     let req = ScanRequest {
         lang: Lang::Pt,
+        skip_running_apps: false,
+        running: allclean_engine::RunningApps {
+            bundle_ids: Vec::new(),
+            names: vec!["google-chrome".into(), "discord".into()],
+        },
         home: Some(home.to_string_lossy().into()),
         temp_dir: Some(temp.to_string_lossy().into()),
         ..ScanRequest::default()
@@ -488,6 +499,13 @@ fn linux_caches_and_places_worth_a_look() {
     let shaders = find("steamapps/shadercache").expect("steam shaders");
     assert!(!shaders.safe_cache && !shaders.preselect);
     assert!(shaders.note.as_deref().is_some_and(|n| n.contains("jogos")));
+
+    // Every Chromium profile, not only the first, and Electron apps' own caches.
+    let gpu = find("Profile 1/GPUCache").expect("second profile's GPU cache");
+    assert_eq!(gpu.name, "Google Chrome (Profile 1): cache");
+    assert!(gpu.safe_cache);
+    assert!(find("Profile 1/History").is_none() && find("Profile 1").is_none());
+    assert!(find("discord/Code Cache").is_some_and(|i| i.safe_cache));
 
     // Shared places of the real system are left out when scanning another home folder.
     assert!(find("/var/tmp").is_none());
