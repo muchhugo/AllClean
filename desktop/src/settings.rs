@@ -73,8 +73,8 @@ impl CleanupMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScanMode {
-    #[default]
     Quick,
+    #[default]
     Full,
     Custom,
 }
@@ -301,7 +301,7 @@ pub struct Settings {
     /// The first-launch presentation was seen or skipped.
     pub onboarding_done: bool,
     /// The mode last chosen, which the scan button and its shortcut use.
-    #[serde(deserialize_with = "scan_mode_or_quick")]
+    #[serde(deserialize_with = "scan_mode_or_default")]
     pub scan_mode: ScanMode,
     /// The groups ticked for a custom scan.
     pub custom_scan: ScanGroups,
@@ -321,7 +321,7 @@ impl Default for Settings {
             check_for_updates: true,
             cleanup_mode: CleanupMode::Trash,
             onboarding_done: false,
-            scan_mode: ScanMode::Quick,
+            scan_mode: ScanMode::Full,
             custom_scan: ScanGroups::ALL,
         }
     }
@@ -454,9 +454,9 @@ impl Settings {
     }
 }
 
-/// A mode this version doesn't know, saved by a newer one, reads as the quick scan
+/// A mode this version doesn't know, saved by a newer one, reads as the default (full) scan
 /// instead of setting the whole file aside.
-fn scan_mode_or_quick<'de, D: serde::Deserializer<'de>>(
+fn scan_mode_or_default<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<ScanMode, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
@@ -542,10 +542,10 @@ mod tests {
     }
 
     #[test]
-    fn scans_start_quick_and_remember_the_custom_groups() {
+    fn scans_start_full_and_remember_the_custom_groups() {
         let s: Settings = serde_json::from_str("{}").unwrap();
-        assert_eq!(s.scan_mode, ScanMode::Quick);
-        assert_eq!(s.scan_mode.groups(s.custom_scan), ScanGroups::NONE);
+        assert_eq!(s.scan_mode, ScanMode::Full);
+        assert_eq!(s.scan_mode.groups(s.custom_scan), ScanGroups::ALL);
         let s: Settings =
             serde_json::from_str(r#"{"scanMode": "custom", "customScan": {"duplicates": false}}"#)
                 .unwrap();
@@ -559,9 +559,9 @@ mod tests {
     }
 
     #[test]
-    fn a_scan_mode_from_a_newer_version_reads_as_quick() {
+    fn a_scan_mode_from_a_newer_version_reads_as_full() {
         let s: Settings = serde_json::from_str(r#"{"scanMode": "deep"}"#).unwrap();
-        assert_eq!(s.scan_mode, ScanMode::Quick);
+        assert_eq!(s.scan_mode, ScanMode::Full);
         assert_eq!(ScanMode::Full.groups(ScanGroups::NONE), ScanGroups::ALL);
     }
 
