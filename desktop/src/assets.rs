@@ -11,6 +11,8 @@ macro_rules! files {
 }
 
 static FILES: &[(&str, &[u8])] = files![
+    "brand/brush-bristles.svg",
+    "brand/brush-handle.svg",
     "brand/tile.svg",
     "icons/alert.svg",
     "icons/app-dashed.svg",
@@ -59,6 +61,7 @@ impl AssetSource for Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::kit;
 
     #[test]
     fn every_icon_name_resolves() {
@@ -67,6 +70,17 @@ mod tests {
                 Assets.load(name.path()).unwrap().is_some(),
                 "{}",
                 name.path()
+            );
+        }
+    }
+
+    #[test]
+    fn brush_parts_resolve() {
+        for part in [kit::BrushPart::Handle, kit::BrushPart::Bristles] {
+            assert!(
+                Assets.load(part.path()).unwrap().is_some(),
+                "{}",
+                part.path()
             );
         }
     }

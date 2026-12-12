@@ -8,7 +8,8 @@ use gpui::{
 };
 
 use crate::app::{
-    Confirm, Filter, Root, category_subtitle, category_title, file_manager, trash_name,
+    Confirm, Filter, Root, category_icon, category_subtitle, category_title, file_manager,
+    trash_name,
 };
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
@@ -16,6 +17,8 @@ use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 
 pub const ROW_HEIGHT: f32 = 52.0;
+/// Width of the search field above a list.
+const SEARCH_WIDTH: f32 = 260.0;
 pub const SIZE_COLUMN: f32 = 86.0;
 /// Room under the list so the floating bar never covers the last row.
 pub const BAR_ROOM: f32 = 84.0;
@@ -34,36 +37,22 @@ impl Root {
         let has_gone = all.iter().any(|i| i.tag_kind == TagKind::Gone);
         let visible_paths: Vec<String> = visible.iter().map(|i| i.path.clone()).collect();
 
-        let header = div()
-            .px(px(space::XL))
-            .pt(px(space::XL))
-            .pb(px(space::M))
-            .flex()
-            .items_start()
-            .gap(px(space::L))
-            .child(kit::page_header(
-                category_title(category),
-                category_subtitle(category),
+        let select_all = (!visible.is_empty()).then(|| {
+            kit::button(
+                "select-all",
+                if all_on {
+                    tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
+                } else {
+                    tr("Marcar todos", "Select all", "Marcar todo")
+                },
+                Kind::Secondary,
+                true,
                 theme,
-            ))
-            .when(!visible.is_empty(), |d| {
-                d.child(
-                    kit::button(
-                        "select-all",
-                        if all_on {
-                            tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
-                        } else {
-                            tr("Marcar todos", "Select all", "Marcar todo")
-                        },
-                        Kind::Secondary,
-                        true,
-                        theme,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_all(visible_paths.clone(), !all_on, cx)
-                    })),
-                )
-            });
+            )
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.set_all(visible_paths.clone(), !all_on, cx)),
+            )
+        });
 
         let filter_chip =
             |id: &'static str, label: String, filter: Filter, cx: &mut Context<Self>| {
@@ -74,57 +63,64 @@ impl Root {
                     },
                 ))
             };
-        let mut chips =
-            kit::segments("filters", tr("Mostrar", "Show", "Mostrar"), theme).child(filter_chip(
-                "filter-all",
-                tr(
-                    &format!("Todos ({})", all.len()),
-                    &format!("All ({})", all.len()),
-                    &format!("Todos ({})", all.len()),
-                ),
-                Filter::All,
-                cx,
-            ));
-        if has_old {
-            chips = chips.child(filter_chip(
-                "filter-old",
-                tr(
-                    "Sem uso há tempo",
-                    "Unused for a while",
-                    "Sin usar desde hace tiempo",
-                ),
-                Filter::Unused,
-                cx,
-            ));
-        }
-        if has_gone {
-            chips = chips.child(filter_chip(
-                "filter-gone",
-                tr(
-                    "De apps removidos",
-                    "From removed apps",
-                    "De apps eliminadas",
-                ),
-                Filter::Removed,
-                cx,
-            ));
-        }
-        let toolbar = div()
+        let chips = (has_old || has_gone).then(|| {
+            let mut chips = kit::segments("filters", tr("Mostrar", "Show", "Mostrar"), theme)
+                .child(filter_chip(
+                    "filter-all",
+                    tr(
+                        &format!("Todos ({})", all.len()),
+                        &format!("All ({})", all.len()),
+                        &format!("Todos ({})", all.len()),
+                    ),
+                    Filter::All,
+                    cx,
+                ));
+            if has_old {
+                chips = chips.child(filter_chip(
+                    "filter-old",
+                    tr(
+                        "Sem uso há tempo",
+                        "Unused for a while",
+                        "Sin usar desde hace tiempo",
+                    ),
+                    Filter::Unused,
+                    cx,
+                ));
+            }
+            if has_gone {
+                chips = chips.child(filter_chip(
+                    "filter-gone",
+                    tr(
+                        "De apps removidos",
+                        "From removed apps",
+                        "De apps eliminadas",
+                    ),
+                    Filter::Removed,
+                    cx,
+                ));
+            }
+            chips
+        });
+
+        let header = div()
             .px(px(space::XL))
-            .pb(px(space::S))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(space::M))
-            .child(chips)
+            .pt(px(space::XL))
+            .pb(px(space::M))
             .child(
-                div()
-                    .w(px(240.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S))
-                    .child(kit::icon(Icon::Search, 14.0, theme.text_tertiary))
-                    .child(self.search.clone()),
+                kit::page_header(
+                    category_icon(category),
+                    theme.tint(category),
+                    category_title(category),
+                    category_subtitle(category),
+                    theme,
+                )
+                .child(
+                    kit::controls_row()
+                        .child(div().w(px(SEARCH_WIDTH)).child(self.search.clone()))
+                        .children(chips)
+                        .child(div().flex_1())
+                        .children(select_all),
+                ),
             );
 
         let body = if visible.is_empty() {
@@ -133,15 +129,23 @@ impl Root {
             if self.scanning {
                 message
                     .child(kit::spinner("category-spinner", theme))
-                    .child(tr("Analisando…", "Scanning…", "Analizando…"))
+                    .child(kit::state_title(
+                        tr("Analisando…", "Scanning…", "Analizando…"),
+                        theme,
+                    ))
                     .into_any_element()
             } else if self.never_scanned() {
                 message
-                    .child(tr(
-                        "Analise o computador para ver o que há aqui.",
-                        "Scan this computer to see what is here.",
-                        "Analiza este equipo para ver qué hay aquí.",
+                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_title(
+                        tr("Ainda sem análise", "Not scanned yet", "Aún sin analizar"),
+                        theme,
                     ))
+                    .child(kit::state_detail(tr(
+                        "Analise o computador para ver o que esta categoria encontra.",
+                        "Scan this computer to see what this category finds.",
+                        "Analiza este equipo para ver lo que encuentra esta categoría.",
+                    )))
                     .child(
                         kit::button_with_icon(
                             "category-scan",
@@ -156,19 +160,32 @@ impl Root {
                     .into_any_element()
             } else if !query.is_empty() {
                 message
-                    .child(tr(
-                        &format!("Nenhum item com “{query}”."),
-                        &format!("No items match “{query}”."),
-                        &format!("Ningún elemento coincide con “{query}”."),
+                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_title(
+                        tr(
+                            &format!("Nenhum item com “{query}”."),
+                            &format!("No items match “{query}”."),
+                            &format!("Ningún elemento coincide con “{query}”."),
+                        ),
+                        theme,
                     ))
                     .into_any_element()
             } else {
                 message
-                    .child(tr(
+                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_title(
+                        tr(
+                            "Nada para limpar aqui",
+                            "Nothing to clean here",
+                            "Nada que limpiar aquí",
+                        ),
+                        theme,
+                    ))
+                    .child(kit::state_detail(tr(
                         "Nenhum item encontrado nesta categoria.",
                         "No items found in this category.",
                         "No se encontraron elementos en esta categoría.",
-                    ))
+                    )))
                     .into_any_element()
             }
         } else {
@@ -225,7 +242,7 @@ impl Root {
             .flex_col()
             .relative()
             .child(header)
-            .child(toolbar)
+            .child(kit::divider(theme))
             .child(body)
             .children(bar)
     }
@@ -241,10 +258,12 @@ impl Root {
         };
         let shown_path = crate::settings::tilde(std::path::Path::new(&item.path));
         let id = SharedString::from(item.path.clone());
+        let hover = theme.text.opacity(0.035);
         div()
             .id(id.clone())
             .w_full()
             .h(px(ROW_HEIGHT))
+            .hover(move |s| s.bg(hover))
             .px(px(space::XL))
             .flex()
             .items_center()

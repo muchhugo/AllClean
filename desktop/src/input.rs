@@ -14,6 +14,8 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme::{Theme, radius, space, text_size};
+use crate::ui::icons::Icon;
+use crate::ui::kit;
 
 actions!(
     text_input,
@@ -72,6 +74,8 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// A small icon drawn before the text, like the magnifier of a search field.
+    leading: Option<Icon>,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -93,7 +97,13 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            leading: None,
         }
+    }
+
+    pub fn with_leading_icon(mut self, icon: Icon) -> Self {
+        self.leading = Some(icon);
+        self
     }
 
     /// Changes the hint and the accessible name, for example after a language change.
@@ -738,6 +748,7 @@ impl Render for TextInput {
             .w_full()
             .h(px(space::XL + space::S))
             .px(px(space::M))
+            .gap(px(space::S))
             .rounded(px(radius::CONTROL))
             .bg(theme.panel)
             .border_1()
@@ -749,7 +760,15 @@ impl Render for TextInput {
             .text_size(px(text_size::BODY))
             .text_color(theme.text)
             .overflow_hidden()
-            .child(TextElement { input: cx.entity() })
+            .when_some(self.leading, |d, glyph| {
+                d.child(kit::icon(glyph, 14.0, theme.text_tertiary))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(TextElement { input: cx.entity() }),
+            )
     }
 }
 

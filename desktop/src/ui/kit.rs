@@ -292,7 +292,7 @@ pub fn floating(theme: &Theme) -> Div {
 }
 
 /// A thin bar whose length is a share of `scale`; the same scale across a list.
-pub fn share_bar(value: u64, scale: u64, theme: &Theme) -> Div {
+pub fn share_bar(value: u64, scale: u64, tint: Hsla, theme: &Theme) -> Div {
     let fraction = if scale > 0 {
         (value as f32 / scale as f32).min(1.0)
     } else {
@@ -307,7 +307,7 @@ pub fn share_bar(value: u64, scale: u64, theme: &Theme) -> Div {
             div()
                 .h_full()
                 .rounded_full()
-                .bg(theme.brand)
+                .bg(tint)
                 .when(value > 0, |d| d.w(relative(fraction)).min_w(px(4.0)))
                 .when(value == 0, |d| d.w(px(0.0))),
         )
@@ -325,34 +325,69 @@ pub fn divider(theme: &Theme) -> Div {
     div().h(px(1.0)).w_full().bg(theme.separator)
 }
 
-/// Page title and the line under it.
+/// A small rounded square with an icon in a soft wash of its color.
+pub fn icon_tile(glyph: Icon, tint: Hsla, size: f32) -> Div {
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::CONTROL))
+        .bg(tint.opacity(0.14))
+        .child(icon(glyph, (size * 0.48).round(), tint))
+}
+
+/// The top of a page: an icon tile, the title and one line under it.
+/// Pages add their controls below it with `.child`.
 pub fn page_header(
+    glyph: Icon,
+    tint: Hsla,
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
     theme: &Theme,
 ) -> Div {
     let title: SharedString = title.into();
+    div().w_full().flex().flex_col().gap(px(space::L)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(space::M))
+            .child(icon_tile(glyph, tint, 40.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .id("page-title")
+                            .role(Role::Heading)
+                            .aria_label(title.clone())
+                            .text_size(px(text_size::HEADING + 2.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(text_size::CALLOUT))
+                            .text_color(theme.text_secondary)
+                            .child(detail.into()),
+                    ),
+            ),
+    )
+}
+
+/// The row of controls under a page header: search, filters and actions.
+pub fn controls_row() -> Div {
     div()
+        .w_full()
         .flex()
-        .flex_col()
-        .gap(px(space::XS))
-        .flex_1()
-        .min_w_0()
-        .child(
-            div()
-                .id("page-title")
-                .role(Role::Heading)
-                .aria_label(title.clone())
-                .text_size(px(text_size::HEADING))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(px(text_size::CALLOUT))
-                .text_color(theme.text_secondary)
-                .child(detail.into()),
-        )
+        .flex_wrap()
+        .items_center()
+        .gap(px(space::M))
 }
 
 pub fn section_label(text: impl Into<SharedString>, theme: &Theme) -> Div {
@@ -378,7 +413,67 @@ pub fn state_message(theme: &Theme) -> Div {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(space::S))
+        .gap(px(space::M))
         .p(px(space::XL))
         .text_color(theme.text_secondary)
+}
+
+/// The title line of a state message.
+pub fn state_title(text: impl Into<SharedString>, theme: &Theme) -> Div {
+    div()
+        .max_w(px(480.0))
+        .text_center()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme.text)
+        .child(text.into())
+}
+
+/// The quieter line under a state message's title.
+pub fn state_detail(text: impl Into<SharedString>) -> Div {
+    div()
+        .max_w(px(480.0))
+        .text_center()
+        .text_size(px(text_size::CALLOUT))
+        .child(text.into())
+}
+
+/// The brush, drawn in its two shades. Both parts share one square box.
+pub fn brush(size: f32, handle: Hsla, bristles: Hsla) -> Div {
+    div()
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .child(brush_part(BrushPart::Handle, size, handle))
+        .child(brush_part(BrushPart::Bristles, size, bristles))
+}
+
+#[derive(Clone, Copy)]
+pub enum BrushPart {
+    Handle,
+    Bristles,
+}
+
+impl BrushPart {
+    pub fn path(self) -> &'static str {
+        match self {
+            BrushPart::Handle => "brand/brush-handle.svg",
+            BrushPart::Bristles => "brand/brush-bristles.svg",
+        }
+    }
+}
+
+/// One part of the brush, placed at the top left of a box of `size`.
+pub fn brush_part(part: BrushPart, size: f32, color: Hsla) -> Svg {
+    svg()
+        .path(part.path())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size(px(size))
+        .text_color(color)
+}
+
+/// The quiet brush above an empty list.
+pub fn empty_glyph(theme: &Theme) -> Div {
+    brush(44.0, theme.brand_light, theme.brand_light)
 }

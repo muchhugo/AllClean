@@ -6,6 +6,7 @@ use crate::app::{Root, SettingsTab, UpdateStatus};
 use crate::i18n::{self, tr};
 use crate::settings::{Appearance, Language};
 use crate::theme::{Theme, space, text_size};
+use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 use crate::ui::protection::setting_row;
 use crate::update;
@@ -60,14 +61,19 @@ impl Root {
                 .flex_col()
                 .gap(px(space::L))
                 .child(
-                    div()
-                        .id("settings-title")
-                        .role(Role::Heading)
-                        .text_size(px(text_size::HEADING))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(tr("Ajustes", "Settings", "Ajustes")),
+                    kit::page_header(
+                        Icon::Settings,
+                        theme.brand,
+                        tr("Ajustes", "Settings", "Ajustes"),
+                        tr(
+                            "Tema, idioma, onde o AllClean aparece e atualizações.",
+                            "Theme, language, where AllClean shows up and updates.",
+                            "Tema, idioma, dónde aparece AllClean y actualizaciones.",
+                        ),
+                        theme,
+                    )
+                    .child(kit::controls_row().child(bar)),
                 )
-                .child(div().flex().child(bar))
                 .child(content),
         )
     }

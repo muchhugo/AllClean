@@ -163,6 +163,7 @@ impl Root {
                 tr("Buscar", "Search", "Buscar"),
                 cx,
             )
+            .with_leading_icon(crate::ui::icons::Icon::Search)
         });
         let pattern = cx.new(|cx| {
             TextInput::new(

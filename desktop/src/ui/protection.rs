@@ -29,6 +29,8 @@ impl Root {
                 .flex_col()
                 .gap(px(space::XL))
                 .child(kit::page_header(
+                    Icon::Shield,
+                    theme.brand,
                     tr("Nunca apagar", "Never delete", "Nunca borrar"),
                     tr(
                         "O que estiver aqui nunca aparece na análise e nunca vai para a Lixeira.",

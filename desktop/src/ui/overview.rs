@@ -256,7 +256,7 @@ impl Root {
         let mut list = kit::panel(theme).flex().flex_col().overflow_hidden();
         for (index, category) in CATEGORIES.into_iter().enumerate() {
             if index > 0 {
-                list = list.child(div().pl(px(44.0)).child(kit::divider(theme)));
+                list = list.child(div().pl(px(58.0)).child(kit::divider(theme)));
             }
             list = list.child(self.category_row(category, largest, theme, cx));
         }
@@ -312,11 +312,11 @@ impl Root {
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .on_click(cx.listener(move |this, _, _, cx| this.open(Page::Category(category), cx)))
-            .child(
-                div()
-                    .w(px(20.0))
-                    .child(icon(category_icon(category), 17.0, theme.brand)),
-            )
+            .child(kit::icon_tile(
+                category_icon(category),
+                theme.tint(category),
+                30.0,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -348,11 +348,12 @@ impl Root {
                             .text_color(theme.text_secondary)
                             .child(category_subtitle(category)),
                     )
-                    .child(
-                        div()
-                            .pt(px(2.0))
-                            .child(kit::share_bar(size, largest, theme)),
-                    ),
+                    .child(div().pt(px(2.0)).child(kit::share_bar(
+                        size,
+                        largest,
+                        theme.tint(category),
+                        theme,
+                    ))),
             )
             .child(icon(Icon::ChevronRight, 14.0, theme.text_tertiary))
     }

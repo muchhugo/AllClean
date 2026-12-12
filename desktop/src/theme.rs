@@ -1,6 +1,7 @@
 //! Colors and sizes for every view, resolved for light or dark mode.
 //! Views read these and never write a color or size of their own.
 
+use allclean_engine::Category;
 use gpui::{App, Global, Hsla, SharedString, Window, WindowAppearance, rgb};
 
 use crate::settings::Appearance;
@@ -35,6 +36,35 @@ pub struct Theme {
 }
 
 impl Global for Theme {}
+
+/// One color per kind of item, so the chart, the cards and the scan animation match.
+/// The same system colors the Mac app uses, in their light and dark versions.
+fn tint_pair(category: Category) -> Pair {
+    match category {
+        Category::System => tokens::BRAND,
+        // Cyan, purple, orange, teal and pink.
+        Category::Browsers => Pair {
+            light: 0x32ADE6,
+            dark: 0x64D2FF,
+        },
+        Category::Ai => Pair {
+            light: 0xAF52DE,
+            dark: 0xBF5AF2,
+        },
+        Category::Orphans => Pair {
+            light: 0xFF9500,
+            dark: 0xFF9F0A,
+        },
+        Category::Developer => Pair {
+            light: 0x30B0C7,
+            dark: 0x40C8E0,
+        },
+        Category::OldFiles => Pair {
+            light: 0xFF2D55,
+            dark: 0xFF375F,
+        },
+    }
+}
 
 fn pick(pair: Pair, dark: bool) -> Hsla {
     rgb(if dark { pair.dark } else { pair.light }).into()
@@ -74,6 +104,11 @@ impl Theme {
             warning: c(tokens::WARNING),
             danger: c(tokens::DANGER),
         }
+    }
+
+    /// The color of one kind of item.
+    pub fn tint(&self, category: Category) -> Hsla {
+        pick(tint_pair(category), self.dark)
     }
 
     pub fn get(cx: &App) -> &Theme {

@@ -46,29 +46,32 @@ impl Root {
             .px(px(space::XL))
             .pt(px(space::XL))
             .pb(px(space::M))
-            .flex()
-            .flex_col()
-            .gap(px(space::M))
-            .child(kit::page_header(
-                tr("Arquivos grandes", "Large files", "Archivos grandes"),
-                tr(
-                    "Arquivos grandes na sua pasta pessoal. O que está em Nunca apagar aparece com cadeado e não pode ser movido.",
-                    "Large files in your home folder. Anything in Never delete shows a lock and can't be moved.", "Archivos grandes en tu carpeta personal. Lo que está en Nunca borrar aparece con un candado y no se puede mover.",
-                ),
-                theme,
-            ))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S))
-                    .child(sizes)
-                    .child(
-                        kit::button("find-large", search_label, Kind::Secondary, !loading, theme)
-                            .when(!loading, |b| {
-                                b.on_click(cx.listener(|this, _, _, cx| this.find_large(cx)))
-                            }),
+                kit::page_header(
+                    Icon::FileLarge,
+                    theme.brand,
+                    tr("Arquivos grandes", "Large files", "Archivos grandes"),
+                    tr(
+                        "Arquivos grandes na sua pasta pessoal. O que está em Nunca apagar aparece com cadeado e não pode ser movido.",
+                        "Large files in your home folder. Anything in Never delete shows a lock and can't be moved.", "Archivos grandes en tu carpeta personal. Lo que está en Nunca borrar aparece con un candado y no se puede mover.",
                     ),
+                    theme,
+                )
+                .child(
+                    kit::controls_row().child(sizes).child(
+                        kit::button_with_icon(
+                            "find-large",
+                            Icon::Search,
+                            search_label,
+                            Kind::Secondary,
+                            !loading,
+                            theme,
+                        )
+                        .when(!loading, |b| {
+                            b.on_click(cx.listener(|this, _, _, cx| this.find_large(cx)))
+                        }),
+                    ),
+                ),
             );
 
         let body = if self.large.items.is_empty() || loading {
@@ -89,11 +92,15 @@ impl Root {
                         }),
                 ),
                 Phase::Failed => message
-                    .child(div().text_color(theme.text).child(tr(
-                        "Não deu para terminar a busca.",
-                        "The search didn't finish.",
-                        "No se pudo terminar la búsqueda.",
-                    )))
+                    .child(kit::icon(Icon::Alert, 28.0, theme.warning))
+                    .child(kit::state_title(
+                        tr(
+                            "Não deu para terminar a busca.",
+                            "The search didn't finish.",
+                            "No se pudo terminar la búsqueda.",
+                        ),
+                        theme,
+                    ))
                     .child(
                         kit::button(
                             "retry-large",
@@ -104,16 +111,36 @@ impl Root {
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.find_large(cx))),
                     ),
-                Phase::Idle => message.child(tr(
-                    "Escolha o tamanho mínimo e busque.",
-                    "Pick the minimum size and search.",
-                    "Elige el tamaño mínimo y busca.",
-                )),
-                Phase::Loaded => message.child(tr(
-                    "Nenhum arquivo desse tamanho fora das pastas ignoradas.",
-                    "No files that large outside the skipped folders.",
-                    "Ningún archivo de ese tamaño fuera de las carpetas omitidas.",
-                )),
+                Phase::Idle => message
+                    .child(kit::icon_tile(Icon::FileLarge, theme.brand, 44.0))
+                    .child(kit::state_title(
+                        tr(
+                            "Encontre o que ocupa mais espaço",
+                            "Find what takes the most space",
+                            "Encuentra lo que más espacio ocupa",
+                        ),
+                        theme,
+                    ))
+                    .child(kit::state_detail(tr(
+                        "Escolha o tamanho mínimo e busque.",
+                        "Pick the minimum size and search.",
+                        "Elige el tamaño mínimo y busca.",
+                    ))),
+                Phase::Loaded => message
+                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_title(
+                        tr(
+                            "Nenhum arquivo desse tamanho",
+                            "No files that large",
+                            "Ningún archivo de ese tamaño",
+                        ),
+                        theme,
+                    ))
+                    .child(kit::state_detail(tr(
+                        "Nada desse tamanho fora das pastas ignoradas.",
+                        "Nothing that large outside the skipped folders.",
+                        "Nada de ese tamaño fuera de las carpetas omitidas.",
+                    ))),
             }
             .into_any_element()
         } else {
@@ -155,6 +182,7 @@ impl Root {
             .flex_col()
             .relative()
             .child(header)
+            .child(kit::divider(theme))
             .child(body)
             .children(bar)
     }
@@ -168,10 +196,12 @@ impl Root {
         let checked = self.large.selected.contains(&file.path) && !file.protected;
         let path = file.path.clone();
         let shown = crate::settings::tilde(std::path::Path::new(&file.path));
+        let hover = theme.text.opacity(0.035);
         div()
             .id(SharedString::from(format!("large:{}", file.path)))
             .w_full()
             .h(px(ROW_HEIGHT))
+            .hover(move |s| s.bg(hover))
             .px(px(space::XL))
             .flex()
             .items_center()
