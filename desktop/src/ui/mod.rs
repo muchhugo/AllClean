@@ -176,6 +176,7 @@ impl Root {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(space::S))
+            .pb(px(space::S))
             .flex()
             .flex_col()
             .gap(px(1.0))
@@ -308,11 +309,15 @@ impl Root {
                     ),
             )
             .child(nav)
-            // Settings stays at the foot, right above the disk, wherever the list scrolls.
+            // Settings and the disk stay at the foot, under a line, wherever the list scrolls,
+            // so a row scrolled behind them never reads as part of them.
             .child(
                 div()
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(theme.separator)
                     .px(px(space::S))
-                    .pt(px(space::XS))
+                    .pt(px(space::S))
                     .pb(px(space::XS))
                     .child(self.nav_row(
                         "nav-settings",
@@ -396,6 +401,7 @@ impl Root {
     /// Free space on the home disk, in a quiet box at the foot of the sidebar like the Mac's.
     fn disk_usage(&self, theme: &Theme) -> impl IntoElement {
         div()
+            .flex_none()
             .mx(px(space::S))
             .mb(px(space::S))
             .when_some(self.disk, |d, (free, total)| {
