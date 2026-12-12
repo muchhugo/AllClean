@@ -130,7 +130,7 @@ struct DuplicatesView: View {
             Text(DuplicateWords.keepRule)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2)
         }
     }
 

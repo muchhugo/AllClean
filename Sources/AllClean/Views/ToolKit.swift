@@ -244,13 +244,16 @@ struct ToolNotice: View {
             Image(systemName: symbol)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
+            // A line limit and a flexible frame, not a fixed height: text sized against its own
+            // height next to a button is the kind of layout that once left the sidebar blank.
             Text(text)
                 .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Space.m)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let action {
                 Button(action, action: perform)
                     .secondaryButton()
+                    .fixedSize()
             }
         }
         .padding(Space.m)
