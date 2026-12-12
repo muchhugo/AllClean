@@ -6,6 +6,8 @@ struct OverviewView: View {
     @Binding var selection: SidebarItem?
     @EnvironmentObject private var model: AppModel
     @State private var confirmingSafeCaches = false
+    /// The kind under the pointer, in the chart or on its card; both light up together.
+    @State private var highlighted: CleanCategory?
 
     /// Before the first scan, and during any scan, the orb is the whole page.
     private var centered: Bool { model.isScanning || model.neverScanned }
@@ -137,7 +139,17 @@ struct OverviewView: View {
 
     private var results: some View {
         HStack(alignment: .center, spacing: Space.xxl) {
-            CategoryRing(size: 168)
+            Group {
+                if model.isCleaning {
+                    ScanOrb(scanning: false, cleaning: true, size: 80)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                } else {
+                    CategoryRing(highlight: $highlighted, size: 168)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: 168, height: 168)
+            .animation(.smooth(duration: 0.3), value: model.isCleaning)
             VStack(alignment: .leading, spacing: Space.s) {
                 Text(model.total > 0 ? tr("Você pode liberar", "You can free", "Puedes liberar")
                                      : tr("Tudo limpo por aqui", "All clean here", "Todo limpio por aquí"))
@@ -156,17 +168,22 @@ struct OverviewView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: Space.m) {
-                    if !model.safeCaches.isEmpty {
+                    if !model.safeCaches.isEmpty || model.isCleaning {
                         Button {
                             confirmingSafeCaches = true
                         } label: {
-                            Label(tr("Limpar caches seguros (\(Fmt.bytes(safeSize)))…",
-                                     "Clean safe caches (\(Fmt.bytes(safeSize)))…",
-                                     "Limpiar cachés seguras (\(Fmt.bytes(safeSize)))…"),
-                                  systemImage: "sparkles")
+                            if model.isCleaning {
+                                Label(tr("Limpando…", "Cleaning…", "Limpiando…"), systemImage: "sparkles")
+                            } else {
+                                Label(tr("Limpar caches seguros (\(Fmt.bytes(safeSize)))…",
+                                         "Clean safe caches (\(Fmt.bytes(safeSize)))…",
+                                         "Limpiar cachés seguras (\(Fmt.bytes(safeSize)))…"),
+                                      systemImage: "sparkles")
+                            }
                         }
                         .primaryButton()
                         .controlSize(.large)
+                        .disabled(model.isCleaning)
                     }
                     Button {
                         model.scan()
@@ -233,7 +250,8 @@ struct OverviewView: View {
                 CategoryCard(category: category,
                              size: model.total(in: category),
                              count: model.items(in: category).count,
-                             scale: scale) {
+                             scale: scale,
+                             highlight: $highlighted) {
                     selection = .category(category)
                 }
             }
@@ -315,8 +333,11 @@ private struct Backdrop: View {
 
 /// Donut chart of what was found, one arc per kind, in the kinds' colors.
 struct CategoryRing: View {
+    @Binding var highlight: CleanCategory?
     var size: CGFloat = 160
     @EnvironmentObject private var model: AppModel
+
+    private static let thickness: CGFloat = 18
 
     private struct Arc: Identifiable {
         let id: CleanCategory
@@ -339,14 +360,56 @@ struct CategoryRing: View {
     }
 
     var body: some View {
+        let arcs = self.arcs
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.07), lineWidth: 18)
+            Circle().stroke(Color.primary.opacity(0.07), lineWidth: Self.thickness)
             ForEach(arcs) { arc in
+                let lit = highlight == arc.id
                 Circle()
                     .trim(from: arc.start, to: arc.end)
-                    .stroke(arc.id.tint, style: StrokeStyle(lineWidth: 18, lineCap: .butt))
+                    .stroke(arc.id.tint.opacity(highlight == nil || lit ? 1 : 0.35),
+                            style: StrokeStyle(lineWidth: lit ? Self.thickness + 6 : Self.thickness, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
             }
+            center
+                .frame(width: size - Self.thickness * 2 - 16)
+        }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point): highlight = arc(at: point, in: arcs)
+            case .ended: highlight = nil
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: highlight)
+        .accessibilityElement()
+        .accessibilityLabel(Text(tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
+                                    "\(model.items.count) elementos encontrados")))
+    }
+
+    /// The total, or what the arc under the pointer stands for.
+    @ViewBuilder
+    private var center: some View {
+        if let category = highlight, model.total(in: category) > 0 {
+            let count = model.items(in: category).count
+            VStack(spacing: 2) {
+                Text(category.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(category.tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(Fmt.bytes(model.total(in: category)))
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text(tr("\(count) \(count == 1 ? "item" : "itens")",
+                        "\(count) \(count == 1 ? "item" : "items")",
+                        "\(count) \(count == 1 ? "elemento" : "elementos")"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+        } else {
             VStack(spacing: 2) {
                 Text("\(model.items.count)")
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
@@ -356,10 +419,20 @@ struct CategoryRing: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: size, height: size)
-        .accessibilityElement()
-        .accessibilityLabel(Text(tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
-                                    "\(model.items.count) elementos encontrados")))
+    }
+
+    /// The arc under a point, if the point is on the ring. Angles start at the top and turn clockwise.
+    private func arc(at point: CGPoint, in arcs: [Arc]) -> CleanCategory? {
+        let dx = point.x - size / 2
+        let dy = point.y - size / 2
+        let distance = (dx * dx + dy * dy).squareRoot()
+        // The stroke is centered on the circle's edge, half inside and half outside.
+        let outer = size / 2 + Self.thickness / 2 + 6
+        let inner = size / 2 - Self.thickness / 2 - 6
+        guard distance >= inner, distance <= outer else { return nil }
+        var turn = atan2(dx, -dy) / (2 * .pi)
+        if turn < 0 { turn += 1 }
+        return arcs.first { turn >= $0.start && turn <= $0.end }?.id
     }
 }
 
@@ -439,8 +512,10 @@ private struct CategoryCard: View {
     let size: Int64
     let count: Int
     let scale: Int64
+    @Binding var highlight: CleanCategory?
     let open: () -> Void
-    @State private var hovering = false
+
+    private var hovering: Bool { highlight == category }
 
     var body: some View {
         Button(action: open) {
@@ -480,7 +555,13 @@ private struct CategoryCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            if inside {
+                highlight = category
+            } else if highlight == category {
+                highlight = nil
+            }
+        }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text(tr("Abre a lista de itens", "Opens the item list", "Abre la lista de elementos")))
