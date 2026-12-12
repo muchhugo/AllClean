@@ -7,6 +7,10 @@ New in 0.1.0:
 - Large file finder for your home folder.
 - In English, Spanish and Portuguese. It follows your system, and you can pick one in Settings.
 - A new home screen with a scan animation, a chart by kind and cards for each one.
+- Click an app to open its own screen, like on a phone: clear just its cache, clear its data or uninstall it.
+- A broom sweeps while AllClean scans and while it cleans.
+- Hover the chart to see what each part is, how much it takes and how many items it has.
+- App caches show the app's own icon, on Mac, Windows and Linux.
 - More places: caches of Electron apps and of App Store apps, and old Mail attachments.
 - Notifications when a scan, a search or a cleanup ends while AllClean is in the background.
 - Settings and Never delete in the sidebar, and the light or dark theme applied everywhere.
@@ -39,6 +43,10 @@ Novidades da 0.1.0:
 - Busca de arquivos grandes na sua pasta pessoal.
 - Em inglês, espanhol e português. Segue o idioma do sistema, e dá para escolher nos Ajustes.
 - Tela inicial nova, com animação de análise, gráfico por tipo e um cartão para cada um.
+- Clique num app para abrir a tela dele, como no celular: limpe só o cache, apague os dados ou desinstale.
+- Uma vassourinha varre enquanto o AllClean analisa e enquanto limpa.
+- Passe o mouse no gráfico para ver o que é cada parte, quanto ocupa e quantos itens tem.
+- Os caches de apps aparecem com o ícone do próprio app, no Mac, no Windows e no Linux.
 - Mais lugares: caches de apps Electron e de apps da App Store, e anexos antigos do Mail.
 - Avisos quando a análise, a busca ou a limpeza terminam com o AllClean em segundo plano.
 - Ajustes e Nunca apagar na barra lateral, e tema claro ou escuro aplicado em tudo.
