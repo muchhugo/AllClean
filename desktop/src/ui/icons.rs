@@ -22,6 +22,7 @@ pub enum Icon {
     History,
     Home,
     Image,
+    Info,
     LayoutDashboard,
     Loader,
     Lock,
@@ -46,7 +47,7 @@ pub enum Icon {
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 41] = [
+pub const ALL: [Icon; 42] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::Archive,
@@ -67,6 +68,7 @@ pub const ALL: [Icon; 41] = [
     Icon::History,
     Icon::Home,
     Icon::Image,
+    Icon::Info,
     Icon::LayoutDashboard,
     Icon::Loader,
     Icon::Lock,
@@ -113,6 +115,7 @@ impl Icon {
             Icon::History => "icons/history.svg",
             Icon::Home => "icons/home.svg",
             Icon::Image => "icons/image.svg",
+            Icon::Info => "icons/info.svg",
             Icon::LayoutDashboard => "icons/layout-dashboard.svg",
             Icon::Loader => "icons/loader.svg",
             Icon::Lock => "icons/lock.svg",

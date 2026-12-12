@@ -35,12 +35,15 @@ impl Root {
     ) -> impl IntoElement {
         let visible = self.visible_items(category, cx);
         let all: Vec<&Item> = self.items_in(category).collect();
-        let all_on = !visible.is_empty() && visible.iter().all(|i| self.selected.contains(&i.path));
+        let choosable: Vec<&Item> = visible.iter().filter(|i| !i.read_only).collect();
+        let all_on =
+            !choosable.is_empty() && choosable.iter().all(|i| self.selected.contains(&i.path));
         let has_old = all.iter().any(|i| i.tag_kind == TagKind::Old);
         let has_gone = all.iter().any(|i| i.tag_kind == TagKind::Gone);
-        let visible_paths: Vec<String> = visible.iter().map(|i| i.path.clone()).collect();
+        let visible_paths: Vec<String> = choosable.iter().map(|i| i.path.clone()).collect();
+        let has_read_only = all.iter().any(|i| i.read_only);
 
-        let select_all = (!visible.is_empty()).then(|| {
+        let select_all = (!choosable.is_empty()).then(|| {
             kit::button(
                 "select-all",
                 if all_on {
@@ -123,7 +126,10 @@ impl Root {
                         .children(chips)
                         .child(div().flex_1())
                         .children(select_all),
-                ),
+                )
+                .when(category == Category::Orphans && !all.is_empty(), |header| {
+                    header.child(orphans_note(has_read_only, theme))
+                }),
             );
 
         let body = if visible.is_empty() {
@@ -235,7 +241,8 @@ impl Root {
     }
 
     fn item_row(&self, item: &Item, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let checked = self.selected.contains(&item.path);
+        let choosable = !item.read_only;
+        let checked = choosable && self.selected.contains(&item.path);
         let path = item.path.clone();
         let name = item.name.clone();
         let tag_color = match item.tag_kind {
@@ -259,14 +266,16 @@ impl Root {
                 kit::checkbox(
                     SharedString::from(format!("check:{}", item.path)),
                     checked,
-                    true,
+                    choosable,
                     item.name.clone(),
                     theme,
                 )
-                .on_click(cx.listener({
-                    let path = path.clone();
-                    move |this, _, _, cx| this.set_selected(&path, !checked, cx)
-                })),
+                .when(choosable, |c| {
+                    c.on_click(cx.listener({
+                        let path = path.clone();
+                        move |this, _, _, cx| this.set_selected(&path, !checked, cx)
+                    }))
+                }),
             )
             .child(self.item_icon(item, theme))
             .child(
@@ -293,13 +302,15 @@ impl Root {
                             .child(shown_path),
                     ),
             )
-            .child(
+            .child(if choosable {
                 div()
                     .flex_none()
                     .text_size(px(text_size::CAPTION))
                     .text_color(tag_color)
-                    .child(item.tag.clone()),
-            )
+                    .child(item.tag.clone())
+            } else {
+                admin_hint(theme)
+            })
             .child(
                 div()
                     .w(px(SIZE_COLUMN))
@@ -504,4 +515,54 @@ pub(super) fn floating_bar(
                     None => action,
                 }),
         )
+}
+
+/// Over the removed apps list: how folders are matched to apps, and what read-only means.
+fn orphans_note(has_read_only: bool, theme: &Theme) -> impl IntoElement {
+    let mut text = tr(
+        "O AllClean liga cada pasta a um app pelo nome dela. Dê uma olhada antes de mover.",
+        "AllClean matches each folder to an app by its name. Take a look before moving.",
+        "AllClean relaciona cada carpeta con una app por su nombre. Échale un vistazo antes de mover.",
+    );
+    if has_read_only {
+        text.push(' ');
+        text.push_str(&tr(
+            "As pastas de todos os usuários aparecem só para você saber: remover essas pede um administrador.",
+            "Folders shared by all users are only shown: removing them needs an administrator.",
+            "Las carpetas de todos los usuarios solo se muestran: quitarlas necesita un administrador.",
+        ));
+    }
+    kit::panel(theme)
+        .w_full()
+        .px(px(space::M))
+        .py(px(space::S + 2.0))
+        .flex()
+        .items_center()
+        .gap(px(space::S + 2.0))
+        .child(kit::icon(Icon::Info, 16.0, theme.brand))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(text_size::CAPTION))
+                .text_color(theme.text_secondary)
+                .child(text),
+        )
+}
+
+/// In place of the tag on an item AllClean only shows: why it can't be chosen.
+fn admin_hint(theme: &Theme) -> gpui::Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(space::XS))
+        .text_size(px(text_size::CAPTION))
+        .text_color(theme.text_secondary)
+        .child(kit::icon(Icon::Lock, 12.0, theme.text_tertiary))
+        .child(tr(
+            "Pede administrador",
+            "Needs an administrator",
+            "Necesita administrador",
+        ))
 }

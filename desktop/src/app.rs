@@ -303,6 +303,12 @@ impl Root {
         self.items.iter().filter(move |i| i.category == category)
     }
 
+    /// The selected items of a category that may be cleaned. Read-only ones are only shown.
+    fn chosen_items(&self, category: Category) -> impl Iterator<Item = &Item> {
+        self.items_in(category)
+            .filter(|i| !i.read_only && self.selected.contains(&i.path))
+    }
+
     pub fn total_in(&self, category: Category) -> u64 {
         self.items_in(category).map(|i| i.size).sum()
     }
@@ -330,8 +336,7 @@ impl Root {
     }
 
     pub fn chosen_in(&self, category: Category) -> (usize, u64) {
-        self.items_in(category)
-            .filter(|i| self.selected.contains(&i.path))
+        self.chosen_items(category)
             .fold((0, 0), |(n, s), i| (n + 1, s + i.size))
     }
 
@@ -468,7 +473,7 @@ impl Root {
                         this.selected = result
                             .items
                             .iter()
-                            .filter(|i| i.preselect)
+                            .filter(|i| i.preselect && !i.read_only)
                             .map(|i| i.path.clone())
                             .collect();
                         this.items = result.items;
@@ -622,8 +627,7 @@ impl Root {
 
     fn category_plan(&self, category: Category) -> CleanPlan {
         let targets = self
-            .items_in(category)
-            .filter(|i| self.selected.contains(&i.path))
+            .chosen_items(category)
             .map(|i| {
                 let target = TrashTarget {
                     path: i.path.clone(),
