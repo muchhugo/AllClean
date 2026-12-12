@@ -20,10 +20,22 @@ AppPublisher=Hugo Masuk
 AppPublisherURL=https://github.com/muchhugo/AllClean
 AppSupportURL=https://github.com/muchhugo/AllClean/issues
 AppUpdatesURL=https://github.com/muchhugo/AllClean/releases
+AppCopyright=Copyright © 2026 Hugo Masuk. MIT License.
+AppComments=Finds caches and leftovers and moves only what you choose to the Trash.
+; What Windows shows in the setup file's Properties › Details tab.
+VersionInfoVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductName=AllClean
+VersionInfoProductVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoCompany=Hugo Masuk
+VersionInfoCopyright=Copyright © 2026 Hugo Masuk. MIT License.
+VersionInfoDescription=AllClean Setup
 DefaultDirName={autopf}\AllClean
 DefaultGroupName=AllClean
 DisableProgramGroupPage=yes
 ; Installs for the current user unless they choose all users, so no admin prompt by default.
+; For all users it goes to Program Files, which only administrators can change.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
@@ -84,7 +96,8 @@ Name: "{autodesktop}\AllClean"; Filename: "{app}\allclean.exe"; Tasks: desktopic
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AllClean"; ValueData: """{app}\allclean.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\allclean.exe"; Description: "{cm:LaunchProgram,AllClean}"; Flags: nowait postinstall skipifsilent
+; Opens as the person who started setup, never with the administrator rights setup may have.
+Filename: "{app}\allclean.exe"; Description: "{cm:LaunchProgram,AllClean}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 const
