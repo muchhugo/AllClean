@@ -102,6 +102,7 @@ enum SmokeTour {
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var updater: Updater
     @Environment(\.openWindow) private var openWindow
     @State private var selection: SidebarItem? = .overview
@@ -171,12 +172,15 @@ struct ContentView: View {
             }
             .help(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"))
         } else {
+            // Runs the last mode chosen, the same as ⌘R.
             Button {
                 model.scan()
             } label: {
                 Label(tr("Analisar", "Scan", "Analizar"), systemImage: "arrow.clockwise")
             }
-            .help(tr("Analisar (⌘R)", "Scan (⌘R)", "Analizar (⌘R)"))
+            .help(tr("Analisar: \(settings.scanMode.scanName) (⌘R)",
+                     "Scan: \(settings.scanMode.scanName) (⌘R)",
+                     "Analizar: \(settings.scanMode.scanName) (⌘R)"))
         }
     }
 

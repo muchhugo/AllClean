@@ -84,9 +84,11 @@ run pages 120 ALLCLEAN_TEST_PAGES=largeFiles,overview,uninstaller,system,protect
   ALLCLEAN_TEST_SHOTS="$OUT/pages"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 swift "$HERE/check-window-shots.swift" "$OUT"/pages/*.png || failed=1
-run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1
+# A full scan: the quick results show first, then the review groups run in the background
+# while the window must keep answering. The end picture shows the overview with their cards.
+run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1 ALLCLEAN_SCAN_MODE=full
 defaults write "$DOMAIN" appearance dark
-run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1
+run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1 ALLCLEAN_SCAN_MODE=quick
 # The pages again, dark and in Spanish, where the empty sidebar was first seen.
 defaults write "$DOMAIN" language es
 mkdir -p "$OUT/pages-dark-es"

@@ -148,9 +148,9 @@ struct OnboardingStep {
                            points: []),
             OnboardingStep(symbol: "magnifyingglass", tint: .brand,
                            title: tr("Analise quando quiser", "Scan whenever you like", "Analiza cuando quieras"),
-                           detail: tr("Clique em Analisar ou use ⌘R. O AllClean separa o que achou por tipo.",
-                                      "Click Scan or press ⌘R. AllClean sorts what it finds by kind.",
-                                      "Haz clic en Analizar o usa ⌘R. AllClean ordena lo que encuentra por tipo."),
+                           detail: tr("A análise rápida leva segundos. A completa também procura arquivos grandes, duplicados, apps parados e branches velhas. Clique em Analisar ou use ⌘R.",
+                                      "The quick scan takes seconds. The full one also looks for large files, duplicates, idle apps and old branches. Click Scan or press ⌘R.",
+                                      "El análisis rápido tarda segundos. El completo también busca archivos grandes, duplicados, apps sin uso y ramas viejas. Haz clic en Analizar o usa ⌘R."),
                            points: [
                                ("shippingbox", tr("Caches de apps, navegadores e IA", "App, browser and AI caches",
                                                   "Cachés de apps, navegadores e IA")),

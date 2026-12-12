@@ -83,6 +83,13 @@ final class SettingsStore: ObservableObject {
     @Published var deleteForGood: Bool { didSet { save() } }
     /// The first-launch tour was seen or skipped.
     @Published var onboardingDone: Bool { didSet { save() } }
+    /// The last scan mode chosen. The toolbar button and ⌘R run it again.
+    @Published var scanMode: ScanMode { didSet { save() } }
+    /// The review groups a custom scan adds to the quick one.
+    @Published var customScanGroups: Set<ReviewGroup> { didSet { save() } }
+
+    /// The review groups the chosen mode runs after the quick part.
+    var scanGroups: [ReviewGroup] { scanMode.groups(custom: customScanGroups) }
 
     /// Starting "never delete" list and project folders. They come from the engine,
     /// so every interface (Mac now, maybe Windows later) starts from the same list.
@@ -121,6 +128,10 @@ final class SettingsStore: ObservableObject {
         notifyWhenDone = defaults.object(forKey: "notifyWhenDone") as? Bool ?? true
         deleteForGood = defaults.object(forKey: "deleteForGood") as? Bool ?? false
         onboardingDone = defaults.object(forKey: "onboardingDone") as? Bool ?? false
+        // Full by default: its quick part shows as fast as a quick scan, and the rest fills in after.
+        scanMode = ScanMode(rawValue: defaults.string(forKey: "scanMode") ?? "") ?? .full
+        customScanGroups = defaults.stringArray(forKey: "customScanGroups")
+            .map { Set($0.compactMap(ReviewGroup.init(rawValue:))) } ?? Set(ReviewGroup.allCases)
         translateDefaultNotes()
     }
 
@@ -139,6 +150,8 @@ final class SettingsStore: ObservableObject {
         defaults.set(notifyWhenDone, forKey: "notifyWhenDone")
         defaults.set(deleteForGood, forKey: "deleteForGood")
         defaults.set(onboardingDone, forKey: "onboardingDone")
+        defaults.set(scanMode.rawValue, forKey: "scanMode")
+        defaults.set(customScanGroups.map(\.rawValue).sorted(), forKey: "customScanGroups")
     }
 
     func snapshot() -> ScanOptions {

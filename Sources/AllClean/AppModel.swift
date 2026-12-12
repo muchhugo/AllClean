@@ -9,9 +9,11 @@ final class AppModel: ObservableObject {
     @Published var selected: Set<String> = []
     /// True while the quick part of an analysis runs: the cleanup categories.
     @Published var isScanning = false
-    /// True while the review groups of an analysis run, after the quick results
+    /// True while the review groups of a full or custom analysis run, after the quick results
     /// are on screen. Set by `ReviewScan`.
     @Published var isReviewing = false
+    /// The mode of the last analysis that finished its quick part.
+    @Published private(set) var lastScanMode: ScanMode?
     /// True while items are on their way to the Trash.
     @Published private(set) var isCleaning = false
     @Published var progressText = ""
@@ -57,12 +59,15 @@ final class AppModel: ObservableObject {
     /// Any part of an analysis is running, so Cancel shows.
     var isBusy: Bool { isScanning || isReviewing }
 
-    /// Starts an analysis. The quick part runs first and shows its results; the review groups
-    /// run after it, in the background.
-    func scan() {
+    /// Starts an analysis in `mode`, which becomes the one the toolbar and ⌘R run, or in the
+    /// last mode chosen. The quick part runs first and shows its results; the review groups the
+    /// mode adds run after it, in the background.
+    func scan(mode: ScanMode? = nil) {
         guard !isBusy else { return }
         let settings = SettingsStore.shared
-        let groups = ReviewGroup.runOrder
+        if let mode { settings.scanMode = mode }
+        let chosenMode = settings.scanMode
+        let groups = settings.scanGroups
         scanGeneration += 1
         let generation = scanGeneration
         let cancel = Engine.ScanCancel()
@@ -99,6 +104,7 @@ final class AppModel: ObservableObject {
                 model.selected = Set(found.filter { $0.preselect }.map { $0.id })
                 model.hasFullDiskAccess = result?.fullDiskAccess ?? Engine.hasFullDiskAccess()
                 model.lastScan = Date()
+                model.lastScanMode = chosenMode
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
                 model.updateDockBadge()
                 NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)

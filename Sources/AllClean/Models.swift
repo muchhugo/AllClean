@@ -187,3 +187,66 @@ enum ReviewGroup: String, CaseIterable, Identifiable, Codable, Hashable {
         }
     }
 }
+
+/// How much an analysis looks at. The quick one is the cleanup categories alone; the full one
+/// adds every review group after the quick results are on screen; the custom one adds the
+/// groups the person ticked.
+enum ScanMode: String, CaseIterable, Identifiable, Codable, Hashable {
+    case quick, full, custom
+
+    var id: String { rawValue }
+
+    /// The name on the mode picker.
+    var title: String {
+        switch self {
+        case .quick: return tr("Rápida", "Quick", "Rápido")
+        case .full: return tr("Completa", "Full", "Completo")
+        case .custom: return tr("Personalizada", "Custom", "Personalizado")
+        }
+    }
+
+    /// The name in a sentence or a menu, like "análise completa".
+    var scanName: String {
+        switch self {
+        case .quick: return tr("análise rápida", "quick scan", "análisis rápido")
+        case .full: return tr("análise completa", "full scan", "análisis completo")
+        case .custom: return tr("análise personalizada", "custom scan", "análisis personalizado")
+        }
+    }
+
+    /// The name on its own, like a menu item: "Análise completa".
+    var menuTitle: String {
+        switch self {
+        case .quick: return tr("Análise rápida", "Quick scan", "Análisis rápido")
+        case .full: return tr("Análise completa", "Full scan", "Análisis completo")
+        case .custom: return tr("Análise personalizada", "Custom scan", "Análisis personalizado")
+        }
+    }
+
+    /// One line on what the mode looks at.
+    var detail: String {
+        switch self {
+        case .quick:
+            return tr("Caches, lixo, restos de apps e Downloads esquecidos. Leva poucos segundos.",
+                      "Caches, junk, app leftovers and forgotten Downloads. Takes a few seconds.",
+                      "Cachés, basura, restos de apps y Descargas olvidadas. Tarda pocos segundos.")
+        case .full:
+            return tr("Tudo da rápida, mais arquivos grandes, duplicados, apps e branches. Os primeiros resultados aparecem logo.",
+                      "Everything in the quick scan, plus large files, duplicates, apps and branches. The first results show right away.",
+                      "Todo lo del rápido, más archivos grandes, duplicados, apps y ramas. Los primeros resultados aparecen enseguida.")
+        case .custom:
+            return tr("Tudo da rápida, mais os grupos que você marcar.",
+                      "Everything in the quick scan, plus the groups you tick.",
+                      "Todo lo del rápido, más los grupos que marques.")
+        }
+    }
+
+    /// The review groups that run after the quick part, in the order they run.
+    func groups(custom: Set<ReviewGroup>) -> [ReviewGroup] {
+        switch self {
+        case .quick: return []
+        case .full: return ReviewGroup.runOrder
+        case .custom: return ReviewGroup.runOrder.filter { custom.contains($0) }
+        }
+    }
+}

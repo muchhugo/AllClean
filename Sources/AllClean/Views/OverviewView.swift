@@ -78,8 +78,9 @@ struct OverviewView: View {
                     .frame(maxWidth: 500)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ScanButton(title: tr("Analisar o Mac", "Scan this Mac", "Analizar este Mac"))
+            ScanModeChooser()
                 .padding(.top, Space.s)
+            ScanButton(title: tr("Analisar o Mac", "Scan this Mac", "Analizar este Mac"))
             HStack(alignment: .top, spacing: Space.m) {
                 Feature(symbol: "shippingbox",
                         title: tr("Caches e logs", "Caches and logs", "Cachés y registros"),
@@ -188,14 +189,7 @@ struct OverviewView: View {
                         .controlSize(.large)
                         .disabled(model.isCleaning)
                     }
-                    Button {
-                        model.scan()
-                    } label: {
-                        Label(tr("Analisar de novo", "Scan again", "Analizar de nuevo"), systemImage: "arrow.clockwise")
-                    }
-                    .secondaryButton()
-                    .controlSize(.large)
-                    .keyboardShortcut("r", modifiers: .command)
+                    ScanAgainButton()
                 }
                 .padding(.top, Space.s)
                 Text(Removal.isPermanent
@@ -215,18 +209,20 @@ struct OverviewView: View {
         .brandPanel()
     }
 
+    /// What the last scan found, with its mode, so the person knows how far it looked.
     private var summaryLine: String {
         let count = model.items.count
         let kinds = CleanCategory.allCases.filter { model.total(in: $0) > 0 }.count
         let when = model.lastScan.map { Fmt.relative($0) } ?? ""
+        let scan = (model.lastScanMode ?? .quick).scanName
         if count == 0 {
-            return tr("A análise de \(when) não achou nada para limpar.",
-                      "The scan \(when) found nothing to clean.",
-                      "El análisis de \(when) no encontró nada que limpiar.")
+            return tr("A \(scan) \(when) não achou caches nem lixo para limpar.",
+                      "The \(scan) \(when) found no caches or junk to clean.",
+                      "El \(scan) \(when) no encontró cachés ni basura que limpiar.")
         }
-        return tr("\(count) itens em \(kinds) grupos · análise \(when), em \(model.lastScanSeconds) s",
-                  "\(count) items in \(kinds) groups · scanned \(when), in \(model.lastScanSeconds) s",
-                  "\(count) elementos en \(kinds) grupos · análisis \(when), en \(model.lastScanSeconds) s")
+        return tr("\(count) itens em \(kinds) grupos · \(scan) \(when), em \(model.lastScanSeconds) s",
+                  "\(count) items in \(kinds) groups · \(scan) \(when), in \(model.lastScanSeconds) s",
+                  "\(count) elementos en \(kinds) grupos · \(scan) \(when), en \(model.lastScanSeconds) s")
     }
 
     @ViewBuilder
@@ -250,7 +246,8 @@ struct OverviewView: View {
     }
 }
 
-/// The big round button that starts the first scan.
+/// The big round button that starts the first scan, in the mode picked above it.
+/// ⌘R comes from the app's Scan menu item, which runs the same mode.
 private struct ScanButton: View {
     let title: String
     @EnvironmentObject private var model: AppModel
@@ -267,7 +264,146 @@ private struct ScanButton: View {
         .primaryButton()
         .controlSize(.extraLarge)
         .buttonBorderShape(.capsule)
-        .keyboardShortcut("r", modifiers: .command)
+    }
+}
+
+/// The three scan modes, above the first scan's button. The choice is remembered, and the
+/// toolbar button and ⌘R run it again later.
+private struct ScanModeChooser: View {
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        VStack(spacing: Space.m) {
+            Picker(tr("Tipo de análise", "Scan type", "Tipo de análisis"), selection: $settings.scanMode) {
+                ForEach(ScanMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Text(settings.scanMode.detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+                .fixedSize(horizontal: false, vertical: true)
+            if settings.scanMode == .custom {
+                CustomGroupsPicker()
+                    .padding(Space.m)
+                    .panel()
+            }
+        }
+    }
+}
+
+/// "Scan again" after a scan: a click runs the last mode, the arrow picks another one.
+/// While the review groups still run, it turns into Cancel.
+private struct ScanAgainButton: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var choosingGroups = false
+
+    var body: some View {
+        Group {
+            if model.isReviewing {
+                Button {
+                    model.cancelScan()
+                } label: {
+                    Label(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"), systemImage: "xmark")
+                }
+                .secondaryButton()
+            } else {
+                Menu {
+                    ForEach(ScanMode.allCases) { mode in
+                        Toggle(isOn: Binding(get: { settings.scanMode == mode }, set: { _ in run(mode) })) {
+                            Text(mode == .custom ? mode.menuTitle + "…" : mode.menuTitle)
+                        }
+                    }
+                } label: {
+                    Label(tr("Analisar de novo", "Scan again", "Analizar de nuevo"), systemImage: "arrow.clockwise")
+                } primaryAction: {
+                    model.scan()
+                }
+                .menuStyle(.button)
+                .secondaryButton()
+                .fixedSize()
+                .help(tr("Analisar de novo: \(settings.scanMode.scanName) (⌘R)",
+                         "Scan again: \(settings.scanMode.scanName) (⌘R)",
+                         "Analizar de nuevo: \(settings.scanMode.scanName) (⌘R)"))
+            }
+        }
+        .controlSize(.large)
+        .sheet(isPresented: $choosingGroups) { CustomScanSheet() }
+    }
+
+    /// The custom mode asks which groups first; the others start at once.
+    private func run(_ mode: ScanMode) {
+        if mode == .custom {
+            choosingGroups = true
+        } else {
+            model.scan(mode: mode)
+        }
+    }
+}
+
+/// The review groups a custom scan adds, as checkboxes. The quick part always runs, so it
+/// shows ticked and fixed.
+struct CustomGroupsPicker: View {
+    @ObservedObject private var settings = SettingsStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Toggle(tr("Caches, lixo e restos de apps (sempre)", "Caches, junk and app leftovers (always)",
+                      "Cachés, basura y restos de apps (siempre)"),
+                   isOn: .constant(true))
+                .disabled(true)
+            ForEach(ReviewGroup.allCases) { group in
+                Toggle(group.title, isOn: binding(for: group))
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
+    private func binding(for group: ReviewGroup) -> Binding<Bool> {
+        Binding(get: { settings.customScanGroups.contains(group) },
+                set: { on in
+                    if on {
+                        settings.customScanGroups.insert(group)
+                    } else {
+                        settings.customScanGroups.remove(group)
+                    }
+                })
+    }
+}
+
+/// Picks the groups of a custom scan, then starts it. The choice is remembered.
+private struct CustomScanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            Text(ScanMode.custom.menuTitle)
+                .font(.title3.weight(.semibold))
+            Text(ScanMode.custom.detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            CustomGroupsPicker()
+            HStack {
+                Spacer()
+                Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(tr("Analisar", "Scan", "Analizar")) {
+                    dismiss()
+                    AppModel.shared.scan(mode: .custom)
+                }
+                .primaryButton()
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(Space.xl)
+        .frame(width: 420)
     }
 }
 

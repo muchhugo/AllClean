@@ -109,9 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Watchdog.start()
         SettingsStore.shared.appearance.apply()
         // No scan at launch: it starts when the person asks for it. The build's smoke test
-        // sets this variable to see a scan run on a real Mac.
-        if ProcessInfo.processInfo.environment["ALLCLEAN_SCAN_ON_LAUNCH"] == "1" {
-            AppModel.shared.scan()
+        // sets these variables to see a scan run on a real Mac, in a given mode.
+        let env = ProcessInfo.processInfo.environment
+        if env["ALLCLEAN_SCAN_ON_LAUNCH"] == "1" {
+            AppModel.shared.scan(mode: env["ALLCLEAN_SCAN_MODE"].flatMap(ScanMode.init(rawValue:)))
         }
         Updater.shared.start()
         NotchController.shared.refresh()
