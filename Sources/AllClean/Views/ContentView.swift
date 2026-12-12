@@ -205,7 +205,9 @@ struct SidebarView: View {
         // The list and the footer share a plain stack, so the list ends above the footer and its
         // rows never scroll underneath it. A safe-area inset let them slide under the footer,
         // and the list jumped when a row half hidden behind it was clicked.
+        // The brand sits above the list, outside it, so it can't be selected or scrolled away.
         VStack(spacing: 0) {
+            SidebarBrand()
             list
             footer
         }
@@ -257,6 +259,27 @@ struct SidebarView: View {
             }
         }
         .tag(item)
+    }
+}
+
+/// The app's icon and name at the top of the sidebar. A small heading, not a row: it has no
+/// highlight or hover, and the brand tile is the same drawing as the app icon, so it reads
+/// the same on light, dark and glass sidebars.
+private struct SidebarBrand: View {
+    var body: some View {
+        HStack(spacing: Space.s) {
+            BrandTile(size: 26)
+            Text(verbatim: "AllClean")
+                .font(.system(size: Tokens.Typography.section, weight: .semibold))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.top, Space.xs)
+        .padding(.bottom, Space.s)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "AllClean"))
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
