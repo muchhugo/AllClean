@@ -37,8 +37,8 @@ for path in CommandLine.arguments.dropFirst() {
     // Pictures are in pixels; the layout below is in points.
     let scale = Double(rep.pixelsWide) / max(rep.size.width, 1)
     func px(_ points: Double) -> Int { Int(points * scale) }
-    // A sheet has no sidebar: it only has to show something.
-    if name.contains("Detail") {
+    // A sheet (an app's own screen, the tour) has no sidebar: it only has to show something.
+    if name.contains("Detail") || name.contains("onboarding") {
         let whole = ink(rep, x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
         let verdict = whole < 0.5 ? "EMPTY" : "ok"
         print(String(format: "%@: sheet %.2f%% %@", name, whole, verdict))

@@ -18,6 +18,18 @@ enum SmokeTour {
         let env = ProcessInfo.processInfo.environment
         guard let list = env["ALLCLEAN_TEST_PAGES"] else { return }
         for (index, name) in list.split(separator: ",").map(String.init).enumerated() {
+            if name == "onboarding" {
+                try? await Task.sleep(for: .seconds(3))
+                OnboardingTrigger.shared.shownByTest = true
+                NSLog("AllClean opened page %@", name)
+                if let folder = env["ALLCLEAN_TEST_SHOTS"] {
+                    try? await Task.sleep(for: .seconds(2))
+                    await capture(to: "\(folder)/\(index)-\(name).png", sheet: true)
+                }
+                try? await Task.sleep(for: .seconds(1))
+                OnboardingTrigger.shared.shownByTest = false
+                continue
+            }
             if name == "appDetail" {
                 try? await Task.sleep(for: .seconds(3))
                 open(.tool(.uninstaller))
@@ -142,6 +154,7 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(5))
             model.toast = nil
         }
+        .modifier(OnboardingPresenter(settings: SettingsStore.shared))
         .modifier(EntranceCover())
     }
 

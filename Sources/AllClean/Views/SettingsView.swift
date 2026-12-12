@@ -349,10 +349,16 @@ struct SettingsPage: View {
                 UpdateSettings()
             case .about:
                 ScrollView {
-                    AboutView()
-                        .frame(maxWidth: 480)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Space.xl)
+                    VStack(spacing: Space.l) {
+                        AboutView()
+                        Button(tr("Ver o tour de novo", "Show the tour again", "Ver el recorrido otra vez")) {
+                            SettingsStore.shared.onboardingDone = false
+                        }
+                        .secondaryButton()
+                    }
+                    .frame(maxWidth: 480)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Space.xl)
                 }
             }
         }
