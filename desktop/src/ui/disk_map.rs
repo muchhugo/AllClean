@@ -28,11 +28,6 @@ const TILE_GAP: f32 = 1.5;
 impl Root {
     pub(super) fn disk_map_page(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let loading = self.disk_map.phase == Phase::Loading;
-        let map_label = if self.disk_map.phase == Phase::Idle {
-            tr("Mapear", "Map", "Mapear")
-        } else {
-            tr("Mapear de novo", "Map again", "Mapear de nuevo")
-        };
         let header = div()
             .px(px(space::XL))
             .pt(px(space::XL))
@@ -60,19 +55,22 @@ impl Root {
                             cx,
                         ))
                         .child(div().flex_1())
-                        .child(
-                            kit::button_with_icon(
-                                "map-now",
-                                Icon::LayoutDashboard,
-                                map_label,
-                                Kind::Secondary,
-                                !loading,
-                                theme,
+                        // Before the first map the page's own button starts it; one is enough.
+                        .when(self.disk_map.phase != Phase::Idle, |row| {
+                            row.child(
+                                kit::button_with_icon(
+                                    "map-now",
+                                    Icon::LayoutDashboard,
+                                    tr("Mapear de novo", "Map again", "Mapear de nuevo"),
+                                    Kind::Secondary,
+                                    !loading,
+                                    theme,
+                                )
+                                .when(!loading, |b| {
+                                    b.on_click(cx.listener(|this, _, _, cx| this.map_disk(cx)))
+                                }),
                             )
-                            .when(!loading, |b| {
-                                b.on_click(cx.listener(|this, _, _, cx| this.map_disk(cx)))
-                            }),
-                        ),
+                        }),
                 ),
             );
 

@@ -112,11 +112,6 @@ impl Root {
             );
         }
         let loading = self.dupes.phase == Phase::Loading;
-        let label = if self.dupes.phase == Phase::Idle {
-            tr("Buscar", "Search", "Buscar")
-        } else {
-            tr("Buscar de novo", "Search again", "Buscar de nuevo")
-        };
         kit::controls_row()
             .items_end()
             .child(kit::labeled(
@@ -125,19 +120,22 @@ impl Root {
                 theme,
             ))
             .child(div().flex_1())
-            .child(
-                kit::button_with_icon(
-                    "find-dupes",
-                    Icon::Search,
-                    label,
-                    Kind::Secondary,
-                    !loading,
-                    theme,
+            // Before the first search the page's own button starts it; one is enough.
+            .when(self.dupes.phase != Phase::Idle, |row| {
+                row.child(
+                    kit::button_with_icon(
+                        "find-dupes",
+                        Icon::Search,
+                        tr("Buscar de novo", "Search again", "Buscar de nuevo"),
+                        Kind::Secondary,
+                        !loading,
+                        theme,
+                    )
+                    .when(!loading, |b| {
+                        b.on_click(cx.listener(|this, _, _, cx| this.find_dupes(cx)))
+                    }),
                 )
-                .when(!loading, |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| this.find_dupes(cx)))
-                }),
-            )
+            })
     }
 
     /// What was found and the helpers that tick every group at once.

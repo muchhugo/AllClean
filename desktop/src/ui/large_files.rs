@@ -136,11 +136,6 @@ impl Root {
             );
         }
         let loading = self.large.phase == Phase::Loading;
-        let search_label = if self.large.phase == Phase::Idle {
-            tr("Buscar", "Search", "Buscar")
-        } else {
-            tr("Buscar de novo", "Search again", "Buscar de nuevo")
-        };
         kit::controls_row()
             .items_end()
             .child(kit::labeled(
@@ -154,19 +149,22 @@ impl Root {
                 theme,
             ))
             .child(div().flex_1())
-            .child(
-                kit::button_with_icon(
-                    "find-large",
-                    Icon::Search,
-                    search_label,
-                    Kind::Secondary,
-                    !loading,
-                    theme,
+            // Before the first search the page's own button starts it; one is enough.
+            .when(self.large.phase != Phase::Idle, |row| {
+                row.child(
+                    kit::button_with_icon(
+                        "find-large",
+                        Icon::Search,
+                        tr("Buscar de novo", "Search again", "Buscar de nuevo"),
+                        Kind::Secondary,
+                        !loading,
+                        theme,
+                    )
+                    .when(!loading, |b| {
+                        b.on_click(cx.listener(|this, _, _, cx| this.find_large(cx)))
+                    }),
                 )
-                .when(!loading, |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| this.find_large(cx)))
-                }),
-            )
+            })
     }
 
     /// Kind chips, order and select all, once there are files to show.
