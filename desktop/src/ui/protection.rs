@@ -102,7 +102,7 @@ impl Root {
                                     .child(rule.value.clone()),
                             )
                             .when(!rule.note.is_empty(), |d| {
-                                d.child(kit::footnote(rule.note.clone(), theme))
+                                d.child(kit::footnote(rule.shown_note(), theme))
                             }),
                     )
                     .child(kit::footnote(kind_label, theme))

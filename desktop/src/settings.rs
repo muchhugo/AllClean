@@ -115,6 +115,20 @@ pub struct RuleEntry {
     pub is_default: bool,
 }
 
+impl RuleEntry {
+    /// The note in the language on screen. A built-in rule's note was saved in the
+    /// language of its day, so it is looked up again; the person's own notes stay as written.
+    pub fn shown_note(&self) -> String {
+        if !self.is_default {
+            return self.note.clone();
+        }
+        catalog::default_rules(i18n::lang())
+            .into_iter()
+            .find(|r| r.kind == self.kind && r.value == self.value)
+            .map_or_else(|| self.note.clone(), |r| r.note)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -306,6 +320,15 @@ pub fn tilde(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_notes_follow_the_language_on_screen() {
+        let mut entry = default_rules().remove(0);
+        entry.note = "a note from another language".into();
+        assert_ne!(entry.shown_note(), entry.note);
+        entry.is_default = false;
+        assert_eq!(entry.shown_note(), "a note from another language");
+    }
 
     #[test]
     fn broken_values_are_clamped() {
