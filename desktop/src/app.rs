@@ -148,6 +148,8 @@ pub struct Root {
     tray: Option<Tray>,
     /// Counts icons shown, so a stale listener can't clear a newer icon.
     tray_generation: u64,
+    /// The window's entrance, while it plays.
+    pub entrance: Option<crate::ui::entrance::Entrance>,
     pub focus: FocusHandle,
     pub dialog_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -244,6 +246,7 @@ impl Root {
             disk: None,
             tray: None,
             tray_generation: 0,
+            entrance: None,
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -302,6 +305,12 @@ impl Root {
             .iter()
             .filter(|f| !f.protected && self.large.selected.contains(&f.path))
             .fold((0, 0), |(n, s), f| (n + 1, s + f.size))
+    }
+
+    /// Plays the entrance in the window that just opened, unless the system asks for less motion.
+    pub fn play_entrance(&mut self, cx: &mut Context<Self>) {
+        self.entrance = (!cx.reduce_motion()).then(crate::ui::entrance::Entrance::start);
+        cx.notify();
     }
 
     // Navigation

@@ -70,8 +70,7 @@ pub fn orb(
     reduce_motion: bool,
 ) -> AnyElement {
     let palette = Palette::new(theme);
-    // Busy, the icons circle around the disc and need the room; at rest the glow alone does.
-    let frame = size * if busy { 2.1 } else { 1.7 };
+    let frame = frame_side(size, busy);
     let id = id.into();
     let shell = div()
         .id(id.clone())
@@ -96,6 +95,12 @@ pub fn orb(
             },
         ))
         .into_any_element()
+}
+
+/// The side of the square the orb takes for a disc of `size`. Busy, the icons circle
+/// around the disc and need the room; at rest the glow alone does.
+pub fn frame_side(size: f32, busy: bool) -> f32 {
+    size * if busy { 2.1 } else { 1.7 }
 }
 
 /// A small brush that sweeps on its own, for places too small for the orb.

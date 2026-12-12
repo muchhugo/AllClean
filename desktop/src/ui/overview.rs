@@ -135,14 +135,7 @@ impl Root {
             .flex_col()
             .items_center()
             .gap(px(space::L))
-            .child(orb::orb(
-                "welcome-orb",
-                ORB_SIZE,
-                false,
-                "AllClean",
-                theme,
-                cx.reduce_motion(),
-            ))
+            .child(self.welcome_orb(theme, cx))
             .child(
                 div()
                     .flex()
@@ -218,6 +211,30 @@ impl Root {
                         theme,
                     )),
             )
+    }
+
+    /// The resting orb. It grows softly into place while the window's entrance plays,
+    /// inside a box of its final size so nothing around it moves.
+    fn welcome_orb(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let grow = self
+            .entrance
+            .and_then(|entrance| entrance.pose())
+            .map_or(1.0, |pose| pose.grow);
+        div()
+            .size(px(orb::frame_side(ORB_SIZE, false)))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .opacity(grow.powi(4))
+            .child(orb::orb(
+                "welcome-orb",
+                ORB_SIZE * grow,
+                false,
+                "AllClean",
+                theme,
+                cx.reduce_motion(),
+            ))
     }
 
     /// The large rounded button that starts the first scan.

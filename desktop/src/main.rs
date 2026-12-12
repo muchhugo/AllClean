@@ -130,6 +130,7 @@ pub fn show_window(cx: &mut App) {
         main._appearance = Some(subscription);
         let focus = root.read(cx).focus.clone();
         window.focus(&focus, cx);
+        root.update(cx, |root, cx| root.play_entrance(cx));
         root
     })
     .detach();

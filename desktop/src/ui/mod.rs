@@ -3,6 +3,7 @@
 
 mod category;
 mod chart;
+pub mod entrance;
 pub mod icons;
 pub mod kit;
 mod large_files;
@@ -20,12 +21,15 @@ use gpui::{
 use crate::app::{CATEGORIES, Page, Root, SettingsTab, category_icon, category_title};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
+use entrance::Pose;
 use icons::Icon;
 use kit::icon;
 
 actions!(allclean, [Tab, TabPrev, Scan, Escape, OpenSettings, Quit]);
 
 pub const SIDEBAR_WIDTH: f32 = 240.0;
+/// The app icon at the top of the sidebar.
+const BRAND_TILE: f32 = 26.0;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -43,6 +47,7 @@ impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::get(cx).clone();
         let client_frame = matches!(window.window_decorations(), Decorations::Client { .. });
+        let pose = self.entrance_pose(window);
         let page: gpui::AnyElement = match self.page {
             Page::Overview => self.overview(&theme, cx).into_any_element(),
             Page::Category(category) => self.category_page(category, &theme, cx).into_any_element(),
@@ -77,7 +82,15 @@ impl Render for Root {
             .text_size(px(text_size::BODY))
             .text_color(theme.text)
             .when(!theme.translucent, |d| d.bg(theme.window))
-            .child(self.sidebar(&theme, cx))
+            .child(
+                div()
+                    .relative()
+                    .left(px(pose.sidebar_shift))
+                    .opacity(pose.sidebar_opacity)
+                    .h_full()
+                    .flex()
+                    .child(self.sidebar(&theme, pose, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -90,7 +103,17 @@ impl Render for Root {
                         d.child(overlays::title_bar(&theme, window))
                     })
                     .children(self.update_banner(&theme, cx))
-                    .child(div().flex_1().min_h_0().flex().flex_col().child(page)),
+                    .child(
+                        div()
+                            .relative()
+                            .top(px(pose.page_shift))
+                            .opacity(pose.page_opacity)
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(page),
+                    ),
             )
             .children(self.toast_view(&theme))
             .children(self.confirm_view(&theme, cx))
@@ -99,7 +122,21 @@ impl Render for Root {
 }
 
 impl Root {
-    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Where the entrance is this frame. While it plays, the next frame is asked for.
+    fn entrance_pose(&mut self, window: &mut Window) -> Pose {
+        match self.entrance.and_then(|entrance| entrance.pose()) {
+            Some(pose) => {
+                window.request_animation_frame();
+                pose
+            }
+            None => {
+                self.entrance = None;
+                Pose::AT_REST
+            }
+        }
+    }
+
+    fn sidebar(&self, theme: &Theme, pose: Pose, cx: &mut Context<Self>) -> impl IntoElement {
         let section = |label: String| {
             div()
                 .px(px(space::M))
@@ -184,7 +221,15 @@ impl Root {
                     .px(px(space::L))
                     .pt(px(space::L))
                     .pb(px(space::S))
-                    .child(kit::brand_tile(26.0))
+                    .child(
+                        div()
+                            .size(px(BRAND_TILE))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .child(kit::brand_tile(BRAND_TILE * pose.grow)),
+                    )
                     .child(
                         div()
                             .text_size(px(text_size::SECTION))
