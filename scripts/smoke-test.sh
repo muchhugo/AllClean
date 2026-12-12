@@ -74,6 +74,12 @@ swift "$HERE/check-window-shots.swift" "$OUT"/pages/*.png || failed=1
 run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1
 defaults write "$DOMAIN" appearance dark
 run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1
+# The pages again, dark and in Spanish, where the empty sidebar was first seen.
+defaults write "$DOMAIN" language es
+mkdir -p "$OUT/pages-dark-es"
+run pages-dark-es 26 ALLCLEAN_TEST_PAGES=largeFiles,uninstaller,overview,settings \
+  ALLCLEAN_TEST_SHOTS="$OUT/pages-dark-es"
+swift "$HERE/check-window-shots.swift" "$OUT"/pages-dark-es/*.png || failed=1
 defaults delete "$DOMAIN" >/dev/null 2>&1
 
 # The disk image: mounts it and lists what the Finder will show.
