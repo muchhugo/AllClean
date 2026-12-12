@@ -12,6 +12,7 @@ struct ToolPage: View {
         case .largeFiles: LargeFilesView()
         case .diskMap: DiskMapView()
         case .duplicates: DuplicatesView()
+        case .trashes: TrashesView()
         }
     }
 }
