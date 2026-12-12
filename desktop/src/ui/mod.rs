@@ -157,6 +157,7 @@ impl Root {
     fn sidebar(&self, theme: &Theme, pose: Pose, cx: &mut Context<Self>) -> impl IntoElement {
         let section = |label: String| {
             div()
+                .flex_none()
                 .px(px(space::M))
                 .pt(px(space::L))
                 .pb(px(space::XS))
@@ -333,6 +334,7 @@ impl Root {
             .aria_label(title.clone())
             .aria_selected(selected)
             .h(px(space::XL + space::S))
+            .flex_none()
             .px(px(space::S))
             .flex()
             .items_center()
