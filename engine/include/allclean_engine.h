@@ -96,6 +96,14 @@ char *allclean_delete_branches(const char *request_json);
 // then has "cancelled": true). token may be NULL. Blocks; call it off the main thread. Only reads.
 char *allclean_review_summary(const char *request_json, const allclean_cancel_token *token);
 
+// The full lists behind the review: large files, repeated copies, and git branches and worktrees.
+// request_json is a ReviewRequest whose "steps" choose which ones; returns a ReviewFindings. A step
+// that runs out of its time budget is named in "timedOut" and has no list. progress gets the place
+// being read and may be NULL. Stops soon after token is cancelled (the result then has
+// "cancelled": true). token may be NULL. Blocks; call it off the main thread. Only reads.
+char *allclean_review_findings(const char *request_json, allclean_progress_fn progress, void *context,
+                               const allclean_cancel_token *token);
+
 #ifdef __cplusplus
 }
 #endif

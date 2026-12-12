@@ -1,10 +1,11 @@
-//! Short summaries of what the tools would find, for the "More to review" part of the
-//! overview: big files, repeated copies, merged git branches and idle worktrees, and the
-//! biggest folders. Only reads.
+//! What a full analysis adds to the quick scan: big files, repeated copies, merged git
+//! branches and idle worktrees, and the biggest folders, in the home folder. Only reads.
 //!
-//! Each summary comes from the same engine function its tool page calls, with the same
-//! settings, so the numbers match what the page then shows. Each step has a time budget:
-//! a step that runs out of time, or is cancelled, gives no summary rather than a wrong one.
+//! [`review_findings`] gives the full lists, for an interface that shows them on its pages;
+//! [`review_summary`] gives short counts of the same lists. Each comes from the same engine
+//! function its tool page calls, with the same settings, so the numbers match what the page
+//! shows. Each step has a time budget: a step that runs out of time, or is cancelled, gives
+//! nothing rather than a partial list.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -29,8 +30,8 @@ const BIGGEST_FOLDERS: usize = 3;
 /// How often the budget watcher looks at the clock and the cancel flag.
 const WATCH_EVERY: Duration = Duration::from_millis(50);
 
-/// One summary to compute. The interface asks for them one at a time, so each can show up
-/// as soon as it is ready.
+/// One part of the review. The interface may ask for them one at a time, so each can show
+/// up as soon as it is ready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReviewStep {
@@ -59,6 +60,12 @@ pub struct ReviewRequest {
     pub home: Option<String>,
     /// Only for tests: a different temporary folder.
     pub temp_dir: Option<String>,
+}
+
+impl ReviewRequest {
+    fn wants(&self, step: ReviewStep) -> bool {
+        self.steps.is_empty() || self.steps.contains(&step)
+    }
 }
 
 impl Default for ReviewRequest {
@@ -124,61 +131,117 @@ pub struct ReviewSummary {
     pub cancelled: bool,
 }
 
-/// Computes the asked summaries one after another, each within its time budget. Stops
-/// soon after `cancel` becomes true.
-pub fn review_summary(request: &ReviewRequest, cancel: &AtomicBool) -> ReviewSummary {
+/// The full lists behind the large files, duplicates and branches summaries, for an
+/// interface that shows them as they are: a full analysis fills those pages with them, so
+/// opening a page shows what the analysis found without searching again.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewFindings {
+    /// Large files in the home folder, protected ones included and marked, as the page lists them.
+    pub large_files: Option<LargeFilesResult>,
+    pub duplicates: Option<DuplicatesResult>,
+    /// Present even when git is missing, with `git_available` false, so the page can say so.
+    pub branches: Option<BranchesResult>,
+    /// Steps that ran out of their time budget. Their lists are absent.
+    pub timed_out: Vec<ReviewStep>,
+    /// True when `cancel` stopped the work. The lists are all absent then.
+    pub cancelled: bool,
+}
+
+/// Finds the asked lists one after another, each within its time budget, reporting the
+/// place being read through `progress`. Stops soon after `cancel` becomes true. The biggest
+/// folders step has no list and is skipped here.
+pub fn review_findings(
+    request: &ReviewRequest,
+    progress: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> ReviewFindings {
     let budget = Duration::from_secs(request.step_budget_secs.max(1));
-    let wants = |step: ReviewStep| request.steps.is_empty() || request.steps.contains(&step);
-    let mut summary = ReviewSummary::default();
+    let mut findings = ReviewFindings::default();
     for step in [
         ReviewStep::Branches,
         ReviewStep::LargeFiles,
         ReviewStep::Duplicates,
-        ReviewStep::BiggestFolders,
     ] {
-        if !wants(step) {
+        if !request.wants(step) {
             continue;
         }
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        match step {
-            ReviewStep::Branches => summary.branches = branches_summary(request),
+        let finished = match step {
+            ReviewStep::Branches => {
+                findings.branches = Some(list_branches(request));
+                true
+            }
             ReviewStep::LargeFiles => {
-                summary.large_files = within_budget(cancel, budget, |stop| {
-                    files_summary(&large_files::find_large_files_cancellable(
+                findings.large_files = within_budget(cancel, budget, |stop| {
+                    large_files::find_large_files_cancellable(
                         &large_files_request(request),
-                        &mut |_| {},
+                        progress,
                         stop,
-                    ))
+                    )
                 });
+                findings.large_files.is_some()
             }
             ReviewStep::Duplicates => {
-                summary.duplicates = within_budget(cancel, budget, |stop| {
+                findings.duplicates = within_budget(cancel, budget, |stop| {
                     duplicates::find_duplicates_cancellable(
                         &duplicates_request(request),
-                        &mut |_| {},
+                        progress,
                         stop,
                     )
                 })
-                .filter(|result| !result.cancelled)
-                .map(|result| duplicates_summary(&result));
+                .filter(|result| !result.cancelled);
+                findings.duplicates.is_some()
             }
-            ReviewStep::BiggestFolders => {
-                summary.biggest_folders = within_budget(cancel, budget, |stop| {
-                    disk_map::disk_map_cancellable(&disk_map_request(request), &mut |_| {}, stop)
-                })
-                .filter(|result| !result.cancelled)
-                .and_then(|result| result.root)
-                .map(|root| biggest_folders(&root));
-            }
+            ReviewStep::BiggestFolders => true,
+        };
+        if !finished && !cancel.load(Ordering::Relaxed) {
+            findings.timed_out.push(step);
         }
     }
     if cancel.load(Ordering::Relaxed) {
-        return ReviewSummary {
+        return ReviewFindings {
             cancelled: true,
-            ..ReviewSummary::default()
+            ..ReviewFindings::default()
         };
+    }
+    findings
+}
+
+/// Computes the asked summaries one after another, each within its time budget. Stops
+/// soon after `cancel` becomes true.
+pub fn review_summary(request: &ReviewRequest, cancel: &AtomicBool) -> ReviewSummary {
+    let cancelled = || ReviewSummary {
+        cancelled: true,
+        ..ReviewSummary::default()
+    };
+    let findings = review_findings(request, &mut |_| {}, cancel);
+    if findings.cancelled {
+        return cancelled();
+    }
+    let mut summary = ReviewSummary {
+        large_files: findings.large_files.as_ref().map(files_summary),
+        duplicates: findings.duplicates.as_ref().map(duplicates_summary),
+        branches: findings
+            .branches
+            .as_ref()
+            .filter(|result| result.git_available)
+            .map(count_branches),
+        ..ReviewSummary::default()
+    };
+    if request.wants(ReviewStep::BiggestFolders) {
+        let budget = Duration::from_secs(request.step_budget_secs.max(1));
+        summary.biggest_folders = within_budget(cancel, budget, |stop| {
+            disk_map::disk_map_cancellable(&disk_map_request(request), &mut |_| {}, stop)
+        })
+        .filter(|result| !result.cancelled)
+        .and_then(|result| result.root)
+        .map(|root| biggest_folders(&root));
+        if cancel.load(Ordering::Relaxed) {
+            return cancelled();
+        }
     }
     summary
 }
@@ -269,13 +332,12 @@ fn duplicates_summary(result: &DuplicatesResult) -> DuplicatesSummary {
     }
 }
 
-fn branches_summary(request: &ReviewRequest) -> Option<BranchesSummary> {
-    let result = branches::list_branches(&BranchesRequest {
+fn list_branches(request: &ReviewRequest) -> BranchesResult {
+    branches::list_branches(&BranchesRequest {
         dev_roots: request.dev_roots.clone(),
         rules: request.rules.clone(),
         home: request.home.clone(),
-    });
-    result.git_available.then(|| count_branches(&result))
+    })
 }
 
 fn count_branches(result: &BranchesResult) -> BranchesSummary {
@@ -376,6 +438,70 @@ mod tests {
         assert_eq!(folders[0].name, "Movies");
         assert!(folders.len() <= BIGGEST_FOLDERS);
         assert!(summary.branches.is_none(), "branches were not asked for");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn findings_hold_the_lists_the_summary_counts() {
+        let home = sandbox("findings");
+        write(&home.join("Movies/film.mov"), 3_000_000, 1);
+        write(&home.join("Movies/kept.mov"), 2_000_000, 2);
+        write(&home.join("Downloads/photo.jpg"), 200_000, 3);
+        write(&home.join("Documents/photo copy.jpg"), 200_000, 3);
+        let mut request = request_for(&home, Vec::new());
+        request.rules = vec![Rule {
+            kind: RuleKind::Path,
+            value: home.join("Movies/kept.mov").to_string_lossy().into_owned(),
+            note: String::new(),
+        }];
+
+        let findings = review_findings(&request, &mut |_| {}, &AtomicBool::new(false));
+        assert!(!findings.cancelled);
+        assert!(findings.timed_out.is_empty());
+        let large = findings.large_files.as_ref().unwrap();
+        assert_eq!(
+            large.items.len(),
+            2,
+            "the page lists protected files too, with a lock"
+        );
+        assert_eq!(large.items.iter().filter(|f| f.protected).count(), 1);
+        let duplicates = findings.duplicates.as_ref().unwrap();
+        assert_eq!(duplicates.groups.len(), 1);
+        assert!(
+            findings.branches.is_some(),
+            "branches come back even with no repositories"
+        );
+
+        let summary = review_summary(&request, &AtomicBool::new(false));
+        assert_eq!(summary.large_files, Some(files_summary(large)));
+        assert_eq!(summary.duplicates, Some(duplicates_summary(duplicates)));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn findings_skip_steps_not_asked_for() {
+        let home = sandbox("findings-steps");
+        write(&home.join("Movies/film.mov"), 3_000_000, 1);
+        let request = request_for(&home, vec![ReviewStep::LargeFiles]);
+        let findings = review_findings(&request, &mut |_| {}, &AtomicBool::new(false));
+        assert!(findings.large_files.is_some());
+        assert!(findings.duplicates.is_none());
+        assert!(findings.branches.is_none());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn cancelled_findings_hold_no_lists() {
+        let home = sandbox("findings-cancel");
+        write(&home.join("Movies/film.mov"), 3_000_000, 1);
+        let findings = review_findings(
+            &request_for(&home, Vec::new()),
+            &mut |_| {},
+            &AtomicBool::new(true),
+        );
+        assert!(findings.cancelled);
+        assert!(findings.large_files.is_none() && findings.duplicates.is_none());
+        assert!(findings.branches.is_none() && findings.timed_out.is_empty());
         let _ = fs::remove_dir_all(&home);
     }
 

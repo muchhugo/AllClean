@@ -44,7 +44,7 @@ pub use duplicates::{find_duplicates, find_duplicates_cancellable};
 pub use l10n::Lang;
 pub use large_files::find_large_files;
 pub use model::*;
-pub use review::review_summary;
+pub use review::{review_findings, review_summary};
 pub use scanner::{has_full_disk_access, scan, scan_cancellable};
 pub use startup::{list_startup, set_startup};
 pub use trash_ops::move_to_trash;

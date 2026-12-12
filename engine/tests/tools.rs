@@ -245,3 +245,30 @@ fn review_summary_through_ffi() {
     assert_eq!(value["cancelled"], false, "{value}");
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn review_findings_through_ffi() {
+    use allclean_engine::ffi::allclean_review_findings;
+    let home = sandbox("findings");
+    write(&home.join("Downloads/backup.zip"), 2_000_000);
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "steps": ["largeFiles"],
+        "largeFileMinBytes": 1_000_000,
+    });
+    let input = CString::new(request.to_string()).unwrap();
+    let value: serde_json::Value = unsafe {
+        let out =
+            allclean_review_findings(input.as_ptr(), None, std::ptr::null_mut(), std::ptr::null());
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        serde_json::from_str(&text).unwrap()
+    };
+    let items = value["largeFiles"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{value}");
+    assert!(items[0]["path"].as_str().unwrap().ends_with("backup.zip"));
+    assert!(value["duplicates"].is_null(), "{value}");
+    assert_eq!(value["timedOut"], serde_json::json!([]), "{value}");
+    assert_eq!(value["cancelled"], false, "{value}");
+    let _ = fs::remove_dir_all(&home);
+}

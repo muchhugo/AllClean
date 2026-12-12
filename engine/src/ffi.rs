@@ -434,3 +434,31 @@ pub unsafe extern "C" fn allclean_review_summary(
         Ok(to_c(&crate::review_summary(&request, flag)))
     })
 }
+
+/// The full lists behind the review: large files, repeated copies, and git branches and
+/// worktrees, in the home folder and the project folders, with the settings the tool pages
+/// use. `request_json` is a ReviewRequest; its `steps` choose which lists. Returns a
+/// ReviewFindings, or `{"error": "..."}`. Each step stops when its time budget runs out, and
+/// is then listed in `timedOut` with no list. Reports the place being read through
+/// `progress`. Stops soon after `token` is cancelled; the result then has `"cancelled": true`.
+/// A null `token` means it can't be stopped early. Only reads.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `context` is passed back to `progress` as is.
+/// `token` must stay alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_review_findings(
+    request_json: *const c_char,
+    progress: ProgressFn,
+    context: *mut c_void,
+    token: *const CancelToken,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: ReviewRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut report = reporter(progress, context);
+        let never = AtomicBool::new(false);
+        let flag = unsafe { token.as_ref() }.map_or(&never, |t| &t.0);
+        Ok(to_c(&crate::review_findings(&request, &mut report, flag)))
+    })
+}
