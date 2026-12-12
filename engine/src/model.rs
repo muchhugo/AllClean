@@ -100,6 +100,11 @@ pub struct Item {
     pub preselect: bool,
     /// For git worktrees: the main repository, to run `git worktree prune` afterwards.
     pub git_repo: Option<String>,
+    /// Where to read the icon of the app that owns this item: the `.app` on a Mac, the
+    /// program's `.exe` or `.ico` on Windows, a picture from the icon theme on Linux.
+    /// Only ever read for its picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

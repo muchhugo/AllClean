@@ -16,6 +16,22 @@ use crate::options::Exclusions;
 
 const MIN_SIZE: u64 = 1_000_000;
 
+/// Cache folders that Chromium and Electron apps keep inside their Application Support folder.
+/// Each one is rebuilt by the app; settings, logins and documents live elsewhere in that folder.
+pub(crate) const APP_CACHE_FOLDERS: &[&str] = &[
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "DawnCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "GrShaderCache",
+    "ShaderCache",
+    "Service Worker/CacheStorage",
+    "Service Worker/ScriptCache",
+    "Crashpad/completed",
+];
+
 /// Full Disk Access is needed on a Mac for Safari, Mail and app containers.
 /// Other systems have nothing like it, so the answer there is always yes.
 pub fn has_full_disk_access_in(home: &Path) -> bool {
@@ -122,6 +138,8 @@ struct Add<'a> {
     min_days: i64,
     preselect: Option<bool>,
     git_repo: Option<&'a Path>,
+    /// The owning app, by name or bundle id, for its icon.
+    app: Option<&'a str>,
 }
 
 struct Scanner<'r, 'p> {
@@ -249,6 +267,7 @@ impl Scanner<'_, '_> {
                 .preselect
                 .unwrap_or(opts.cache || (opts.app_gone && age >= 30) || age >= 90),
             git_repo: opts.git_repo.map(|p| p.to_string_lossy().into_owned()),
+            app_icon: opts.app.and_then(|a| self.apps.icon_for(a)),
         });
     }
 
@@ -267,7 +286,8 @@ impl Scanner<'_, '_> {
                 self.claimed.insert(target);
                 continue;
             }
-            let gone = !loc.apps.is_empty() && !loc.apps.iter().any(|a| self.apps.has(a));
+            let owner = loc.apps.iter().copied().find(|a| self.apps.has(a));
+            let gone = !loc.apps.is_empty() && owner.is_none();
             let name = loc.name(self.lang).to_string();
             self.add(
                 &target,
@@ -276,6 +296,7 @@ impl Scanner<'_, '_> {
                 Add {
                     cache: loc.cache,
                     app_gone: gone,
+                    app: owner,
                     ..Add::default()
                 },
             );
@@ -372,22 +393,6 @@ impl Scanner<'_, '_> {
         }
     }
 
-    /// Cache folders that Chromium and Electron apps keep inside their Application Support folder.
-    /// Each one is rebuilt by the app; settings, logins and documents live elsewhere in that folder.
-    const APP_CACHE_FOLDERS: &[&str] = &[
-        "Cache",
-        "Code Cache",
-        "GPUCache",
-        "DawnCache",
-        "DawnGraphiteCache",
-        "DawnWebGPUCache",
-        "GrShaderCache",
-        "ShaderCache",
-        "Service Worker/CacheStorage",
-        "Service Worker/ScriptCache",
-        "Crashpad/completed",
-    ];
-
     // System junk
 
     fn scan_system_junk(&mut self) {
@@ -404,7 +409,7 @@ impl Scanner<'_, '_> {
                 let display = if is_id {
                     apps::friendly_name(&name)
                 } else {
-                    name
+                    name.clone()
                 };
                 self.add(
                     &child,
@@ -412,6 +417,7 @@ impl Scanner<'_, '_> {
                     Category::System,
                     Add {
                         cache: true,
+                        app: Some(&name),
                         ..Add::default()
                     },
                 );
@@ -431,6 +437,7 @@ impl Scanner<'_, '_> {
                     Add {
                         cache: true,
                         custom_tag: Some(logs),
+                        app: Some(&name),
                         ..Add::default()
                     },
                 );
@@ -482,7 +489,7 @@ impl Scanner<'_, '_> {
             } else {
                 name.clone()
             };
-            for folder in Self::APP_CACHE_FOLDERS {
+            for folder in APP_CACHE_FOLDERS {
                 let target = app.join(folder);
                 if is_real_dir(&target) {
                     self.add(
@@ -491,6 +498,7 @@ impl Scanner<'_, '_> {
                         Category::System,
                         Add {
                             cache: true,
+                            app: Some(&name),
                             ..Add::default()
                         },
                     );
@@ -521,6 +529,7 @@ impl Scanner<'_, '_> {
                 Category::System,
                 Add {
                     preselect: Some(false),
+                    app: Some("com.apple.mail"),
                     ..Add::default()
                 },
             );
@@ -542,6 +551,7 @@ impl Scanner<'_, '_> {
                     Category::System,
                     Add {
                         cache: true,
+                        app: Some(&id),
                         ..Add::default()
                     },
                 );
@@ -568,6 +578,7 @@ impl Scanner<'_, '_> {
                     name,
                     Category::Browsers,
                     Add {
+                        app: Some("firefox"),
                         cache: true,
                         ..Add::default()
                     },
@@ -591,6 +602,7 @@ impl Scanner<'_, '_> {
                     Category::System,
                     Add {
                         cache: true,
+                        app: Some(&id),
                         ..Add::default()
                     },
                 );

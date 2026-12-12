@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::fsutil;
@@ -12,6 +12,8 @@ pub struct InstalledApps {
     pub running_ids: HashSet<String>,
     pub running_names: HashSet<String>,
     pub binaries: HashSet<String>,
+    /// Where each app's icon can be read, by lowercase bundle id and by normalized name.
+    pub icons: HashMap<String, String>,
 }
 
 pub fn normalize(s: &str) -> String {
@@ -83,6 +85,41 @@ impl InstalledApps {
         matches_id(&id.to_lowercase(), &self.bundle_ids)
     }
 
+    /// The icon of the app named by `key` (a name or a bundle id), if it is installed.
+    pub fn icon_for(&self, key: &str) -> Option<String> {
+        if key.starts_with("bin:") {
+            return None;
+        }
+        let id = key.to_lowercase();
+        if let Some(path) = self.icons.get(&id) {
+            return Some(path.clone());
+        }
+        if looks_like_bundle_id(key) {
+            // A helper's id ("com.tinyspeck.slackmacgap.helper") belongs to its app.
+            return self
+                .icons
+                .iter()
+                .filter(|(known, _)| looks_like_bundle_id(known))
+                .filter(|(known, _)| id.starts_with(&format!("{known}.")))
+                .max_by_key(|(known, _)| known.len())
+                .map(|(_, path)| path.clone());
+        }
+        self.icons.get(&normalize(key)).cloned()
+    }
+
+    fn add_icon(&mut self, key: &str, path: &Path) {
+        let key = if looks_like_bundle_id(key) {
+            key.to_lowercase()
+        } else {
+            normalize(key)
+        };
+        if key.len() >= 2 {
+            self.icons
+                .entry(key)
+                .or_insert_with(|| path.to_string_lossy().into_owned());
+        }
+    }
+
     pub fn is_running(&self, key: &str) -> bool {
         if key.starts_with("bin:") {
             return false;
@@ -121,16 +158,20 @@ mod platform {
             }
             if fsutil::extension(&p) == "app" {
                 if let Some(stem) = p.file_stem() {
-                    apps.names.insert(normalize(&stem.to_string_lossy()));
+                    let stem = stem.to_string_lossy();
+                    apps.names.insert(normalize(&stem));
+                    apps.add_icon(&stem, &p);
                 }
                 if let Some(info) = read_info_plist(&p)
                     && let Some(dict) = info.as_dictionary()
                 {
                     if let Some(id) = dict.get("CFBundleIdentifier").and_then(|v| v.as_string()) {
                         apps.bundle_ids.insert(id.to_lowercase());
+                        apps.add_icon(id, &p);
                     }
                     if let Some(n) = dict.get("CFBundleName").and_then(|v| v.as_string()) {
                         apps.names.insert(normalize(n));
+                        apps.add_icon(n, &p);
                     }
                 }
             } else if depth > 0 && fsutil::is_real_dir(&p) {
@@ -204,13 +245,24 @@ mod platform {
             for p in fsutil::children(&root) {
                 if fsutil::is_real_dir(&p) {
                     apps.names.insert(normalize(&fsutil::file_name(&p)));
+                    add_program_icon(apps, &p);
                     // Vendor folders, like "Google\Chrome".
                     for inner in fsutil::children(&p) {
                         if fsutil::is_real_dir(&inner) {
                             apps.names.insert(normalize(&fsutil::file_name(&inner)));
+                            add_program_icon(apps, &inner);
+                            // Chrome and Edge keep their program one level down, in "Application".
+                            add_program_icon_as(apps, &inner.join("Application"), &inner);
                         }
                     }
                 }
+            }
+        }
+        // Apps that update themselves (Discord, Slack, Teams) live in AppData\Local.
+        // Only their icon is taken from there; whether they are installed is decided above.
+        for p in fsutil::children(&home.join("AppData/Local")) {
+            if fsutil::is_real_dir(&p) {
+                add_program_icon(apps, &p);
             }
         }
         if let Some(path) = std::env::var_os("PATH") {
@@ -219,11 +271,53 @@ mod platform {
             }
         }
     }
+
+    fn add_program_icon(apps: &mut InstalledApps, dir: &Path) {
+        add_program_icon_as(apps, dir, dir);
+    }
+
+    /// Finds the picture for the program in `dir` and files it under the name of `named`.
+    fn add_program_icon_as(apps: &mut InstalledApps, dir: &Path, named: &Path) {
+        if let Some(icon) = program_icon(dir) {
+            apps.add_icon(&fsutil::file_name(named), &icon);
+        }
+    }
+
+    /// An `app.ico` next to the program, or the program itself: `<folder>.exe`, or else the
+    /// biggest `.exe` that is not an installer, updater or crash reporter.
+    pub(super) fn program_icon(dir: &Path) -> Option<std::path::PathBuf> {
+        let ico = dir.join("app.ico");
+        if ico.is_file() {
+            return Some(ico);
+        }
+        let wanted = format!("{}.exe", fsutil::file_name(dir).to_lowercase());
+        let exes: Vec<_> = fsutil::children(dir)
+            .into_iter()
+            .filter(|p| fsutil::extension(p).eq_ignore_ascii_case("exe") && p.is_file())
+            .collect();
+        if let Some(exact) = exes
+            .iter()
+            .find(|p| fsutil::file_name(p).to_lowercase() == wanted)
+        {
+            return Some(exact.clone());
+        }
+        const NOT_THE_APP: &[&str] = &[
+            "unins", "update", "setup", "install", "crash", "helper", "elevat",
+        ];
+        exes.into_iter()
+            .filter(|p| {
+                let name = fsutil::file_name(p).to_lowercase();
+                !NOT_THE_APP.iter().any(|w| name.contains(w))
+            })
+            .max_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod platform {
     use super::*;
+
+    use std::path::PathBuf;
 
     pub fn collect(apps: &mut InstalledApps, home: &Path) {
         for dir in [
@@ -236,11 +330,101 @@ mod platform {
                 }
             }
         }
+        // Icons come from every place a launcher can be, Flatpak and Snap included.
+        let themes = icon_dirs(home);
+        for dir in [
+            PathBuf::from("/usr/share/applications"),
+            home.join(".local/share/applications"),
+            PathBuf::from("/var/lib/flatpak/exports/share/applications"),
+            home.join(".local/share/flatpak/exports/share/applications"),
+            PathBuf::from("/var/lib/snapd/desktop/applications"),
+        ] {
+            for p in fsutil::children(&dir) {
+                if fsutil::extension(&p) == "desktop" {
+                    add_launcher_icon(apps, &p, &themes);
+                }
+            }
+        }
         if let Some(path) = std::env::var_os("PATH") {
             for dir in std::env::split_paths(&path) {
                 apps.add_binaries_in(&dir);
             }
         }
+    }
+
+    /// Reads the name, program and icon of one `.desktop` launcher.
+    fn add_launcher_icon(apps: &mut InstalledApps, launcher: &Path, themes: &[PathBuf]) {
+        let Ok(text) = std::fs::read_to_string(launcher) else {
+            return;
+        };
+        let mut icon = None;
+        let mut keys: Vec<String> = Vec::new();
+        if let Some(stem) = launcher.file_stem() {
+            keys.push(stem.to_string_lossy().into_owned());
+        }
+        for line in text
+            .lines()
+            .skip_while(|l| l.trim() != "[Desktop Entry]")
+            .skip(1)
+            .take_while(|l| !l.starts_with('['))
+        {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "Icon" => icon = Some(value.to_string()),
+                "Name" | "StartupWMClass" => keys.push(value.to_string()),
+                "Exec" => {
+                    if let Some(program) = value.split_whitespace().next() {
+                        let base = program.rsplit('/').next().unwrap_or(program);
+                        keys.push(base.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(file) = icon.and_then(|name| find_icon(&name, themes)) else {
+            return;
+        };
+        for key in keys {
+            apps.add_icon(&key, &file);
+        }
+    }
+
+    /// The icon theme folders, user ones first.
+    fn icon_dirs(home: &Path) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        for base in [
+            home.join(".local/share/icons"),
+            home.join(".local/share/flatpak/exports/share/icons"),
+            PathBuf::from("/var/lib/flatpak/exports/share/icons"),
+            PathBuf::from("/usr/share/icons"),
+        ] {
+            for size in ["256x256", "128x128", "96x96", "64x64", "48x48", "scalable"] {
+                dirs.push(base.join("hicolor").join(size).join("apps"));
+            }
+        }
+        dirs.push(PathBuf::from("/usr/share/pixmaps"));
+        dirs
+    }
+
+    /// An `Icon=` value is a file path or a name to look up in the icon theme.
+    pub(super) fn find_icon(name: &str, themes: &[PathBuf]) -> Option<PathBuf> {
+        let looks_like_picture =
+            |p: &Path| matches!(fsutil::extension(p).as_str(), "png" | "svg") && p.is_file();
+        if name.starts_with('/') {
+            let path = PathBuf::from(name);
+            return looks_like_picture(&path).then_some(path);
+        }
+        // A bare name only: anything with a separator or a parent step is not an icon name.
+        if name.is_empty() || name.contains('/') || name.contains("..") {
+            return None;
+        }
+        themes
+            .iter()
+            .flat_map(|dir| ["png", "svg"].map(|ext| dir.join(format!("{name}.{ext}"))))
+            .find(|p| looks_like_picture(p))
     }
 }
 
@@ -273,5 +457,25 @@ mod tests {
         assert!(!apps.has("Cursor"));
         assert!(apps.is_running("com.google.Chrome"));
         assert!(!apps.is_running("bin:ollama"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn picks_the_program_not_its_uninstaller() {
+        let dir = std::env::temp_dir().join(format!("allclean-exe-{}", std::process::id()));
+        let app = dir.join("Paint");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("unins000.exe"), vec![0u8; 9000]).unwrap();
+        std::fs::write(app.join("paint.exe"), vec![0u8; 10]).unwrap();
+        assert_eq!(
+            super::platform::program_icon(&app),
+            Some(app.join("paint.exe"))
+        );
+        std::fs::write(app.join("app.ico"), b"ico").unwrap();
+        assert_eq!(
+            super::platform::program_icon(&app),
+            Some(app.join("app.ico"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

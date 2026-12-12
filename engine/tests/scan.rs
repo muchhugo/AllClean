@@ -238,6 +238,7 @@ fn dedupe_keeps_the_outer_folder() {
         safe_cache: false,
         preselect: false,
         git_repo: None,
+        app_icon: None,
     };
     let kept = allclean_engine::scanner::dedupe(vec![
         item("/a/b/c", 1),
@@ -371,14 +372,73 @@ fn finds_app_and_container_caches_but_not_their_data() {
 
     let slack = find("Slack/Cache").expect("Slack cache");
     assert!(slack.safe_cache && slack.preselect);
+    // Each one carries the app it belongs to, for its icon.
+    assert!(
+        slack
+            .app_icon
+            .as_deref()
+            .is_some_and(|p| p.ends_with("Slack.app")),
+        "{:?}",
+        slack.app_icon
+    );
     assert!(find("Service Worker/CacheStorage").is_some());
     assert!(!result.items.iter().any(|i| i.path.contains("storage")));
     assert!(find("com.apple.TV/Cache").is_none());
     assert!(find("Discord/Cache").is_none());
     let notes = find("com.example.Notes/Data/Library/Caches").expect("container cache");
     assert!(notes.safe_cache);
+    assert!(
+        notes
+            .app_icon
+            .as_deref()
+            .is_some_and(|p| p.ends_with("Notes Example.app"))
+    );
     assert!(!result.items.iter().any(|i| i.path.contains("Documents")));
     let mail = find("Mail Downloads").expect("Mail attachments");
     assert!(!mail.preselect && !mail.safe_cache);
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn flatpak_cache_carries_its_launcher_icon() {
+    let base = std::env::temp_dir().join(format!("allclean-icon-{}", std::process::id()));
+    let home = base.join("home");
+    let temp = base.join("tmp");
+    fs::create_dir_all(&temp).unwrap();
+    big_file(&home.join(".var/app/com.example.Paint/cache/c"), 2_000_000);
+    let launchers = home.join(".local/share/applications");
+    fs::create_dir_all(&launchers).unwrap();
+    fs::write(
+        launchers.join("com.example.Paint.desktop"),
+        "[Desktop Entry]\nName=Paint\nIcon=com.example.Paint\nExec=paint %U\n",
+    )
+    .unwrap();
+    let icon = home.join(".local/share/icons/hicolor/128x128/apps/com.example.Paint.png");
+    fs::create_dir_all(icon.parent().unwrap()).unwrap();
+    fs::write(&icon, b"png").unwrap();
+    // A launcher whose icon points outside the icon folders gives nothing.
+    fs::write(
+        launchers.join("evil.desktop"),
+        "[Desktop Entry]\nName=Evil\nIcon=../../../../etc/passwd\n",
+    )
+    .unwrap();
+
+    let req = ScanRequest {
+        lang: Lang::En,
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_: &str| {});
+    let paint = result
+        .items
+        .iter()
+        .find(|i| i.path.ends_with("com.example.Paint/cache"))
+        .expect("flatpak cache");
+    assert_eq!(
+        paint.app_icon.as_deref(),
+        Some(icon.to_string_lossy().as_ref())
+    );
+    fs::remove_dir_all(&base).unwrap();
 }
