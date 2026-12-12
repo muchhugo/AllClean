@@ -66,9 +66,9 @@ fn step(index: usize) -> Step {
                 "Todo en la barra lateral",
             ),
             text: tr(
-                "Em Limpeza ficam os grupos que a análise encontra. Em Ferramentas, Arquivos grandes mostra o que mais ocupa. Ajustes fica lá embaixo, perto do disco.",
-                "Cleanup holds the groups a scan finds. Under Tools, Large files shows what takes the most space. Settings sits at the bottom, next to the disk.",
-                "En Limpieza están los grupos que encuentra el análisis. En Herramientas, Archivos grandes muestra lo que más ocupa. Ajustes está abajo, junto al disco.",
+                "Em Limpeza fica tudo o que a análise encontra, de caches a arquivos grandes e duplicados. Em Ferramentas, o Mapa do disco mostra o que mais ocupa. Ajustes fica lá embaixo, perto do disco.",
+                "Cleanup holds everything a scan finds, from caches to large files and duplicates. Under Tools, the Disk map shows what takes the most space. Settings sits at the bottom, next to the disk.",
+                "En Limpieza está todo lo que encuentra el análisis, de cachés a archivos grandes y duplicados. En Herramientas, el Mapa del disco muestra lo que más ocupa. Ajustes está abajo, junto al disco.",
             ),
         },
         _ => Step {

@@ -26,9 +26,13 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
-use crate::app::{CATEGORIES, Page, Root, SettingsTab, category_icon, category_title};
+use crate::app::{
+    CATEGORIES, Page, Root, SettingsTab, category_icon, category_title, group_icon, group_page,
+};
 use crate::i18n::{self, tr};
+use crate::settings::ScanGroup;
 use crate::theme::{Theme, space, text_size};
+use crate::tools::deep_scan::GroupState;
 use entrance::Pose;
 use icons::Icon;
 use kit::icon;
@@ -201,31 +205,16 @@ impl Root {
                 cx,
             ));
         }
+        for group in ScanGroup::SHOWN {
+            nav = nav.child(self.group_row(group, theme, cx));
+        }
         nav = nav
             .child(section(tr("Ferramentas", "Tools", "Herramientas")))
-            .child(self.nav_row(
-                "nav-large",
-                Page::LargeFiles,
-                Icon::FileLarge,
-                tr("Arquivos grandes", "Large files", "Archivos grandes"),
-                0,
-                theme,
-                cx,
-            ))
             .child(self.nav_row(
                 "nav-disk-map",
                 Page::DiskMap,
                 Icon::LayoutDashboard,
                 tr("Mapa do disco", "Disk map", "Mapa del disco"),
-                0,
-                theme,
-                cx,
-            ))
-            .child(self.nav_row(
-                "nav-duplicates",
-                Page::Duplicates,
-                Icon::Copy,
-                tr("Duplicados", "Duplicates", "Duplicados"),
                 0,
                 theme,
                 cx,
@@ -244,19 +233,6 @@ impl Root {
                 Page::Startup,
                 Icon::Power,
                 tr("Itens de login", "Login items", "Elementos de inicio"),
-                0,
-                theme,
-                cx,
-            ))
-            .child(self.nav_row(
-                "nav-branches",
-                Page::Branches,
-                Icon::GitBranch,
-                tr(
-                    "Branches e worktrees",
-                    "Branches and worktrees",
-                    "Ramas y worktrees",
-                ),
                 0,
                 theme,
                 cx,
@@ -343,6 +319,53 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let trailing = (size > 0).then(|| nav_value(i18n::bytes(size), theme).into_any_element());
+        self.nav_entry(id, page, glyph, title, trailing, theme, cx)
+    }
+
+    /// A scan group in the Cleanup list: what its page holds, or a spinner while it searches.
+    fn group_row(
+        &self,
+        group: ScanGroup,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let trailing = match self.group_state(group) {
+            GroupState::Running => Some(
+                kit::spinner(SharedString::from(format!("nav-spin-{group:?}")), theme)
+                    .into_any_element(),
+            ),
+            // Branches take no space of their own, so they show how many there are.
+            GroupState::Found { size: 0, count } => {
+                Some(nav_value(count.to_string(), theme).into_any_element())
+            }
+            GroupState::Found { size, .. } => {
+                Some(nav_value(i18n::bytes(size), theme).into_any_element())
+            }
+            _ => None,
+        };
+        self.nav_entry(
+            SharedString::from(format!("nav-{group:?}")),
+            group_page(group),
+            group_icon(group),
+            group.title(),
+            trailing,
+            theme,
+            cx,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn nav_entry(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        page: Page,
+        glyph: Icon,
+        title: String,
+        trailing: Option<gpui::AnyElement>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let selected = self.page == page;
         let hover = theme.text.opacity(0.06);
         let title = SharedString::from(title);
@@ -388,14 +411,7 @@ impl Root {
                     .when(selected && theme.dark, |d| d.text_color(theme.text))
                     .child(title),
             )
-            .when(size > 0, |d| {
-                d.child(
-                    div()
-                        .text_size(px(text_size::CAPTION))
-                        .text_color(theme.text_secondary)
-                        .child(i18n::bytes(size)),
-                )
-            })
+            .children(trailing)
     }
 
     /// Free space on the home disk, in a quiet box at the foot of the sidebar like the Mac's.
@@ -454,4 +470,13 @@ impl Root {
                     )
             })
     }
+}
+
+/// The quiet number at the end of a sidebar row.
+fn nav_value(text: String, theme: &Theme) -> gpui::Div {
+    div()
+        .flex_none()
+        .text_size(px(text_size::CAPTION))
+        .text_color(theme.text_secondary)
+        .child(text)
 }
