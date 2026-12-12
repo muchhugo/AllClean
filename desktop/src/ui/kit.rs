@@ -66,7 +66,12 @@ fn button_shell(
 ) -> Stateful<Div> {
     let (bg, fg, border, ring) = match kind {
         Kind::Primary => (theme.button, theme.on_brand, theme.button, theme.text),
-        Kind::Danger => (theme.danger, theme.on_brand, theme.danger, theme.text),
+        Kind::Danger => (
+            theme.danger_button,
+            theme.on_brand,
+            theme.danger_button,
+            theme.text,
+        ),
         Kind::Secondary => (theme.panel, theme.text, theme.separator, theme.brand),
     };
     let hover = if kind == Kind::Secondary {

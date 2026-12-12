@@ -9,6 +9,9 @@ use crate::tokens::{self, Pair};
 
 pub use crate::tokens::{radius, space, text_size};
 
+/// The red of a destructive button in dark mode: white text on it stays readable.
+const DARK_DANGER_BUTTON: u32 = 0xD92D20;
+
 #[derive(Clone)]
 pub struct Theme {
     pub dark: bool,
@@ -33,6 +36,9 @@ pub struct Theme {
     pub on_brand: Hsla,
     pub warning: Hsla,
     pub danger: Hsla,
+    /// Fill of a destructive button. Dark mode's light red is for text; white on it is
+    /// hard to read, so the button takes a deeper red there.
+    pub danger_button: Hsla,
     /// The two ends of the app icon's blue, for the disc behind the brush.
     pub icon_start: Hsla,
     pub icon_end: Hsla,
@@ -109,6 +115,11 @@ impl Theme {
             on_brand: c(tokens::ON_BRAND),
             warning: c(tokens::WARNING),
             danger: c(tokens::DANGER),
+            danger_button: if dark {
+                rgb(DARK_DANGER_BUTTON).into()
+            } else {
+                c(tokens::DANGER)
+            },
             icon_start: rgb(tokens::ICON_GRADIENT_START).into(),
             icon_end: rgb(tokens::ICON_GRADIENT_END).into(),
             brush_handle: pick(tokens::BRAND_ICE, false),
