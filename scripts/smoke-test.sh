@@ -17,7 +17,9 @@ shot() { screencapture -x "$OUT/$1.png" || echo "screenshot $1 failed"; }
 # Runs the app for a while; $1 = name, $2 = seconds, rest = env.
 run() {
   local name="$1" seconds="$2"; shift 2
-  env "$@" "$BIN" >"$OUT/$name.log" 2>&1 &
+  # The app samples its own main thread whenever it pauses for a moment (see Watchdog.swift).
+  mkdir -p "$OUT/pauses-$name"
+  env ALLCLEAN_TEST_SAMPLES="$OUT/pauses-$name" "$@" "$BIN" >"$OUT/$name.log" 2>&1 &
   local pid=$!
   sleep 4
   osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' 2>/dev/null
@@ -50,6 +52,13 @@ run() {
     fi
     # The app logs every time its main thread stops answering. Two seconds is when macOS
     # starts showing the spinning wheel, so a block that long fails the test.
+    if grep -q "main thread blocked for" "$OUT/$name.log"; then
+      # Where the main thread was during each pause, busiest functions first.
+      for pause in $(ls "$OUT/pauses-$name"/pause-*.txt 2>/dev/null | head -4); do
+        echo "$name: $(basename "$pause" .txt), top of the stack:"
+        awk '/^Sort by top of stack/{on=1; next} on&&NF==0{exit} on{print}' "$pause" | head -8 | cut -c1-160
+      done
+    fi
     if awk '/main thread blocked for/{ if ($(NF-1) + 0 >= 2) bad=1 } END{ exit !bad }' "$OUT/$name.log"; then
       echo "$name: the main thread was blocked, the window would not answer clicks"
       failed=1
