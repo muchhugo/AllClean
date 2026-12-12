@@ -55,8 +55,12 @@ run() {
     if grep -q "main thread blocked for" "$OUT/$name.log"; then
       # Where the main thread was during each pause, busiest functions first.
       for pause in $(ls "$OUT/pauses-$name"/pause-*.txt 2>/dev/null | head -4); do
-        echo "$name: $(basename "$pause" .txt), top of the stack:"
-        awk '/^Sort by top of stack/{on=1; next} on&&NF==0{exit} on{print}' "$pause" | head -8 | cut -c1-160
+        # The main thread's hot path: frames seen in at least a third of the samples.
+        echo "$name: $(basename "$pause" .txt), main thread:"
+        awk '/^Call graph:/{on=1} on&&/Thread_[0-9]+/{t=/main-thread/} on&&t{
+               line=$0; sub(/^[ +!:|]*/, "", line); split(line, f, " ")
+               if (f[1] + 0 >= 300) print line }' "$pause" \
+          | sed -E 's/ +\[0x[0-9a-f]+\]//; s/ +\+ [0-9]+ *$//' | tail -28 | cut -c1-150
       done
     fi
     if awk '/main thread blocked for/{ if ($(NF-1) + 0 >= 2) bad=1 } END{ exit !bad }' "$OUT/$name.log"; then
