@@ -148,6 +148,21 @@ fn apps_with_their_leftovers() {
         kind_of("Application Support/com.example.sketchpad").as_deref(),
         Some("data")
     );
+    // A folder named after the bundle id is sure. One named like the app is marked, so the
+    // app asks before it goes.
+    let matched_by = |end: &str| {
+        list[0]["leftovers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["path"].as_str().unwrap().ends_with(end))
+            .map(|l| l["matchedBy"].as_str().unwrap().to_string())
+    };
+    assert_eq!(matched_by("Caches/Sketchpad").as_deref(), Some("name"));
+    assert_eq!(
+        matched_by("Application Support/com.example.sketchpad").as_deref(),
+        Some("bundleId")
+    );
     let caches: Vec<&str> = list[0]["caches"]
         .as_array()
         .unwrap()

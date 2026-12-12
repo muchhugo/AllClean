@@ -1,10 +1,15 @@
-//! Lists installed apps with the files they keep in the user's Library, so an app
-//! and its leftovers can go to the Trash together. Only matches exact names and
-//! bundle ids: a folder that merely looks related is never offered.
+//! Lists installed apps with the files they keep in the user's Library and home folder, so
+//! an app and its leftovers can go to the Trash together. Files named after the bundle id are
+//! the app's for sure. Files named like the app ("Application Support/minecraft" for the
+//! Minecraft Launcher) are offered too, marked as found by name so the person looks first.
+//! Anything more than one installed app could own is never offered.
 
 use std::sync::atomic::AtomicBool;
 
 use crate::model::{AppsRequest, AppsResult};
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod matching;
 
 pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsResult {
     list_apps_cancellable(request, progress, &AtomicBool::new(false))
@@ -22,30 +27,19 @@ pub fn list_apps_cancellable(
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use crate::apps::{normalize, read_info_plist};
+    use super::matching::{self, AppIdentity, Candidate};
+    use crate::apps::read_info_plist;
     use crate::fsutil;
     use crate::model::{AppsRequest, AppsResult, InstalledApp, Leftover, LeftoverKind};
     use crate::options::Exclusions;
-    use crate::scanner::APP_CACHE_FOLDERS;
-
-    /// Vendor folders shared by several apps. Never offered on a name match.
-    const SHARED_NAMES: &[&str] = &[
-        "apple",
-        "google",
-        "microsoft",
-        "adobe",
-        "jetbrains",
-        "mozilla",
-    ];
 
     struct Bundle {
         path: PathBuf,
-        name: String,
-        bundle_id: String,
+        identity: AppIdentity,
         version: Option<String>,
     }
 
@@ -78,55 +72,43 @@ mod platform {
             collect_bundles(root, 1, &mut bundles);
         }
 
-        // Two copies of an app (or a "Foo" and "Foo 2") share one set of data, so data
-        // claimed by more than one bundle is never offered with either of them.
-        let mut id_count: HashMap<String, usize> = HashMap::new();
-        let mut name_count: HashMap<String, usize> = HashMap::new();
-        for bundle in &bundles {
-            *id_count.entry(bundle.bundle_id.to_lowercase()).or_default() += 1;
-            *name_count.entry(normalize(&bundle.name)).or_default() += 1;
-        }
+        // Every bundle takes part, listed or not, so files that two copies of an app or two
+        // apps with one name could own are never offered with either of them.
+        let identities: Vec<AppIdentity> = bundles.iter().map(|b| b.identity.clone()).collect();
+        let found = matching::find_leftovers(&home, &identities);
+        let lib = home.join("Library");
 
         let mut apps = Vec::new();
-        for bundle in bundles {
+        for (bundle, candidates) in bundles.into_iter().zip(found) {
             if cancel.load(Ordering::Relaxed) {
                 return AppsResult {
                     cancelled: true,
                     ..AppsResult::default()
                 };
             }
-            let id = bundle.bundle_id.to_lowercase();
+            let id = bundle.identity.bundle_id.to_lowercase();
             if id.is_empty() || id.starts_with("com.apple.") || id == own_id {
                 continue;
             }
             if exclusions.is_excluded(&bundle.path) {
                 continue;
             }
-            progress(&bundle.name);
+            progress(&bundle.identity.name);
             let (size, _) = fsutil::measure(&bundle.path);
-            let shared = Shared {
-                id: id_count.get(&id).copied().unwrap_or(0) > 1,
-                name: name_count
-                    .get(&normalize(&bundle.name))
-                    .copied()
-                    .unwrap_or(0)
-                    > 1,
-            };
-            let lib = home.join("Library");
-            let paths: Vec<PathBuf> = leftover_paths(&home, &bundle, shared)
+            let candidates: Vec<Candidate> = candidates
                 .into_iter()
-                .filter(|p| !exclusions.is_excluded(p))
+                .filter(|c| !exclusions.is_excluded(&c.path))
                 .collect();
-            let caches: Vec<Leftover> = cache_paths(&lib, &paths)
+            let caches: Vec<Leftover> = matching::cache_paths(&lib, &candidates)
                 .into_iter()
-                .filter(|p| !exclusions.is_excluded(p))
-                .map(|p| measured(p, LeftoverKind::Cache))
+                .filter(|c| !exclusions.is_excluded(&c.path))
+                .map(|c| measured(c, LeftoverKind::Cache))
                 .collect();
-            let leftovers: Vec<Leftover> = paths
+            let leftovers: Vec<Leftover> = candidates
                 .into_iter()
-                .map(|p| {
-                    let kind = kind_of(&lib, &p);
-                    measured(p, kind)
+                .map(|c| {
+                    let kind = matching::kind_of(&lib, &c.path);
+                    measured(c, kind)
                 })
                 .collect();
             let leftover_size = leftovers.iter().map(|l| l.size).sum();
@@ -134,8 +116,8 @@ mod platform {
             apps.push(InstalledApp {
                 path: bundle.path.to_string_lossy().into_owned(),
                 running: running_ids.contains(&id),
-                name: bundle.name,
-                bundle_id: bundle.bundle_id,
+                name: bundle.identity.name,
+                bundle_id: bundle.identity.bundle_id,
                 version: bundle.version,
                 size,
                 leftovers,
@@ -152,55 +134,13 @@ mod platform {
         }
     }
 
-    fn measured(path: PathBuf, kind: LeftoverKind) -> Leftover {
+    fn measured(candidate: Candidate, kind: LeftoverKind) -> Leftover {
         Leftover {
-            size: fsutil::measure(&path).0,
-            path: path.to_string_lossy().into_owned(),
+            size: fsutil::measure(&candidate.path).0,
+            path: candidate.path.to_string_lossy().into_owned(),
             kind,
+            matched_by: candidate.matched_by,
         }
-    }
-
-    /// Sorts a leftover by the Library folder it sits in.
-    pub(super) fn kind_of(lib: &Path, path: &Path) -> LeftoverKind {
-        let first = path
-            .strip_prefix(lib)
-            .ok()
-            .and_then(|rest| rest.components().next())
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .unwrap_or_default();
-        match first.as_str() {
-            "Caches" | "Saved Application State" => LeftoverKind::Cache,
-            "Logs" => LeftoverKind::Logs,
-            "Preferences" => LeftoverKind::Settings,
-            _ => LeftoverKind::Data,
-        }
-    }
-
-    /// The caches among an app's leftovers, and the ones inside its data folders: the
-    /// Chromium cache folders in Application Support and the Caches folder of its container.
-    pub(super) fn cache_paths(lib: &Path, leftovers: &[PathBuf]) -> Vec<PathBuf> {
-        let mut caches = Vec::new();
-        for path in leftovers {
-            match kind_of(lib, path) {
-                LeftoverKind::Cache => caches.push(path.clone()),
-                LeftoverKind::Data if path.starts_with(lib.join("Application Support")) => {
-                    caches.extend(
-                        APP_CACHE_FOLDERS
-                            .iter()
-                            .map(|folder| path.join(folder))
-                            .filter(|p| fsutil::is_real_dir(p)),
-                    );
-                }
-                LeftoverKind::Data if path.starts_with(lib.join("Containers")) => {
-                    let inner = path.join("Data/Library/Caches");
-                    if fsutil::is_real_dir(&inner) {
-                        caches.push(inner);
-                    }
-                }
-                _ => {}
-            }
-        }
-        caches
     }
 
     fn collect_bundles(dir: &Path, depth: u32, out: &mut Vec<Bundle>) {
@@ -228,10 +168,13 @@ mod platform {
         let stem = path.file_stem()?.to_string_lossy().into_owned();
         Some(Bundle {
             path: path.to_path_buf(),
-            name: text("CFBundleDisplayName")
-                .or_else(|| text("CFBundleName"))
-                .unwrap_or(stem),
-            bundle_id: text("CFBundleIdentifier").filter(|id| is_safe_bundle_id(id))?,
+            identity: AppIdentity {
+                name: text("CFBundleDisplayName")
+                    .or_else(|| text("CFBundleName"))
+                    .unwrap_or_else(|| stem.clone()),
+                file_stem: stem,
+                bundle_id: text("CFBundleIdentifier").filter(|id| is_safe_bundle_id(id))?,
+            },
             version: text("CFBundleShortVersionString"),
         })
     }
@@ -244,66 +187,6 @@ mod platform {
             && id
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-    }
-
-    #[derive(Clone, Copy)]
-    struct Shared {
-        id: bool,
-        name: bool,
-    }
-
-    fn leftover_paths(home: &Path, bundle: &Bundle, shared: Shared) -> Vec<PathBuf> {
-        let lib = home.join("Library");
-        let id = bundle.bundle_id.as_str();
-        let mut candidates = Vec::new();
-        if !shared.id {
-            candidates = by_id(&lib, id);
-        }
-
-        let name_key = normalize(&bundle.name);
-        if !shared.name && name_key.len() >= 3 && !SHARED_NAMES.contains(&name_key.as_str()) {
-            for folder in ["Application Support", "Caches", "Logs"] {
-                candidates.extend(
-                    fsutil::children(&lib.join(folder))
-                        .into_iter()
-                        .filter(|p| normalize(&fsutil::file_name(p)) == name_key),
-                );
-            }
-        }
-
-        let mut seen = HashSet::new();
-        candidates
-            .into_iter()
-            .filter(|p| fsutil::exists(p))
-            .filter(|p| seen.insert(p.clone()))
-            .collect()
-    }
-
-    fn by_id(lib: &Path, id: &str) -> Vec<PathBuf> {
-        let mut candidates = vec![
-            lib.join("Application Support").join(id),
-            lib.join("Caches").join(id),
-            lib.join("Containers").join(id),
-            lib.join("Application Scripts").join(id),
-            lib.join("HTTPStorages").join(id),
-            lib.join("HTTPStorages").join(format!("{id}.binarycookies")),
-            lib.join("WebKit").join(id),
-            lib.join("Logs").join(id),
-            lib.join("Cookies").join(format!("{id}.binarycookies")),
-            lib.join("Preferences").join(format!("{id}.plist")),
-            lib.join("Saved Application State")
-                .join(format!("{id}.savedState")),
-        ];
-        let by_host = lib.join("Preferences/ByHost");
-        let prefix = format!("{id}.");
-        // ByHost files are "<id>.<host id>.plist". A longer id ("<id>.beta") is another app.
-        candidates.extend(fsutil::children(&by_host).into_iter().filter(|p| {
-            let name = fsutil::file_name(p);
-            name.strip_prefix(&prefix)
-                .and_then(|rest| rest.strip_suffix(".plist"))
-                .is_some_and(|host| !host.is_empty() && !host.contains('.'))
-        }));
-        candidates
     }
 }
 

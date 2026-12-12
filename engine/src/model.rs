@@ -199,6 +199,22 @@ pub struct Leftover {
     pub size: u64,
     #[serde(default)]
     pub kind: LeftoverKind,
+    /// How the file was tied to the app. Only an exact bundle id match is sure enough to
+    /// remove without the person looking at it first.
+    #[serde(default)]
+    pub matched_by: MatchKind,
+}
+
+/// How a leftover was tied to its app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchKind {
+    /// Its name is the app's bundle id, like `~/Library/Containers/<bundle id>`.
+    #[default]
+    BundleId,
+    /// Its name is the app's name, like `~/Library/Application Support/minecraft` for the
+    /// Minecraft Launcher. Likely the app's, but worth a look before it goes.
+    Name,
 }
 
 /// What a file an app keeps in the Library holds, so it can be cleared on its own.
@@ -464,4 +480,22 @@ pub struct DuplicatesResult {
     pub truncated: bool,
     /// True when the search was stopped before the end. `groups` is empty then.
     pub cancelled: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leftover_without_a_match_reads_as_a_bundle_id_match() {
+        let old: Leftover =
+            serde_json::from_str(r#"{"path":"/x","size":1,"kind":"data"}"#).unwrap();
+        assert_eq!(old.matched_by, MatchKind::BundleId);
+        let by_name = Leftover {
+            matched_by: MatchKind::Name,
+            ..old
+        };
+        let json = serde_json::to_value(&by_name).unwrap();
+        assert_eq!(json["matchedBy"], "name");
+    }
 }
