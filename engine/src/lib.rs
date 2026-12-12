@@ -19,6 +19,7 @@ pub mod l10n;
 pub mod large_files;
 pub mod model;
 pub mod options;
+pub mod scan_root;
 pub mod scanner;
 pub mod trash_ops;
 pub mod uninstaller;

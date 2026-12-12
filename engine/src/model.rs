@@ -249,6 +249,11 @@ pub struct LargeFilesRequest {
     pub limit: usize,
     /// Only for tests: a different home folder.
     pub home: Option<String>,
+    /// Where to look: the home folder (the default) or the root of another mounted disk
+    /// from the volume list. Any other folder is refused with an empty result.
+    pub root: Option<String>,
+    /// Only files neither changed nor opened for this many days, where the system keeps both.
+    pub min_age_days: Option<u32>,
 }
 
 impl Default for LargeFilesRequest {
@@ -259,6 +264,8 @@ impl Default for LargeFilesRequest {
             min_size_bytes: 500 * 1000 * 1000,
             limit: 200,
             home: None,
+            root: None,
+            min_age_days: None,
         }
     }
 }
@@ -272,6 +279,8 @@ pub enum FileKind {
     Audio,
     Image,
     Other,
+    Document,
+    AppOrInstaller,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -151,7 +151,8 @@ pub unsafe extern "C" fn allclean_list_apps(
     })
 }
 
-/// Finds big files in the home folder. `request_json` is a LargeFilesRequest. Returns a LargeFilesResult.
+/// Finds big files in the home folder, or on another mounted disk given as `root`.
+/// `request_json` is a LargeFilesRequest. Returns a LargeFilesResult.
 ///
 /// # Safety
 /// `request_json` must be a valid C string. `context` is passed back to `progress` as is.

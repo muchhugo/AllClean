@@ -1,15 +1,18 @@
-//! Finds big files in the home folder so the user can decide what to keep.
-//! Files on the "never delete" list are still listed, marked as protected,
+//! Finds big files in the home folder, or on another disk, so the user can decide what
+//! to keep. Files on the "never delete" list are still listed, marked as protected,
 //! because knowing where the space went is useful even when nothing may move.
 
-use std::path::{Path, PathBuf};
+use std::fs::Metadata;
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use walkdir::{DirEntry, WalkDir};
 
 use crate::fsutil;
+use crate::guard;
 use crate::model::{FileKind, LargeFile, LargeFilesRequest, LargeFilesResult};
 use crate::options::Exclusions;
+use crate::scan_root::{self, ScanRoot};
 
 /// Folders whose contents belong to an app or a library and are not files to judge one by one.
 const PACKAGE_EXTENSIONS: &[&str] = &[
@@ -44,20 +47,30 @@ pub fn find_large_files(
     let home = request
         .home
         .as_deref()
-        .map(PathBuf::from)
+        .map(std::path::PathBuf::from)
         .unwrap_or_else(fsutil::home);
-    let exclusions = Exclusions::new(&request.rules, &home);
+    match scan_root::resolve(request.root.as_deref(), &home) {
+        Some(root) => find_in(request, &root, &home, progress),
+        None => LargeFilesResult::default(),
+    }
+}
+
+/// Big files under `root`, which the caller already checked.
+pub(crate) fn find_in(
+    request: &LargeFilesRequest,
+    root: &ScanRoot,
+    home: &Path,
+    progress: &mut dyn FnMut(&str),
+) -> LargeFilesResult {
+    let exclusions = Exclusions::new(&request.rules, home);
     let now = SystemTime::now();
+    let min_age = request.min_age_days.map_or(0, i64::from);
     let mut last_report = Instant::now();
     let mut items = Vec::new();
 
-    let walker = WalkDir::new(&home)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|e| should_enter(e, &home));
-    for entry in walker.flatten() {
+    for entry in walk(root) {
         if last_report.elapsed() >= PROGRESS_EVERY {
-            progress(&fsutil::tilde(entry.path(), &home));
+            progress(&fsutil::tilde(entry.path(), home));
             last_report = Instant::now();
         }
         if !entry.file_type().is_file() {
@@ -66,6 +79,9 @@ pub fn find_large_files(
         let Ok(meta) = entry.metadata() else { continue };
         let size = fsutil::allocated(&meta);
         if size < request.min_size_bytes {
+            continue;
+        }
+        if min_age > 0 && fsutil::days_since(last_used(&meta), now) < min_age {
             continue;
         }
         let modified = meta.modified().ok();
@@ -84,7 +100,27 @@ pub fn find_large_files(
     LargeFilesResult { items }
 }
 
-fn should_enter(entry: &DirEntry, home: &Path) -> bool {
+/// Every entry under `root` worth judging one by one. Links are not followed, and on
+/// another disk the walk stays on that disk.
+pub(crate) fn walk(root: &ScanRoot) -> impl Iterator<Item = DirEntry> + use<> {
+    let is_volume = root.is_volume();
+    WalkDir::new(&root.path)
+        .follow_links(false)
+        .same_file_system(is_volume)
+        .into_iter()
+        .filter_entry(move |e| should_enter(e, is_volume))
+        .flatten()
+}
+
+/// The later of the last change and the last read, where the system keeps them.
+fn last_used(meta: &Metadata) -> Option<SystemTime> {
+    match (meta.modified().ok(), meta.accessed().ok()) {
+        (Some(modified), Some(accessed)) => Some(modified.max(accessed)),
+        (modified, accessed) => modified.or(accessed),
+    }
+}
+
+fn should_enter(entry: &DirEntry, is_volume: bool) -> bool {
     if !entry.file_type().is_dir() {
         return true;
     }
@@ -92,12 +128,7 @@ fn should_enter(entry: &DirEntry, home: &Path) -> bool {
     if entry.depth() > 0 && name.starts_with('.') {
         return false;
     }
-    if entry.depth() == 1
-        && entry.path().parent() == Some(home)
-        && SKIPPED_HOME_FOLDERS
-            .iter()
-            .any(|s| s.eq_ignore_ascii_case(&name))
-    {
+    if entry.depth() == 1 && is_skipped_top_folder(&name, is_volume) {
         return false;
     }
     if name == "node_modules" {
@@ -106,15 +137,35 @@ fn should_enter(entry: &DirEntry, home: &Path) -> bool {
     !PACKAGE_EXTENSIONS.contains(&fsutil::extension(entry.path()).as_str())
 }
 
-fn kind_of(path: &Path) -> FileKind {
+fn is_skipped_top_folder(name: &str, is_volume: bool) -> bool {
+    if is_volume {
+        return guard::is_volume_system_folder(name);
+    }
+    SKIPPED_HOME_FOLDERS
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case(name))
+}
+
+pub(crate) fn kind_of(path: &Path) -> FileKind {
     match fsutil::extension(path).as_str() {
-        "mov" | "mp4" | "m4v" | "mkv" | "avi" | "webm" | "mts" | "braw" | "r3d" => FileKind::Video,
-        "dmg" | "iso" | "img" | "pkg" | "vhd" | "vhdx" | "vmdk" | "qcow2" | "msi" => {
+        "mov" | "mp4" | "m4v" | "mkv" | "avi" | "webm" | "mts" | "m2ts" | "braw" | "r3d"
+        | "wmv" | "flv" | "mpg" | "mpeg" | "3gp" | "prores" => FileKind::Video,
+        "dmg" | "iso" | "img" | "vhd" | "vhdx" | "vmdk" | "qcow2" | "vdi" | "sparseimage" => {
             FileKind::DiskImage
         }
-        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst" => FileKind::Archive,
-        "wav" | "aif" | "aiff" | "flac" | "mp3" | "m4a" => FileKind::Audio,
-        "psd" | "psb" | "tif" | "tiff" | "raw" | "dng" | "cr3" | "nef" | "arw" => FileKind::Image,
+        "pkg" | "mpkg" | "msi" | "msix" | "appx" | "exe" | "appimage" | "deb" | "rpm" | "apk"
+        | "ipa" | "xip" | "flatpakref" | "snap" => FileKind::AppOrInstaller,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst" | "lz4" | "cab" => {
+            FileKind::Archive
+        }
+        "wav" | "aif" | "aiff" | "flac" | "mp3" | "m4a" | "aac" | "ogg" | "opus" | "wma"
+        | "alac" => FileKind::Audio,
+        "psd" | "psb" | "tif" | "tiff" | "raw" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "orf"
+        | "raf" | "jpg" | "jpeg" | "png" | "heic" | "heif" | "gif" | "webp" | "bmp" | "exr" => {
+            FileKind::Image
+        }
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "key" | "pages" | "numbers"
+        | "odt" | "ods" | "odp" | "rtf" | "epub" | "csv" | "txt" => FileKind::Document,
         _ => FileKind::Other,
     }
 }
@@ -162,5 +213,119 @@ mod tests {
         assert!(!result.items[0].protected);
         assert!(result.items[1].protected);
         let _ = fs::remove_dir_all(&home);
+    }
+
+    fn set_times(path: &Path, days_ago: u64) {
+        let when = SystemTime::now() - Duration::from_secs(days_ago * 86_400);
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_times(fs::FileTimes::new().set_accessed(when).set_modified(when))
+            .unwrap();
+    }
+
+    #[test]
+    fn looks_on_another_disk_without_its_system_folders() {
+        let base = fsutil::real_path(&std::env::temp_dir())
+            .join(format!("allclean-large-vol-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let disk = base.join("disk");
+        fs::create_dir_all(&home).unwrap();
+        write(&disk.join("Library/render.mov"), 2_000_000);
+        write(&disk.join("Installers/setup.pkg"), 2_000_000);
+        write(&disk.join("System Volume Information/blob"), 2_000_000);
+        write(&disk.join("$RECYCLE.BIN/old.zip"), 2_000_000);
+        write(&disk.join(".Spotlight-V100/index"), 2_000_000);
+        write(&disk.join("Program Files (x86)/app.exe"), 2_000_000);
+
+        let request = LargeFilesRequest {
+            min_size_bytes: 1_000_000,
+            ..LargeFilesRequest::default()
+        };
+        let root = ScanRoot {
+            path: disk.clone(),
+            kind: scan_root::RootKind::Volume,
+        };
+        let result = find_in(&request, &root, &home, &mut |_| {});
+        let mut names: Vec<&str> = result.items.iter().map(|i| i.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["render.mov", "setup.pkg"]);
+        let pkg = result.items.iter().find(|i| i.name == "setup.pkg").unwrap();
+        assert_eq!(pkg.kind, FileKind::AppOrInstaller);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn refuses_a_root_that_is_not_home_or_a_disk() {
+        let home = std::env::temp_dir().join(format!("allclean-large-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write(&home.join("Downloads/movie.mp4"), 2_000_000);
+        let elsewhere = home.join("Downloads");
+        let request = |root: Option<String>| LargeFilesRequest {
+            min_size_bytes: 1_000_000,
+            home: Some(home.to_string_lossy().into_owned()),
+            root,
+            ..LargeFilesRequest::default()
+        };
+        let text = |p: &Path| Some(p.to_string_lossy().into_owned());
+        assert!(
+            find_large_files(&request(text(&elsewhere)), &mut |_| {})
+                .items
+                .is_empty()
+        );
+        assert!(
+            find_large_files(&request(Some("relative".into())), &mut |_| {})
+                .items
+                .is_empty()
+        );
+        assert_eq!(
+            find_large_files(&request(text(&home)), &mut |_| {})
+                .items
+                .len(),
+            1
+        );
+        assert_eq!(find_large_files(&request(None), &mut |_| {}).items.len(), 1);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn keeps_only_files_unused_for_long_enough() {
+        let home = std::env::temp_dir().join(format!("allclean-large-age-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let old = home.join("Downloads/old.iso");
+        let fresh = home.join("Downloads/fresh.iso");
+        write(&old, 2_000_000);
+        write(&fresh, 2_000_000);
+        set_times(&old, 400);
+        set_times(&fresh, 3);
+        let request = LargeFilesRequest {
+            min_size_bytes: 1_000_000,
+            home: Some(home.to_string_lossy().into_owned()),
+            min_age_days: Some(180),
+            ..LargeFilesRequest::default()
+        };
+        let result = find_large_files(&request, &mut |_| {});
+        let names: Vec<&str> = result.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["old.iso"]);
+        assert!(result.items[0].age_days >= 399);
+        assert_eq!(result.items[0].kind, FileKind::DiskImage);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn kinds_from_extensions() {
+        for (name, kind) in [
+            ("a.MKV", FileKind::Video),
+            ("a.heic", FileKind::Image),
+            ("a.flac", FileKind::Audio),
+            ("a.7z", FileKind::Archive),
+            ("a.vmdk", FileKind::DiskImage),
+            ("a.pdf", FileKind::Document),
+            ("a.msi", FileKind::AppOrInstaller),
+            ("a.AppImage", FileKind::AppOrInstaller),
+            ("a.bin", FileKind::Other),
+            ("noext", FileKind::Other),
+        ] {
+            assert_eq!(kind_of(Path::new(name)), kind, "{name}");
+        }
     }
 }

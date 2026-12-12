@@ -5,7 +5,10 @@ use std::ffi::{CStr, CString, c_char};
 use std::fs;
 use std::path::PathBuf;
 
-use allclean_engine::ffi::{allclean_free_string, allclean_list_volumes, allclean_move_to_trash};
+use allclean_engine::ffi::{
+    ProgressFn, allclean_find_large_files, allclean_free_string, allclean_list_volumes,
+    allclean_move_to_trash,
+};
 
 fn sandbox(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("allclean-disk-{name}-{}", std::process::id()));
@@ -22,6 +25,20 @@ fn call_plain(
     let input = CString::new(json).unwrap();
     unsafe {
         let out = f(input.as_ptr());
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+/// Calls a C function that takes a request and a progress callback.
+fn call_with_progress(
+    f: unsafe extern "C" fn(*const c_char, ProgressFn, *mut std::ffi::c_void) -> *mut c_char,
+    json: &str,
+) -> serde_json::Value {
+    let input = CString::new(json).unwrap();
+    unsafe {
+        let out = f(input.as_ptr(), None, std::ptr::null_mut());
         let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
         allclean_free_string(out);
         serde_json::from_str(&text).unwrap()
@@ -63,4 +80,36 @@ fn a_folder_that_is_not_a_mounted_disk_never_opens_up() {
     assert!(value["done"].as_array().unwrap().is_empty());
     assert!(file.exists());
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn large_files_with_a_root_and_an_age() {
+    let home = sandbox("large-root");
+    let installer = home.join("Downloads/setup.msi");
+    fs::create_dir_all(installer.parent().unwrap()).unwrap();
+    fs::write(&installer, vec![1u8; 2_000_000]).unwrap();
+    let request = |extra: serde_json::Value| {
+        let mut base = serde_json::json!({
+            "home": home.to_string_lossy(),
+            "minSizeBytes": 1_000_000,
+        });
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        base.to_string()
+    };
+    let found = call_with_progress(allclean_find_large_files, &request(serde_json::json!({})));
+    assert_eq!(found["items"][0]["kind"], "appOrInstaller");
+    assert!(found["items"][0]["modified"].is_number());
+
+    let elsewhere = serde_json::json!({ "root": home.join("Downloads").to_string_lossy() });
+    let refused = call_with_progress(allclean_find_large_files, &request(elsewhere));
+    assert_eq!(refused["items"].as_array().unwrap().len(), 0);
+
+    let too_new = call_with_progress(
+        allclean_find_large_files,
+        &request(serde_json::json!({ "minAgeDays": 30 })),
+    );
+    assert_eq!(too_new["items"].as_array().unwrap().len(), 0);
+    let _ = fs::remove_dir_all(&home);
 }

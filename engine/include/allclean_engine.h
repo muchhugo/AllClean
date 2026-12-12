@@ -41,7 +41,8 @@ char *allclean_scan_cancellable(const char *request_json, allclean_progress_fn p
 // returns an AppsResult. Blocks; call it off the main thread.
 char *allclean_list_apps(const char *request_json, allclean_progress_fn progress, void *context);
 
-// Finds big files in the home folder. request_json is a LargeFilesRequest; returns a
+// Finds big files in the home folder, or on another mounted disk given as "root".
+// request_json is a LargeFilesRequest; returns a
 // LargeFilesResult. Blocks; call it off the main thread.
 char *allclean_find_large_files(const char *request_json, allclean_progress_fn progress, void *context);
 
