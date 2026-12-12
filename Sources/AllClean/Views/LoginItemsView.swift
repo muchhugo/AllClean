@@ -32,7 +32,8 @@ struct LoginItemsView: View {
                                         "Por ahora solo está disponible en macOS."),
                           retry: { startup.load() })
             } else if startup.phase != .loaded || startup.items.isEmpty {
-                ToolState(phase: startup.phase, progress: "",
+                // The page reads the items as soon as it opens, so "not read yet" shows as loading.
+                ToolState(phase: startup.phase == .idle ? .loading : startup.phase, progress: "",
                           idleText: tr("Lendo os itens de login…", "Reading the login items…",
                                        "Leyendo los elementos de inicio…"),
                           emptyText: tr("Nada abre sozinho além do que os Ajustes do Sistema mostram.",

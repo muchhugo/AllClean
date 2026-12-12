@@ -45,7 +45,8 @@ struct BranchesView: View {
                                       "Install the Xcode command line tools, then refresh.",
                                       "Instala las herramientas de línea de comandos de Xcode y actualiza."))
             } else if !showsLists {
-                ToolState(phase: git.phase, progress: "",
+                // The page reads the repositories as soon as it opens, so "not read yet" shows as loading.
+                ToolState(phase: git.phase == .idle ? .loading : git.phase, progress: "",
                           idleText: tr("Lendo os repositórios…", "Reading the repositories…", "Leyendo los repositorios…"),
                           emptyText: "", retry: { git.load() })
             } else {
