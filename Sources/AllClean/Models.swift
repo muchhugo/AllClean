@@ -85,6 +85,8 @@ struct FoundItem: Identifiable, Hashable {
     var gitRepo: URL? = nil
     /// The `.app` that owns the item, so the list can show its icon.
     var appIcon: String? = nil
+    /// Why a place is worth a look before it goes, shown in place of its path.
+    var note: String? = nil
 
     var displayPath: String { Fmt.tildePath(url.path) }
 }

@@ -213,11 +213,20 @@ struct ItemRow: View {
                 Text(item.name)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
-                Text(item.displayPath)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if let note = item.note {
+                    // A place worth a look says why in place of its path.
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help(note)
+                } else {
+                    Text(item.displayPath)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
 
             Spacer(minLength: Space.s)
