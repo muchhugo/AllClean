@@ -81,7 +81,7 @@ impl Root {
         let (chosen, chosen_size) = self.disk_map.chosen_total();
         let bar = (self.disk_map.phase == Phase::Loaded).then(|| {
             self.action_bar(
-                format!("{} · {}", i18n::selected(chosen), i18n::bytes(chosen_size)),
+                i18n::selected_size(chosen, chosen_size),
                 Some(self.cleanup_hint()),
                 chosen > 0 && !self.trashing,
                 Confirm::DiskMap,

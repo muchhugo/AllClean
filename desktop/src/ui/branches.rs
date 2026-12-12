@@ -410,12 +410,16 @@ impl Root {
 
     fn worktrees_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.branches.chosen_worktrees().count();
-        let summary = i18n::count(
-            count,
-            ("selecionado", "selecionados"),
-            ("selected", "selected"),
-            ("seleccionado", "seleccionados"),
-        );
+        let summary = if count == 0 {
+            i18n::nothing_selected()
+        } else {
+            i18n::count(
+                count,
+                ("selecionado", "selecionados"),
+                ("selected", "selected"),
+                ("seleccionado", "seleccionados"),
+            )
+        };
         let dirty = self.branches.chosen_dirty();
         let detail = if dirty > 0 {
             tr(
@@ -443,12 +447,16 @@ impl Root {
     fn branches_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.branches.chosen_branches().count();
         let enabled = count > 0 && !self.branches.deleting;
-        let summary = i18n::count(
-            count,
-            ("selecionada", "selecionadas"),
-            ("selected", "selected"),
-            ("seleccionada", "seleccionadas"),
-        );
+        let summary = if count == 0 {
+            i18n::nothing_selected()
+        } else {
+            i18n::count(
+                count,
+                ("selecionada", "selecionadas"),
+                ("selected", "selected"),
+                ("seleccionada", "seleccionadas"),
+            )
+        };
         floating_bar(
             summary,
             Some(tr(

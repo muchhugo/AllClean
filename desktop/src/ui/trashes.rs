@@ -73,7 +73,11 @@ impl Root {
                 ("selected", "selected"),
                 ("seleccionada", "seleccionadas"),
             );
-            let summary = format!("{chosen} · {}", i18n::bytes(size));
+            let summary = if bins == 0 {
+                i18n::nothing_selected()
+            } else {
+                format!("{chosen} · {}", i18n::bytes(size))
+            };
             floating_bar(
                 summary,
                 Some(tr(

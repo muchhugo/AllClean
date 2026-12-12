@@ -78,7 +78,7 @@ impl Root {
         let (chosen, chosen_size) = self.dupes.chosen_total();
         let bar = (self.dupes.phase == Phase::Loaded && !rows.is_empty()).then(|| {
             self.action_bar(
-                format!("{} · {}", i18n::selected(chosen), i18n::bytes(chosen_size)),
+                i18n::selected_size(chosen, chosen_size),
                 Some(self.cleanup_hint()),
                 chosen > 0 && !self.trashing,
                 Confirm::Duplicates,

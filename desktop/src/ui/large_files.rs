@@ -85,7 +85,7 @@ impl Root {
         let (chosen, chosen_size) = self.large.chosen_total();
         let bar = (self.large.phase == Phase::Loaded && visible > 0).then(|| {
             self.action_bar(
-                format!("{} · {}", i18n::selected(chosen), i18n::bytes(chosen_size)),
+                i18n::selected_size(chosen, chosen_size),
                 Some(self.cleanup_hint()),
                 chosen > 0 && !self.trashing,
                 Confirm::LargeFiles,

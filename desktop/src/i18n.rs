@@ -96,6 +96,20 @@ pub fn selected(count: usize) -> String {
 }
 
 /// "Sem uso há 3 meses", or plain words for today and one day, where counting reads oddly.
+/// The action bar's line before anything is ticked: words, not "0 selected · 0 bytes".
+pub fn nothing_selected() -> String {
+    tr("Nada selecionado", "Nothing selected", "Nada seleccionado")
+}
+
+/// The action bar's line: "3 selecionados · 1,2 GB", or [`nothing_selected`].
+pub fn selected_size(count: usize, size: u64) -> String {
+    if count == 0 {
+        nothing_selected()
+    } else {
+        format!("{} · {}", selected(count), bytes(size))
+    }
+}
+
 pub fn age(days: i64) -> String {
     match days {
         ..=0 => tr("Usado hoje", "Used today", "Usado hoy"),
@@ -232,7 +246,10 @@ mod tests {
         for days in [0, 1] {
             let text = age(days);
             assert!(!text.contains(" 0 ") && !text.contains("1 dias"), "{text}");
-            assert!(!text.contains("1 days") && !text.contains("1 días"), "{text}");
+            assert!(
+                !text.contains("1 days") && !text.contains("1 días"),
+                "{text}"
+            );
         }
     }
 

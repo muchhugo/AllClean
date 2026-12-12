@@ -220,7 +220,7 @@ impl Root {
         let (chosen, chosen_size) = self.chosen_in(category);
         let bar = (!all.is_empty()).then(|| {
             self.action_bar(
-                format!("{} · {}", i18n::selected(chosen), i18n::bytes(chosen_size)),
+                i18n::selected_size(chosen, chosen_size),
                 Some(self.cleanup_hint()),
                 chosen > 0 && !self.trashing,
                 Confirm::Items,
