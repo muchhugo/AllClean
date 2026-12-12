@@ -6,8 +6,8 @@
 //! through the C functions in [`ffi`]. A Windows or Linux interface can call
 //! the same functions later.
 //!
-//! The scan only reads. The one function that changes the disk is
-//! [`move_to_trash`], and it never deletes anything for good.
+//! The scan only reads. The functions that change the disk are [`move_to_trash`]
+//! (which deletes for good only when the person chose it) and [`empty_trashes`].
 
 pub mod apps;
 pub mod catalog;
@@ -29,6 +29,7 @@ pub mod uninstaller;
 pub mod volumes;
 
 pub mod orphans;
+pub mod trashes;
 #[cfg(windows)]
 pub mod winreg;
 
@@ -41,3 +42,4 @@ pub use scanner::{has_full_disk_access, scan, scan_cancellable};
 pub use trash_ops::move_to_trash;
 pub use uninstaller::list_apps;
 pub use volumes::list_volumes;
+pub use trashes::{empty_trashes, list_trashes};

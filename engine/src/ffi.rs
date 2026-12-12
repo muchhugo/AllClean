@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::catalog;
 use crate::l10n::Lang;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
+use crate::trashes::{EmptyTrashesRequest, TrashesRequest};
 use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
 
 /// Called with a short path while a scan runs, on the scanning thread.
@@ -292,5 +293,34 @@ pub unsafe extern "C" fn allclean_find_duplicates(
             &mut report,
             flag,
         )))
+    })
+}
+
+/// Lists the Trash folders (Recycle Bins on Windows) with size and item count.
+/// `request_json` is a TrashesRequest. Returns a TrashesResult, or `{"error": "..."}`.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_list_trashes(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: TrashesRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::list_trashes(&request)))
+    })
+}
+
+/// Empties the chosen Trash folders for good. `request_json` is an EmptyTrashesRequest whose
+/// ids come from [`allclean_list_trashes`]; any other id is refused. Returns an EmptyTrashesResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_empty_trashes(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: EmptyTrashesRequest =
+            serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::empty_trashes(&request)))
     })
 }
