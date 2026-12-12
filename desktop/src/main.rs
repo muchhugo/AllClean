@@ -36,8 +36,12 @@ struct Main {
 
 impl Global for Main {}
 
+/// Started with the computer: wait in the tray instead of opening the window.
+pub const BACKGROUND_FLAG: &str = "--background";
+
 fn main() {
     log::init();
+    let background = std::env::args().skip(1).any(|arg| arg == BACKGROUND_FLAG);
     // HTTPS for the update check uses rustls with ring: it builds for every
     // target without extra tools. The check only reads a public version number.
     #[allow(deprecated)]
@@ -45,7 +49,7 @@ fn main() {
 
     gpui_platform::application()
         .with_assets(Assets)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             ui::bind_keys(cx);
             input::bind_keys(cx);
             // The scan animation and spinners stand still when the system asks for less motion.
@@ -79,8 +83,12 @@ fn main() {
             })
             .detach();
 
-            show_window(cx);
-            cx.activate(true);
+            // Without a tray icon there would be no way back to a hidden window.
+            let in_tray = cx.global::<Main>().root.read(cx).tray_running();
+            if !(background && in_tray) {
+                show_window(cx);
+                cx.activate(true);
+            }
         });
 }
 
