@@ -166,7 +166,7 @@ final class DiskMapModel: ObservableObject {
         }
         for path in done { selection[path] = nil }
         // Keep only the part of the trail that still exists.
-        let reachable = breadcrumb.count - 1
+        let reachable = max(0, breadcrumb.count - 1)
         if reachable < trail.count { trail = Array(trail.prefix(reachable)) }
         AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
     }
