@@ -84,17 +84,52 @@ fn main() {
     println!("cargo:rustc-env=ALLCLEAN_ENGINE_VERSION={engine_version}");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        let icon = "../packaging/windows/allclean.ico";
-        println!("cargo:rerun-if-changed={icon}");
-        let mut res = winresource::WindowsResource::new();
-        res.set_icon(icon)
-            .set("ProductName", "AllClean")
-            .set("FileDescription", "AllClean")
-            .set("CompanyName", "Hugo Masuk")
-            .set("LegalCopyright", "MIT License");
-        if let Err(error) = res.compile() {
-            // Cross builds without a resource compiler still work, just without the icon.
-            println!("cargo:warning=no Windows resources: {error}");
+        windows_resources(version.trim());
+    }
+}
+
+/// The icon and the details Windows shows in the file's Properties › Details tab.
+fn windows_resources(version: &str) {
+    let numbers: Vec<u64> = version
+        .split('.')
+        .map(|part| part.parse().expect("VERSION must look like 1.2.3"))
+        .collect();
+    assert!(numbers.len() == 3, "VERSION must look like 1.2.3");
+    assert!(
+        numbers.iter().all(|n| *n <= 0xFFFF),
+        "VERSION parts must fit Windows' 16 bits"
+    );
+    let packed = numbers[0] << 48 | numbers[1] << 32 | numbers[2] << 16;
+
+    let icon = "../packaging/windows/allclean.ico";
+    println!("cargo:rerun-if-changed={icon}");
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon(icon)
+        // English (United States), the language of the strings below.
+        .set_language(0x0409)
+        .set_version_info(winresource::VersionInfo::FILEVERSION, packed)
+        .set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed)
+        .set("ProductName", "AllClean")
+        .set("FileDescription", "AllClean")
+        .set(
+            "Comments",
+            "Finds caches and leftovers and moves only what you choose to the Trash.",
+        )
+        .set("CompanyName", "Hugo Masuk")
+        .set(
+            "LegalCopyright",
+            "Copyright \u{a9} 2026 Hugo Masuk. MIT License.",
+        )
+        .set("InternalName", "allclean")
+        .set("OriginalFilename", "allclean.exe")
+        .set("FileVersion", version)
+        .set("ProductVersion", version);
+    if let Err(error) = res.compile() {
+        // The release build (MSVC on Windows) must carry them; a cross build without a
+        // resource compiler still works, just without the icon and the details.
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            panic!("could not add the Windows resources: {error}");
         }
+        println!("cargo:warning=no Windows resources: {error}");
     }
 }
