@@ -4,7 +4,8 @@ use std::ops::Range;
 
 use allclean_engine::{Category, Item, TagKind};
 use gpui::{
-    Context, FontWeight, IntoElement, Role, SharedString, Window, div, prelude::*, px, uniform_list,
+    AnyElement, Context, FontWeight, IntoElement, Role, SharedString, Window, div, img, prelude::*,
+    px, uniform_list,
 };
 
 use crate::app::{
@@ -12,11 +13,13 @@ use crate::app::{
     trash_name,
 };
 use crate::i18n::{self, tr};
-use crate::theme::{Theme, space, text_size};
+use crate::theme::{Theme, radius, space, text_size};
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 
 pub const ROW_HEIGHT: f32 = 52.0;
+/// Side of the app picture on each row.
+const ITEM_ICON: f32 = 28.0;
 /// Width of the search field above a list.
 const SEARCH_WIDTH: f32 = 260.0;
 pub const SIZE_COLUMN: f32 = 86.0;
@@ -281,6 +284,7 @@ impl Root {
                     move |this, _, _, cx| this.set_selected(&path, !checked, cx)
                 })),
             )
+            .child(self.item_icon(item, theme))
             .child(
                 div()
                     .flex_1()
@@ -350,6 +354,26 @@ impl Root {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.protect(&path, &name, cx))),
             )
+    }
+
+    /// The picture of the app that owns the item, or the item's kind when there is none.
+    fn item_icon(&self, item: &Item, theme: &Theme) -> AnyElement {
+        let glyph = category_icon(item.category);
+        let tint = theme.tint(item.category);
+        let generic = move || kit::icon_tile(glyph, tint, ITEM_ICON).into_any_element();
+        match item
+            .app_icon
+            .as_deref()
+            .and_then(|path| self.app_icons.get(path))
+        {
+            Some(source) => img(source)
+                .size(px(ITEM_ICON))
+                .flex_none()
+                .rounded(px(radius::CONTROL - 2.0))
+                .with_fallback(generic)
+                .into_any_element(),
+            None => generic(),
+        }
     }
 
     /// The bar that floats at the bottom of a list with the count and the Trash button.

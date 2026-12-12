@@ -18,6 +18,7 @@ use gpui::{
     UniformListScrollHandle, Window,
 };
 
+use crate::app_icons::AppIcons;
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
 use crate::settings::{Appearance, Language, Settings};
@@ -121,6 +122,7 @@ pub struct Root {
     scan_cancel: Option<Arc<AtomicBool>>,
 
     pub chart_hover: Option<ChartHover>,
+    pub app_icons: AppIcons,
 
     pub filter: Filter,
     pub search: Entity<TextInput>,
@@ -213,6 +215,7 @@ impl Root {
             scan_generation: 0,
             scan_cancel: None,
             chart_hover: None,
+            app_icons: AppIcons::default(),
             filter: Filter::All,
             search,
             pattern,
@@ -369,6 +372,7 @@ impl Root {
                             .map(|i| i.path.clone())
                             .collect();
                         this.items = result.items;
+                        this.load_app_icons(cx);
                         this.last_scan = Some(SystemTime::now());
                         this.last_scan_secs = started.elapsed().as_secs_f64().round() as u64;
                     }

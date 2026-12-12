@@ -5,6 +5,7 @@
 //! shared Rust engine (`allclean_engine`), the same one the Mac app uses.
 
 mod app;
+mod app_icons;
 mod assets;
 mod i18n;
 mod input;
