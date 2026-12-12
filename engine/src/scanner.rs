@@ -10,9 +10,11 @@ use crate::apps::{self, InstalledApps};
 use crate::catalog;
 use crate::fsutil::{self, children, is_real_dir};
 use crate::git;
+use crate::guard::Guard;
 use crate::l10n::Lang;
 use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
 use crate::options::Exclusions;
+use crate::orphans;
 
 const MIN_SIZE: u64 = 1_000_000;
 
@@ -100,13 +102,15 @@ pub fn scan_cancellable(
         "Carpetas de proyectos",
     );
     s.scan_developer_folders();
+    s.phase(
+        "Restos de apps removidos",
+        "Leftovers from removed apps",
+        "Restos de apps eliminadas",
+    );
     if cfg!(target_os = "macos") {
-        s.phase(
-            "Restos de apps removidos",
-            "Leftovers from removed apps",
-            "Restos de apps eliminadas",
-        );
         s.scan_orphans();
+    } else {
+        s.scan_orphans_elsewhere();
     }
     s.phase("Lixo do sistema", "System junk", "Basura del sistema");
     s.scan_system_junk();
@@ -140,6 +144,8 @@ struct Add<'a> {
     git_repo: Option<&'a Path>,
     /// The owning app, by name or bundle id, for its icon.
     app: Option<&'a str>,
+    /// Listed for information only; never moved.
+    read_only: bool,
 }
 
 struct Scanner<'r, 'p> {
@@ -265,9 +271,11 @@ impl Scanner<'_, '_> {
             safe_cache: opts.cache,
             preselect: opts
                 .preselect
-                .unwrap_or(opts.cache || (opts.app_gone && age >= 30) || age >= 90),
+                .unwrap_or(opts.cache || (opts.app_gone && age >= 30) || age >= 90)
+                && !opts.read_only,
             git_repo: opts.git_repo.map(|p| p.to_string_lossy().into_owned()),
             app_icon: opts.app.and_then(|a| self.apps.icon_for(a)),
+            read_only: opts.read_only,
         });
     }
 
@@ -390,6 +398,35 @@ impl Scanner<'_, '_> {
                     },
                 );
             }
+        }
+    }
+
+    /// Windows and Linux: folders in the person's app data whose app is gone. Only ones
+    /// the Trash may take are offered; folders shared by all users are listed read-only.
+    fn scan_orphans_elsewhere(&mut self) {
+        let guard = Guard::new(
+            Exclusions::new(&self.req.rules, &self.home),
+            &self.home,
+            &self.temp,
+        );
+        let system_wide = self.req.home.is_none();
+        for found in orphans::find(&self.home, &self.apps, system_wide) {
+            let read_only = found.place.is_read_only();
+            if (!read_only && !guard.allows(&found.path)) || self.apps.is_running(&found.app) {
+                continue;
+            }
+            self.add(
+                &found.path,
+                found.display_name(self.lang),
+                Category::Orphans,
+                Add {
+                    app_gone: true,
+                    min_days: 30,
+                    preselect: (!found.place.is_cache()).then_some(false),
+                    read_only,
+                    ..Add::default()
+                },
+            );
         }
     }
 

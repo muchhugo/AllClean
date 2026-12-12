@@ -28,6 +28,10 @@ pub mod trash_ops;
 pub mod uninstaller;
 pub mod volumes;
 
+pub mod orphans;
+#[cfg(windows)]
+pub mod winreg;
+
 pub use disk_map::{disk_map, disk_map_cancellable};
 pub use duplicates::{find_duplicates, find_duplicates_cancellable};
 pub use l10n::Lang;

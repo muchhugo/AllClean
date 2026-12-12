@@ -105,6 +105,9 @@ pub struct Item {
     /// Only ever read for its picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_icon: Option<String>,
+    /// Shown so the person knows, but outside the places AllClean may change: never moved.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
