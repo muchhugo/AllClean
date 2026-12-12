@@ -125,9 +125,9 @@ final class ToolsModel: ObservableObject {
             AppModel.shared.toast = AppModel.trashMessage(freed: freed, notMoved: notMoved)
         } else {
             AppModel.shared.toast = tr(
-                "O \(app.name) não pôde ir para a Lixeira. Apps instalados pelo sistema ou por outro usuário pedem que você use o Finder.",
-                "\(app.name) couldn't be moved to the Trash. Apps installed by the system or another user need the Finder.",
-                "No se pudo mover \(app.name) a la Papelera. Para las apps instaladas por el sistema o por otro usuario, usa el Finder.")
+                "Não deu para remover o \(app.name). Apps instalados pelo sistema ou por outro usuário pedem que você use o Finder.",
+                "\(app.name) couldn't be removed. Apps installed by the system or another user need the Finder.",
+                "No se pudo quitar \(app.name). Para las apps instaladas por el sistema o por otro usuario, usa el Finder.")
             loadApps()
         }
     }

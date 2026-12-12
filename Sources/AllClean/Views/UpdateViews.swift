@@ -107,9 +107,9 @@ struct AboutView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
-            Text(tr("Limpador de Mac de código aberto. Tudo que sai vai para a Lixeira.",
-                    "Open source Mac cleaner. Everything it removes goes to the Trash.",
-                    "Limpiador de Mac de código abierto. Todo lo que borra va a la Papelera."))
+            Text(tr("Limpador de Mac de código aberto. Nada sai sem você confirmar.",
+                    "Open source Mac cleaner. Nothing goes without your OK.",
+                    "Limpiador de Mac de código abierto. Nada se va sin que lo confirmes."))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
             VStack(spacing: Space.xs) {

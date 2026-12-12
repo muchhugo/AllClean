@@ -50,21 +50,22 @@ struct CategoryListView: View {
         .overlay(alignment: .bottom) { actionBar }
         .navigationTitle(category.title)
         .confirmationDialog(
-            tr("Mover \(chosen.count) itens à Lixeira?", "Move \(chosen.count) items to the Trash?",
-               "¿Mover \(chosen.count) elementos a la Papelera?"),
+            Removal.confirmTitle(count: chosen.count, noun: .items),
             isPresented: $confirming,
             titleVisibility: .visible
         ) {
-            Button(tr("Mover \(Fmt.bytes(chosenSize)) à Lixeira", "Move \(Fmt.bytes(chosenSize)) to the Trash",
-                      "Mover \(Fmt.bytes(chosenSize)) a la Papelera"),
-                   role: .destructive) {
+            Button(Removal.confirmButton(size: chosenSize), role: Removal.confirmRole) {
                 model.moveToTrash(chosen)
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
-            Text(tr("Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder. O espaço em disco será liberado quando a Lixeira for esvaziada.",
-                    "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied.",
-                    "Los elementos seleccionados se moverán a la Papelera. Puedes restaurarlos desde el Finder. El espacio en disco se libera cuando se vacía la Papelera."))
+            Text(Removal.isPermanent
+                 ? tr("Os itens selecionados serão apagados agora, sem passar pela Lixeira. Não dá para desfazer.",
+                      "The selected items will be deleted now, skipping the Trash. This can't be undone.",
+                      "Los elementos seleccionados se borrarán ahora, sin pasar por la Papelera. No se puede deshacer.")
+                 : tr("Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder. O espaço em disco será liberado quando a Lixeira for esvaziada.",
+                      "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied.",
+                      "Los elementos seleccionados se moverán a la Papelera. Puedes restaurarlos desde el Finder. El espacio en disco se libera cuando se vacía la Papelera."))
         }
     }
 
@@ -136,9 +137,7 @@ struct CategoryListView: View {
                     }
                     .font(.headline)
                     .monospacedDigit()
-                    Text(tr("Vai para a Lixeira. Dá para restaurar pelo Finder.",
-                            "Goes to the Trash. You can restore it from the Finder.",
-                            "Va a la Papelera. Puedes restaurarlo desde el Finder."))
+                    Text(Removal.hint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -151,7 +150,7 @@ struct CategoryListView: View {
                             SweepingBroom(size: 16)
                         }
                         Text(model.isCleaning ? tr("Limpando…", "Cleaning…", "Limpiando…")
-                                              : tr("Mover à Lixeira…", "Move to Trash…", "Mover a la Papelera…"))
+                                              : Removal.barButton)
                     }
                     .padding(.horizontal, Space.xs)
                 }

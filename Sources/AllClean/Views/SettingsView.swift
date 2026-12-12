@@ -26,11 +26,58 @@ struct SettingsView: View {
     }
 }
 
+/// Where cleaned things go: the Trash (the default) or deleted at once. Turning on "delete for
+/// good" asks first; turning it off doesn't. The same choice as "When cleaning" on Windows and Linux.
+struct CleanupModeSection: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var askingDeleteForGood = false
+
+    private var deleteMode: Binding<Bool> {
+        Binding(get: { settings.deleteForGood },
+                set: { wanted in
+                    if wanted { askingDeleteForGood = true } else { settings.deleteForGood = false }
+                })
+    }
+
+    var body: some View {
+        Section {
+            Picker(tr("Ao limpar", "When cleaning", "Al limpiar"), selection: deleteMode) {
+                Text(tr("Mandar para a Lixeira", "Move to the Trash", "Mover a la Papelera")).tag(false)
+                Text(tr("Apagar para sempre", "Delete for good", "Borrar para siempre")).tag(true)
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        } header: {
+            Text(tr("Ao limpar", "When cleaning", "Al limpiar"))
+        } footer: {
+            Text(settings.deleteForGood
+                 ? tr("Libera o espaço na hora, mas não dá para desfazer. O que está em Nunca apagar continua protegido.",
+                      "Frees the space right away, but it can't be undone. Everything in Never delete stays protected.",
+                      "Libera el espacio al momento, pero no se puede deshacer. Lo que está en Nunca borrar sigue protegido.")
+                 : tr("Dá para restaurar tudo pelo Finder. O espaço volta quando você esvaziar a Lixeira.",
+                      "You can restore everything from the Finder. The space comes back when you empty the Trash.",
+                      "Puedes restaurarlo todo desde el Finder. El espacio vuelve cuando vacías la Papelera."))
+        }
+        .alert(tr("Apagar para sempre ao limpar?", "Delete for good when cleaning?", "¿Borrar para siempre al limpiar?"),
+               isPresented: $askingDeleteForGood) {
+            Button(tr("Apagar para sempre", "Delete for good", "Borrar para siempre"), role: .destructive) {
+                settings.deleteForGood = true
+            }
+            Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
+        } message: {
+            Text(tr("Daqui em diante, o que você limpar não passa pela Lixeira e não dá para desfazer. Cada limpeza ainda pede confirmação.",
+                    "From now on, what you clean skips the Trash and can't be undone. Every cleanup still asks first.",
+                    "A partir de ahora, lo que limpies no pasa por la Papelera y no se puede deshacer. Cada limpieza sigue pidiendo confirmación."))
+        }
+    }
+}
+
 struct GeneralSettings: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         Form {
+            CleanupModeSection()
             Section(tr("Aparência", "Appearance", "Apariencia")) {
                 Picker(tr("Tema", "Theme", "Tema"), selection: $settings.appearance) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
@@ -142,9 +189,9 @@ struct ProtectionSettings: View {
             } header: {
                 Text(tr("Nunca apagar", "Never delete", "Nunca borrar"))
             } footer: {
-                Text(tr("O AllClean pula tudo que estiver aqui e também se recusa a mover esses itens para a Lixeira.",
-                        "AllClean skips everything listed here and also refuses to move these items to the Trash.",
-                        "AllClean omite todo lo que esté aquí y también se niega a mover estos elementos a la Papelera."))
+                Text(tr("O AllClean pula tudo que estiver aqui e se recusa a remover esses itens.",
+                        "AllClean skips everything listed here and refuses to remove these items.",
+                        "AllClean omite todo lo que esté aquí y se niega a quitar estos elementos."))
             }
 
             Section(tr("Proteções automáticas", "Automatic protections", "Protecciones automáticas")) {
@@ -159,9 +206,6 @@ struct ProtectionSettings: View {
                 Toggle(tr("Pular caches de apps abertos agora", "Skip caches of apps that are open",
                           "Omitir cachés de apps abiertas ahora"),
                        isOn: $settings.skipRunningApps)
-                LabeledContent(tr("Ao limpar", "When cleaning", "Al limpiar")) {
-                    Text(tr("Sempre vai para a Lixeira", "Always goes to the Trash", "Siempre va a la Papelera"))
-                }
             }
 
             Section {

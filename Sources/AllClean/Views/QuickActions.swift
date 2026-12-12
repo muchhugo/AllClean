@@ -28,9 +28,13 @@ struct QuickActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             if confirming {
-                Text(tr("Mover \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) para a Lixeira? Os apps criam de novo quando precisarem.",
-                        "Move \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) to the Trash? Apps recreate them when needed.",
-                        "¿Mover \(model.safeCaches.count) cachés (\(Fmt.bytes(safeSize))) a la Papelera? Las apps las vuelven a crear cuando las necesitan."))
+                Text(Removal.isPermanent
+                     ? tr("Apagar \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) para sempre? Os apps criam de novo quando precisarem.",
+                          "Delete \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) for good? Apps recreate them when needed.",
+                          "¿Borrar \(model.safeCaches.count) cachés (\(Fmt.bytes(safeSize))) para siempre? Las apps las vuelven a crear cuando las necesitan.")
+                     : tr("Mover \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) para a Lixeira? Os apps criam de novo quando precisarem.",
+                          "Move \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) to the Trash? Apps recreate them when needed.",
+                          "¿Mover \(model.safeCaches.count) cachés (\(Fmt.bytes(safeSize))) a la Papelera? Las apps las vuelven a crear cuando las necesitan."))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -38,7 +42,7 @@ struct QuickActions: View {
                         .secondaryButton()
                         .keyboardShortcut(.cancelAction)
                     Spacer()
-                    Button(tr("Mover para a Lixeira", "Move to Trash", "Mover a la Papelera")) {
+                    Button(Removal.shortButton) {
                         model.moveToTrash(model.safeCaches)
                         confirming = false
                     }

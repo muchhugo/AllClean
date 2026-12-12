@@ -173,16 +173,18 @@ struct UninstallerView: View {
             titleVisibility: .visible,
             presenting: pending
         ) { app in
-            Button(tr("Mover \(Fmt.bytes(app.total)) à Lixeira", "Move \(Fmt.bytes(app.total)) to the Trash",
-                      "Mover \(Fmt.bytes(app.total)) a la Papelera"),
-                   role: .destructive) {
+            Button(Removal.confirmButton(size: app.total), role: .destructive) {
                 tools.uninstall(app)
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: { app in
-            Text(tr("O app e \(app.leftovers.count) itens da Biblioteca vão para a Lixeira. Você pode restaurá-los pelo Finder.",
-                    "The app and \(app.leftovers.count) Library items go to the Trash. You can restore them from the Finder.",
-                    "La app y \(app.leftovers.count) elementos de la Biblioteca van a la Papelera. Puedes restaurarlos desde el Finder."))
+            Text(Removal.isPermanent
+                 ? tr("O app e \(app.leftovers.count) itens da Biblioteca são apagados na hora, sem passar pela Lixeira. Não dá para desfazer.",
+                      "The app and \(app.leftovers.count) Library items are deleted right away, skipping the Trash. This can't be undone.",
+                      "La app y \(app.leftovers.count) elementos de la Biblioteca se borran al momento, sin pasar por la Papelera. No se puede deshacer.")
+                 : tr("O app e \(app.leftovers.count) itens da Biblioteca vão para a Lixeira. Você pode restaurá-los pelo Finder.",
+                      "The app and \(app.leftovers.count) Library items go to the Trash. You can restore them from the Finder.",
+                      "La app y \(app.leftovers.count) elementos de la Biblioteca van a la Papelera. Puedes restaurarlos desde el Finder."))
         }
     }
 }

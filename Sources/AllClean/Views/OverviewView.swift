@@ -41,19 +41,21 @@ struct OverviewView: View {
         .animation(.smooth(duration: 0.35), value: model.isScanning)
         .navigationTitle(tr("Visão geral", "Overview", "Visión general"))
         .confirmationDialog(
-            tr("Mover \(model.safeCaches.count) caches à Lixeira?", "Move \(model.safeCaches.count) caches to the Trash?",
-               "¿Mover \(model.safeCaches.count) cachés a la Papelera?"),
+            Removal.confirmTitle(count: model.safeCaches.count, noun: .caches),
             isPresented: $confirmingSafeCaches, titleVisibility: .visible
         ) {
-            Button(tr("Mover \(Fmt.bytes(safeSize)) à Lixeira", "Move \(Fmt.bytes(safeSize)) to the Trash",
-                      "Mover \(Fmt.bytes(safeSize)) a la Papelera"), role: .destructive) {
+            Button(Removal.confirmButton(size: safeSize), role: Removal.confirmRole) {
                 model.moveToTrash(model.safeCaches)
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
-            Text(tr("Os apps criam esses caches de novo quando precisarem. Você pode restaurar tudo pelo Finder.",
-                    "Apps build these caches again when they need them. You can restore everything from the Finder.",
-                    "Las apps vuelven a crear estas cachés cuando las necesitan. Puedes restaurarlo todo desde el Finder."))
+            Text(Removal.isPermanent
+                 ? tr("Os apps criam esses caches de novo quando precisarem. Eles são apagados sem passar pela Lixeira.",
+                      "Apps build these caches again when they need them. They are deleted without going to the Trash.",
+                      "Las apps vuelven a crear estas cachés cuando las necesitan. Se borran sin pasar por la Papelera.")
+                 : tr("Os apps criam esses caches de novo quando precisarem. Você pode restaurar tudo pelo Finder.",
+                      "Apps build these caches again when they need them. You can restore everything from the Finder.",
+                      "Las apps vuelven a crear estas cachés cuando las necesitan. Puedes restaurarlo todo desde el Finder."))
         }
     }
 
@@ -195,9 +197,13 @@ struct OverviewView: View {
                     .keyboardShortcut("r", modifiers: .command)
                 }
                 .padding(.top, Space.s)
-                Text(tr("Tudo vai para a Lixeira, e você pode desfazer pelo Finder.",
-                        "Everything goes to the Trash, and you can undo it from the Finder.",
-                        "Todo va a la Papelera, y puedes deshacerlo desde el Finder."))
+                Text(Removal.isPermanent
+                     ? tr("A limpeza apaga na hora, sem passar pela Lixeira. Dá para mudar isso nos Ajustes.",
+                          "Cleaning deletes right away, skipping the Trash. You can change this in Settings.",
+                          "La limpieza borra al momento, sin pasar por la Papelera. Puedes cambiarlo en Ajustes.")
+                     : tr("Tudo vai para a Lixeira, e você pode desfazer pelo Finder.",
+                          "Everything goes to the Trash, and you can undo it from the Finder.",
+                          "Todo va a la Papelera, y puedes deshacerlo desde el Finder."))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }

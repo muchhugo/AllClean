@@ -41,7 +41,7 @@ struct AppDetailView: View {
         .confirmationDialog(dialogTitle, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                             titleVisibility: .visible, presenting: asking) { kind in
             if let app {
-                Button(confirmLabel(kind, app), role: kind == .data ? .destructive : nil) {
+                Button(confirmLabel(kind, app), role: kind == .data || Removal.isPermanent ? .destructive : nil) {
                     tools.clear(kind, of: app)
                 }
             }
@@ -184,12 +184,19 @@ struct AppDetailView: View {
 
     private func confirmLabel(_ kind: ToolsModel.ClearKind, _ app: Engine.InstalledApp) -> String {
         let size = kind == .cache ? (app.cacheSize ?? 0) : app.leftoverSize
-        return tr("Mover \(Fmt.bytes(size)) à Lixeira", "Move \(Fmt.bytes(size)) to the Trash",
-                  "Mover \(Fmt.bytes(size)) a la Papelera")
+        return Removal.confirmButton(size: size)
     }
 
     private func confirmMessage(_ kind: ToolsModel.ClearKind) -> String {
         switch kind {
+        case .cache where Removal.isPermanent:
+            return tr("Logins e ajustes ficam. O cache é apagado sem passar pela Lixeira.",
+                      "Logins and settings stay. The cache is deleted without going to the Trash.",
+                      "Las sesiones y los ajustes se quedan. La caché se borra sin pasar por la Papelera.")
+        case .data where Removal.isPermanent:
+            return tr("O app continua instalado, mas perde logins, ajustes e o que guardou. Tudo é apagado na hora e não dá para desfazer.",
+                      "The app stays installed but loses its logins, settings and what it kept. Everything is deleted right away and can't be undone.",
+                      "La app sigue instalada, pero pierde sesiones, ajustes y lo que guardó. Todo se borra al momento y no se puede deshacer.")
         case .cache:
             return tr("Logins e ajustes ficam. Você pode restaurar tudo pelo Finder.",
                       "Logins and settings stay. You can restore everything from the Finder.",

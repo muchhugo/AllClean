@@ -86,7 +86,7 @@ struct DiskPicker: View {
 enum Removal {
     /// What a page calls the things it removes, in the singular and the plural.
     enum Noun {
-        case files, items, copies, worktrees
+        case files, items, copies, worktrees, caches
 
         func word(_ count: Int) -> String {
             let one = count == 1
@@ -95,6 +95,7 @@ enum Removal {
             case .items: return one ? tr("item", "item", "elemento") : tr("itens", "items", "elementos")
             case .copies: return one ? tr("cópia", "copy", "copia") : tr("cópias", "copies", "copias")
             case .worktrees: return one ? "worktree" : "worktrees"
+            case .caches: return one ? tr("cache", "cache", "caché") : tr("caches", "caches", "cachés")
             }
         }
     }
@@ -131,6 +132,22 @@ enum Removal {
             : tr("Eles vão para a Lixeira. Você pode restaurá-los pelo Finder.",
                  "They go to the Trash. You can restore them from the Finder.",
                  "Van a la Papelera. Puedes restaurarlos desde el Finder.")
+    }
+
+    /// A short button with no size, for small spaces like the menu bar panel.
+    static var shortButton: String {
+        isPermanent ? tr("Apagar para sempre", "Delete for good", "Borrar para siempre")
+                    : tr("Mover para a Lixeira", "Move to Trash", "Mover a la Papelera")
+    }
+
+    /// One line under a cleanup button that says where things go.
+    static var hint: String {
+        isPermanent ? tr("Apaga na hora, sem passar pela Lixeira. Não dá para desfazer.",
+                         "Deletes right away, skipping the Trash. This can't be undone.",
+                         "Borra al momento, sin pasar por la Papelera. No se puede deshacer.")
+                    : tr("Vai para a Lixeira. Dá para restaurar pelo Finder.",
+                         "Goes to the Trash. You can restore it from the Finder.",
+                         "Va a la Papelera. Puedes restaurarlo desde el Finder.")
     }
 
     /// The role of the confirm button: only a removal that can't be undone is destructive.
