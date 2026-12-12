@@ -12,7 +12,7 @@ use crate::app::{
     group_page,
 };
 use crate::i18n::{self, tr};
-use crate::settings::ScanGroup;
+use crate::settings::{ScanGroup, ScanMode};
 use crate::theme::{Theme, space, text_size};
 use crate::tools::deep_scan::GroupState;
 use crate::ui::icons::Icon;
@@ -120,6 +120,62 @@ impl Root {
         )
         .aria_keyshortcuts("Control+R")
         .on_click(cx.listener(|this, _, _, cx| this.scan(cx)))
+    }
+
+    /// Quick, full or custom: the mode the scan buttons and the shortcut use.
+    fn mode_picker(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut picker = kit::segments(
+            "scan-mode",
+            tr("Tipo de análise", "Kind of scan", "Tipo de análisis"),
+            theme,
+        );
+        for mode in ScanMode::ALL {
+            picker = picker.child(
+                kit::segment(
+                    SharedString::from(format!("scan-mode-{mode:?}")),
+                    mode.title(),
+                    self.settings.scan_mode == mode,
+                    theme,
+                )
+                .aria_description(mode.detail())
+                .on_click(cx.listener(move |this, _, _, cx| this.set_scan_mode(mode, cx))),
+            );
+        }
+        picker
+    }
+
+    /// The groups a custom scan may add, each a checkbox with its name.
+    fn custom_groups(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(space::L))
+            .gap_y(px(space::S));
+        for group in ScanGroup::SHOWN {
+            let on = self.settings.custom_scan.contains(group);
+            let title = group.title();
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("custom-{group:?}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S))
+                    .cursor_pointer()
+                    .child(kit::checkbox(
+                        SharedString::from(format!("custom-box-{group:?}")),
+                        on,
+                        true,
+                        title.clone(),
+                        theme,
+                    ))
+                    .child(div().text_size(px(text_size::CALLOUT)).child(title))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.toggle_custom_group(group, cx)),
+                    ),
+            );
+        }
+        row
     }
 
     /// While the groups after the quick part run: which one, how far, and Cancel.
@@ -250,7 +306,27 @@ impl Root {
             )
             .child(
                 div()
-                    .pt(px(space::S))
+                    .pt(px(space::XS))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(space::S))
+                    .child(self.mode_picker(theme, cx))
+                    .child(
+                        div()
+                            .max_w(px(500.0))
+                            .text_center()
+                            .text_size(px(text_size::CALLOUT))
+                            .text_color(theme.text_secondary)
+                            .child(self.settings.scan_mode.detail()),
+                    )
+                    .when(self.settings.scan_mode == ScanMode::Custom, |d| {
+                        d.child(self.custom_groups(theme, cx))
+                    }),
+            )
+            .child(
+                div()
+                    .pt(px(space::XS))
                     .child(self.big_scan_button(theme, cx)),
             )
             .child(
@@ -519,13 +595,31 @@ impl Root {
             )
     }
 
-    /// Under the total: "Scan again", or the groups still running.
+    /// Under the total: "Scan again" with the mode picker, or the groups still running.
     fn scan_controls(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let controls = div().pt(px(space::S)).flex().flex_col().gap(px(space::S));
-        match self.deep_progress(theme, cx) {
-            Some(progress) => controls.child(progress),
-            None => controls.child(div().flex().child(self.scan_button(theme, cx))),
+        if let Some(progress) = self.deep_progress(theme, cx) {
+            return controls.child(progress);
         }
+        controls
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(space::M))
+                    .child(self.scan_button(theme, cx))
+                    .child(self.mode_picker(theme, cx)),
+            )
+            .when(self.settings.scan_mode == ScanMode::Custom, |d| {
+                d.child(
+                    div()
+                        .text_size(px(text_size::CAPTION))
+                        .text_color(theme.text_secondary)
+                        .child(ScanMode::Custom.detail()),
+                )
+                .child(self.custom_groups(theme, cx))
+            })
     }
 
     /// How many items in how many kinds, and when the scan ran.

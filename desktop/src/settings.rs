@@ -80,12 +80,23 @@ pub enum ScanMode {
 }
 
 impl ScanMode {
+    pub const ALL: [ScanMode; 3] = [ScanMode::Quick, ScanMode::Full, ScanMode::Custom];
+
     /// The groups that run after the quick part, `custom` being the ones the user ticked.
     pub fn groups(self, custom: ScanGroups) -> ScanGroups {
         match self {
             ScanMode::Quick => ScanGroups::NONE,
             ScanMode::Full => ScanGroups::ALL,
             ScanMode::Custom => custom,
+        }
+    }
+
+    /// The name on the mode picker.
+    pub fn title(self) -> String {
+        match self {
+            ScanMode::Quick => tr("Rápida", "Quick", "Rápido"),
+            ScanMode::Full => tr("Completa", "Full", "Completo"),
+            ScanMode::Custom => tr("Personalizada", "Custom", "Personalizado"),
         }
     }
 
@@ -98,6 +109,27 @@ impl ScanMode {
                 "análise personalizada",
                 "custom scan",
                 "análisis personalizado",
+            ),
+        }
+    }
+
+    /// One line on what the mode looks at and how long it takes.
+    pub fn detail(self) -> String {
+        match self {
+            ScanMode::Quick => tr(
+                "Caches, lixo e restos de apps. Leva poucos segundos.",
+                "Caches, junk and app leftovers. Takes a few seconds.",
+                "Cachés, basura y restos de apps. Tarda pocos segundos.",
+            ),
+            ScanMode::Full => tr(
+                "Tudo da rápida, mais arquivos grandes, duplicados e branches. Pode levar alguns minutos.",
+                "Everything in quick, plus large files, duplicates and branches. May take a few minutes.",
+                "Todo lo del rápido, más archivos grandes, duplicados y ramas. Puede tardar unos minutos.",
+            ),
+            ScanMode::Custom => tr(
+                "Caches e lixo sempre entram. Escolha o que mais olhar:",
+                "Caches and junk always run. Choose what else to look at:",
+                "Las cachés y la basura siempre entran. Elige qué más revisar:",
             ),
         }
     }
@@ -172,6 +204,14 @@ impl ScanGroups {
             ScanGroup::LargeFiles => self.large_files,
             ScanGroup::Duplicates => self.duplicates,
             ScanGroup::Branches => self.branches,
+        }
+    }
+
+    pub fn set(&mut self, group: ScanGroup, on: bool) {
+        match group {
+            ScanGroup::LargeFiles => self.large_files = on,
+            ScanGroup::Duplicates => self.duplicates = on,
+            ScanGroup::Branches => self.branches = on,
         }
     }
 

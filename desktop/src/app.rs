@@ -735,6 +735,25 @@ impl Root {
         self.branches.forget(done);
     }
 
+    // Scan mode
+
+    /// Chooses the mode the scan buttons and the shortcut use from now on.
+    pub fn set_scan_mode(&mut self, mode: ScanMode, cx: &mut Context<Self>) {
+        if self.settings.scan_mode != mode {
+            self.settings.scan_mode = mode;
+            self.settings.save();
+        }
+        cx.notify();
+    }
+
+    /// Ticks or unticks a group of the custom scan.
+    pub fn toggle_custom_group(&mut self, group: ScanGroup, cx: &mut Context<Self>) {
+        let on = !self.settings.custom_scan.contains(group);
+        self.settings.custom_scan.set(group, on);
+        self.settings.save();
+        cx.notify();
+    }
+
     // Never delete
 
     pub fn protect(&mut self, path: &str, name: &str, cx: &mut Context<Self>) {
