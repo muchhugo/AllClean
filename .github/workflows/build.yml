@@ -79,6 +79,30 @@ jobs:
             build/SHA256SUMS.txt
 
   # A new release is published whenever VERSION changes on main, with every installer.
+  # Signs a test file with the project's key on every push to main and on manual runs,
+  # so a missing or wrong secret shows up before a release needs it.
+  signing:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sign a test file
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sign-test" && cd "$RUNNER_TEMP/sign-test"
+          echo "AllClean signing check $GITHUB_SHA" > check.txt
+          echo check.txt > files.txt
+          status=0
+          "$GITHUB_WORKSPACE/scripts/sign-release.sh" files.txt "AllClean signing check" || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::error::MINISIGN_SECRET_KEY is not set in the repository secrets."
+          fi
+          exit "$status"
+
   release:
     needs: [mac, desktop]
     # A push to main publishes a new version; running the workflow by hand on main
@@ -124,43 +148,24 @@ jobs:
           printf '%s\n' "${assets[@]}" SHA256SUMS.txt > ../release-files.txt
 
       # Signs every file with the project's minisign key, when the repository has one
-      # (see docs/signing.md). minisign comes from Ubuntu's own archive, which apt checks
-      # against Ubuntu's signing keys. The key is written to a private temporary file,
-      # never printed, and deleted when the step ends.
+      # (see docs/signing.md). The script downloads a pinned minisign 2 and checks its
+      # SHA-256; the key goes to a private temporary file, is never printed, and is deleted
+      # when the script ends.
       - name: Sign with minisign
         working-directory: dist
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
-          if [ -z "$MINISIGN_SECRET_KEY" ]; then
-            echo "::notice::MINISIGN_SECRET_KEY is not set, so this release has no .minisig signatures."
-            exit 0
+          status=0
+          ../scripts/sign-release.sh ../release-files.txt "AllClean $VERSION" \
+            > ../release-signatures.txt || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::notice::MINISIGN_SECRET_KEY is not set, so this release has no minisign signatures."
+            rm -f ../release-signatures.txt
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
           fi
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq minisign
-          umask 077
-          key="$RUNNER_TEMP/minisign.key"
-          pub="$RUNNER_TEMP/minisign.pub"
-          trap 'rm -f "$key" "$pub"' EXIT
-          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
-          unset MINISIGN_SECRET_KEY
-          # minisign reads the password from standard input; a key made with -W has none
-          # and reads nothing. (A here-string, not a pipe, so an unread password can't
-          # end the step with a broken pipe.)
-          minisign -R -s "$key" -p "$pub" <<<"$MINISIGN_PASSWORD" >/dev/null
-          while read -r file; do
-            minisign -S -s "$key" -m "$file" -x "$file.minisig" \
-              -t "AllClean $VERSION: $file" <<<"$MINISIGN_PASSWORD" >/dev/null
-            minisign -V -q -p "$pub" -m "$file" -x "$file.minisig" </dev/null
-            echo "signed $file"
-          done < ../release-files.txt
-          # The README's key is the one people check against; warn if it isn't this one.
-          key_line="$(tail -n 1 "$pub")"
-          echo "Public key of this signature: $key_line"
-          grep -qF "$key_line" ../README.md \
-            || echo "::warning::The minisign public key in README.md is not the key that signed this release."
-          ls *.minisig > ../release-signatures.txt
 
       # Provenance that ties each file to this workflow run, checked with
       # `gh attestation verify`. GitHub only offers it to public repositories on free plans.

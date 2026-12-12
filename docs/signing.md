@@ -7,12 +7,19 @@ AllClean has no paid Apple or Windows certificate. Instead, every release can ca
 maintainer holds, so anyone can check that a file came from the project and wasn't changed.
 
 The release job in `.github/workflows/build.yml` signs `SHA256SUMS.txt` and each installer
-when the repository has the secret `MINISIGN_SECRET_KEY`. Without it, the job publishes the
-release unsigned and leaves a notice in the run.
+with `scripts/sign-release.sh` when the repository has the secret `MINISIGN_SECRET_KEY`.
+Without it, the job publishes the release unsigned and leaves a notice in the run. The
+`signing` job also signs a test file on every push to main and on manual runs, so a
+missing or wrong secret shows up before a release needs it.
+
+The project key is a minisign 2 key (SLH-DSA, post-quantum). Its public key starts with
+`U0`, and its signatures are `.minisig2` files. Checking them needs minisign 2.0 or newer;
+minisign 0.12 and earlier can't. CI downloads minisign 2.0.1 from its GitHub release and
+checks the file against a SHA-256 written in the script.
 
 ## One-time setup (on the Mac)
 
-1. Install minisign:
+1. Install minisign 2.0 or newer (`minisign -v` shows the version):
 
    ```bash
    brew install minisign
@@ -36,9 +43,9 @@ release unsigned and leaves a notice in the run.
    cat ~/.minisign/allclean.pub
    ```
 
-   The second line (it starts with `RW`) is the public key. In `README.md` and
-   `README.pt-BR.md`, replace `RWQ_TODO_PUBLIC_KEY` with it and delete the `TODO(Hugo)`
-   comment next to it. The public key is not a secret.
+   The second line (it starts with `U0`) is the public key. Put it after `-P` in the
+   verify command of `README.md` and `README.pt-BR.md`. The public key is not a secret.
+   The signing script reads it from `README.md` and stops if the secret key doesn't match.
 
 4. Add the secrets to GitHub, in the repository's **Settings › Secrets and variables ›
    Actions › New repository secret**:
@@ -58,10 +65,9 @@ release unsigned and leaves a notice in the run.
 
 ## On each release
 
-Nothing to do. The release job writes the key to a private temporary file, signs, checks
-every signature against the matching public key, prints that public key in the log and
-deletes the file. If the public key in `README.md` isn't the one that signed, the run shows
-a warning: fix the README before people try to check the files.
+Nothing to do. The release job writes the key to a private temporary file, checks that it
+matches the public key in `README.md`, signs, checks every signature against that public key
+and deletes the file. If the keys don't match, the job stops before publishing anything.
 
 To check a published release yourself, in a folder with all of its files:
 

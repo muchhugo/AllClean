@@ -8,12 +8,19 @@ gratuito que só o mantenedor tem, para qualquer pessoa conferir que um arquivo 
 projeto e não foi alterado.
 
 O job de release em `.github/workflows/build.yml` assina o `SHA256SUMS.txt` e cada
-instalador quando o repositório tem o segredo `MINISIGN_SECRET_KEY`. Sem ele, o job publica
-o release sem assinatura e deixa um aviso na execução.
+instalador com o `scripts/sign-release.sh` quando o repositório tem o segredo
+`MINISIGN_SECRET_KEY`. Sem ele, o job publica o release sem assinatura e deixa um aviso na
+execução. O job `signing` também assina um arquivo de teste a cada push na main e em cada
+execução manual, para um segredo errado ou faltando aparecer antes de um release precisar.
+
+A chave do projeto é do minisign 2 (SLH-DSA, pós-quântica). A chave pública começa com
+`U0` e as assinaturas são arquivos `.minisig2`. Para conferir precisa do minisign 2.0 ou
+mais novo; o 0.12 e anteriores não conseguem. O CI baixa o minisign 2.0.1 do release dele
+no GitHub e confere o arquivo com um SHA-256 escrito no script.
 
 ## Configuração (uma vez só, no Mac)
 
-1. Instale o minisign:
+1. Instale o minisign 2.0 ou mais novo (`minisign -v` mostra a versão):
 
    ```bash
    brew install minisign
@@ -37,9 +44,9 @@ o release sem assinatura e deixa um aviso na execução.
    cat ~/.minisign/allclean.pub
    ```
 
-   A segunda linha (começa com `RW`) é a chave pública. No `README.md` e no
-   `README.pt-BR.md`, troque `RWQ_TODO_PUBLIC_KEY` por ela e apague o comentário
-   `TODO(Hugo)` ao lado. A chave pública não é segredo.
+   A segunda linha (começa com `U0`) é a chave pública. Coloque ela depois do `-P` no
+   comando de conferir do `README.md` e do `README.pt-BR.md`. A chave pública não é segredo.
+   O script de assinatura lê ela do `README.md` e para se a chave secreta não bater.
 
 4. Adicione os segredos no GitHub, em **Settings › Secrets and variables › Actions ›
    New repository secret** do repositório:
@@ -59,10 +66,10 @@ o release sem assinatura e deixa um aviso na execução.
 
 ## A cada release
 
-Não precisa fazer nada. O job grava a chave num arquivo temporário privado, assina,
-confere cada assinatura com a chave pública correspondente, mostra essa chave pública no
-log e apaga o arquivo. Se a chave pública do `README.md` não for a que assinou, a execução
-mostra um aviso: corrija o README antes que alguém tente conferir os arquivos.
+Não precisa fazer nada. O job grava a chave num arquivo temporário privado, confere se ela
+bate com a chave pública do `README.md`, assina, confere cada assinatura com essa chave
+pública e apaga o arquivo. Se as chaves não baterem, o job para antes de publicar qualquer
+coisa.
 
 Para conferir um release publicado, numa pasta com todos os arquivos dele:
 
