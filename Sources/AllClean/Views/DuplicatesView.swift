@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Files with exactly the same contents, grouped, the groups that waste the most first.
-/// The suggested original is marked and never picked for you.
+/// Nothing is picked for you: "Select only the copies" picks every copy but the suggested
+/// original of each group, and any copy can be kept instead from its context menu.
 struct DuplicatesView: View {
     @ObservedObject private var finder = DuplicatesModel.shared
     @State private var confirming = false
@@ -13,9 +14,9 @@ struct DuplicatesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(symbol: Tool.duplicates.symbol, title: Tool.duplicates.title,
-                       detail: tr("Arquivos iguais em mais de um lugar. A original sugerida nunca vem marcada.",
-                                  "Identical files in more than one place. The suggested original is never picked for you.",
-                                  "Archivos iguales en más de un lugar. El original sugerido nunca viene marcado.")) {
+                       detail: tr("Arquivos iguais em mais de um lugar. Nada vem marcado: você escolhe o que sai.",
+                                  "Identical files in more than one place. Nothing is picked for you: you choose what goes.",
+                                  "Archivos iguales en más de un lugar. Nada viene marcado: tú eliges qué se va.")) {
                 VStack(alignment: .leading, spacing: Space.m) {
                     searchControls
                     if showsResults {
@@ -39,9 +40,9 @@ struct DuplicatesView: View {
                             ForEach(group.files) { file in
                                 DuplicateRow(file: file,
                                              isOn: finder.isSelected(file),
-                                             canToggle: finder.canSelect(file, in: group)) {
-                                    finder.toggle(file, in: group)
-                                }
+                                             canToggle: finder.canSelect(file, in: group),
+                                             toggle: { finder.toggle(file, in: group) },
+                                             keepOnly: { finder.keepOnly(file, in: group) })
                             }
                         } header: {
                             GroupHeader(group: group) { finder.selectCopies(in: group) }
@@ -107,23 +108,29 @@ struct DuplicatesView: View {
     }
 
     private var summaryControls: some View {
-        HStack(spacing: Space.m) {
-            Text(tr("\(Fmt.bytes(finder.wastedBytes)) em cópias extras",
-                    "\(Fmt.bytes(finder.wastedBytes)) in extra copies",
-                    "\(Fmt.bytes(finder.wastedBytes)) en copias extra"))
-                .font(.callout.weight(.medium))
-                .monospacedDigit()
-            Spacer(minLength: 0)
-            if !finder.selected.isEmpty {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.m) {
+                Text(tr("\(Fmt.bytes(finder.wastedBytes)) em cópias extras",
+                        "\(Fmt.bytes(finder.wastedBytes)) in extra copies",
+                        "\(Fmt.bytes(finder.wastedBytes)) en copias extra"))
+                    .font(.callout.weight(.medium))
+                    .monospacedDigit()
+                Spacer(minLength: 0)
+                // Always shown, so the buttons don't move when the first copy is picked.
                 Button(tr("Limpar seleção", "Clear selection", "Borrar selección")) { finder.clearSelection() }
-                    .buttonStyle(.borderless)
+                    .secondaryButton()
+                    .disabled(finder.selected.isEmpty || finder.removing)
+                Button(tr("Selecionar só as cópias", "Select only the copies", "Seleccionar solo las copias")) {
+                    finder.selectAllCopies()
+                }
+                .secondaryButton()
+                .disabled(finder.removing)
+                .help(DuplicateWords.keepRule)
             }
-            Button(tr("Selecionar cópias menos a original", "Select copies except the original",
-                      "Seleccionar copias menos el original")) {
-                finder.selectAllCopies()
-            }
-            .secondaryButton()
-            .disabled(finder.removing)
+            Text(DuplicateWords.keepRule)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -162,9 +169,10 @@ private struct GroupHeader: View {
                     "\(Fmt.bytes(group.wasted)) de sobra"))
                 .font(.caption.weight(.medium))
                 .monospacedDigit()
-            Button(tr("Selecionar cópias", "Select copies", "Seleccionar copias"), action: selectCopies)
+            Button(tr("Só as cópias", "Only the copies", "Solo las copias"), action: selectCopies)
                 .buttonStyle(.borderless)
                 .font(.caption)
+                .help(DuplicateWords.keepRule)
         }
         .padding(.vertical, 2)
     }
@@ -175,6 +183,7 @@ private struct DuplicateRow: View {
     let isOn: Bool
     let canToggle: Bool
     let toggle: () -> Void
+    let keepOnly: () -> Void
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
@@ -199,6 +208,7 @@ private struct DuplicateRow: View {
             Spacer(minLength: Space.s)
             if file.keep {
                 StateBadge(text: tr("Original sugerida", "Suggested original", "Original sugerido"), tint: .green)
+                    .help(DuplicateWords.keepRule)
             }
             if file.protected {
                 Image(systemName: "lock.fill")
@@ -217,6 +227,8 @@ private struct DuplicateRow: View {
         }
         .padding(.vertical, 2)
         .contextMenu {
+            Button(tr("Manter só esta", "Keep only this one", "Conservar solo esta"), action: keepOnly)
+            Divider()
             Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
                 model.revealInFinder(URL(fileURLWithPath: file.path))
             }
@@ -228,5 +240,15 @@ private struct DuplicateRow: View {
             ? tr("Na lista Nunca apagar", "On the Never delete list", "En la lista Nunca borrar")
             : tr("Uma cópia de cada grupo sempre fica.", "One copy of each group always stays.",
                  "Una copia de cada grupo siempre se queda.")
+    }
+}
+
+/// Words shared by the page and its rows.
+private enum DuplicateWords {
+    /// Which copy stays when only the copies are picked, in the order the engine decides it.
+    static var keepRule: String {
+        tr("Em cada grupo fica a original sugerida: a que está fora de Downloads e, entre essas, a mais antiga. Para manter outra, clique nela com o botão direito.",
+           "Each group keeps its suggested original: the copy outside Downloads and, among those, the oldest. To keep another one, right-click it.",
+           "En cada grupo se queda el original sugerido: el que está fuera de Descargas y, entre esos, el más antiguo. Para conservar otra copia, haz clic derecho en ella.")
     }
 }

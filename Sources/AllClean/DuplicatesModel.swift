@@ -109,16 +109,11 @@ final class DuplicatesModel: ObservableObject {
         }
     }
 
-    /// Picks every copy of the group except the suggested original.
+    /// Picks every copy of the group except the suggested original. The engine suggests the
+    /// copy outside Downloads and, among those, the oldest; the shortest path breaks a tie.
     func selectCopies(in group: Engine.DuplicateGroup) {
-        guard !removing else { return }
-        for file in group.files {
-            if file.keep {
-                selected.remove(file.path)
-            } else if !file.protected {
-                selected.insert(file.path)
-            }
-        }
+        guard let original = group.files.first(where: \.keep) ?? group.files.first else { return }
+        keepOnly(original, in: group)
     }
 
     /// Picks every copy except the suggested original, in every group.
@@ -126,7 +121,22 @@ final class DuplicatesModel: ObservableObject {
         for group in groups { selectCopies(in: group) }
     }
 
-    func clearSelection() { selected = [] }
+    /// Keeps this copy and picks every other copy of its group that may go.
+    func keepOnly(_ kept: Engine.DuplicateFile, in group: Engine.DuplicateGroup) {
+        guard !removing else { return }
+        for file in group.files {
+            if file.path == kept.path {
+                selected.remove(file.path)
+            } else if !file.protected {
+                selected.insert(file.path)
+            }
+        }
+    }
+
+    func clearSelection() {
+        guard !removing else { return }
+        selected = []
+    }
 
     func selectedCount(in group: Engine.DuplicateGroup) -> Int {
         group.files.filter { selected.contains($0.path) }.count
