@@ -224,8 +224,8 @@ struct SidebarView: View {
 
     private var list: some View {
         List(selection: $selection) {
-            row(.overview, title: tr("Visão geral", "Overview", "Visión general"),
-                symbol: "gauge.with.dots.needle.33percent", size: model.total)
+            OverviewSidebarRow()
+                .tag(SidebarItem.overview)
             Section(tr("Limpeza", "Cleanup", "Limpieza")) {
                 ForEach(CleanCategory.allCases) { category in
                     row(.category(category), title: category.title, symbol: category.symbol,
@@ -272,6 +272,28 @@ struct SidebarView: View {
             }
         }
         .tag(item)
+    }
+}
+
+/// The overview in the sidebar, with the same total as its page: the cleanup and the review
+/// groups together. Its own view, so only this row redraws when a review list changes.
+private struct OverviewSidebarRow: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
+
+    var body: some View {
+        let total = FreeableSpace.current.total
+        HStack {
+            Label(tr("Visão geral", "Overview", "Visión general"), systemImage: "gauge.with.dots.needle.33percent")
+            Spacer()
+            if total > 0 {
+                Text(Fmt.bytes(total))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
     }
 }
 

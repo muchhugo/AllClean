@@ -5,6 +5,9 @@ import SwiftUI
 struct OverviewView: View {
     @Binding var selection: SidebarItem?
     @EnvironmentObject private var model: AppModel
+    // The review groups' lists, so the total grows as each group finishes.
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
     @State private var confirmingSafeCaches = false
     /// The kind under the pointer, in the chart or on its card; both light up together.
     @State private var highlighted: CleanCategory?
@@ -141,31 +144,36 @@ struct OverviewView: View {
     // MARK: - After a scan
 
     private var results: some View {
-        HStack(alignment: .center, spacing: Space.xxl) {
+        let freeable = FreeableSpace.current
+        return HStack(alignment: .center, spacing: Space.xxl) {
             Group {
                 if model.isCleaning {
                     ScanOrb(scanning: false, cleaning: true, size: 80)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 } else {
-                    CategoryRing(highlight: $highlighted, size: 168)
+                    CategoryRing(highlight: $highlighted, review: freeable.review, size: 168)
                         .transition(.opacity)
                 }
             }
             .frame(width: 168, height: 168)
             .animation(.smooth(duration: 0.3), value: model.isCleaning)
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(model.total > 0 ? tr("Você pode liberar", "You can free", "Puedes liberar")
-                                     : tr("Tudo limpo por aqui", "All clean here", "Todo limpio por aquí"))
+                Text(freeable.total > 0 ? tr("Você pode liberar", "You can free", "Puedes liberar")
+                                        : tr("Tudo limpo por aqui", "All clean here", "Todo limpio por aquí"))
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Text(Fmt.bytes(model.total))
+                Text(Fmt.bytes(freeable.total))
                     .font(.system(size: Tokens.Typography.hero, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(Color.brand)
                     .contentTransition(.numericText())
-                    .accessibilityLabel(Text(tr("\(Fmt.bytes(model.total)) para liberar",
-                                                "\(Fmt.bytes(model.total)) can be freed",
-                                                "\(Fmt.bytes(model.total)) para liberar")))
+                    .animation(.smooth(duration: 0.4), value: freeable.total)
+                    .accessibilityLabel(Text(tr("\(Fmt.bytes(freeable.total)) para liberar",
+                                                "\(Fmt.bytes(freeable.total)) can be freed",
+                                                "\(Fmt.bytes(freeable.total)) para liberar")))
+                if freeable.reviewTotal > 0 {
+                    FreeableSplit(freeable: freeable)
+                }
                 Text(summaryLine)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -407,6 +415,39 @@ private struct CustomScanSheet: View {
     }
 }
 
+/// Under the big total: how much of it is cleanup, which the category pages and the one-click
+/// clean act on, and how much the review groups found, which is never picked by itself.
+private struct FreeableSplit: View {
+    let freeable: FreeableSpace
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            part(Circle().fill(Color.brand),
+                 text: tr("\(Fmt.bytes(freeable.cleanup)) de limpeza", "\(Fmt.bytes(freeable.cleanup)) of cleanup",
+                          "\(Fmt.bytes(freeable.cleanup)) de limpieza"))
+            part(Circle().strokeBorder(Color.secondary, lineWidth: 2),
+                 text: tr("\(Fmt.bytes(freeable.reviewTotal)) para revisar",
+                          "\(Fmt.bytes(freeable.reviewTotal)) to review",
+                          "\(Fmt.bytes(freeable.reviewTotal)) para revisar"))
+                .help(tr("Arquivos grandes, duplicados e apps parados. Nada disso é marcado sozinho nem entra na limpeza de um clique.",
+                         "Large files, duplicates and idle apps. None of it is picked for you or joins the one-click clean.",
+                         "Archivos grandes, duplicados y apps sin uso. Nada de esto se marca solo ni entra en la limpieza de un clic."))
+        }
+        .font(.callout.weight(.medium))
+        .monospacedDigit()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func part(_ marker: some View, text: String) -> some View {
+        HStack(spacing: Space.xs) {
+            marker
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(text)
+        }
+    }
+}
+
 /// Under the hero while the review groups run: which one, and how many are left.
 private struct ReviewProgressLine: View {
     @ObservedObject private var review = ReviewScan.shared
@@ -491,29 +532,56 @@ private struct Backdrop: View {
     }
 }
 
-/// Donut chart of what was found, one arc per kind, in the kinds' colors.
+/// Donut chart of what can be freed: one arc per cleanup kind in the kinds' colors, then one
+/// thinner, lighter arc per review group, so what needs a look stands apart from the cleanup.
 struct CategoryRing: View {
     @Binding var highlight: CleanCategory?
+    /// The review groups' shares, as `FreeableSpace` counts them.
+    let review: [ReviewGroup: Int64]
     var size: CGFloat = 160
     @EnvironmentObject private var model: AppModel
+    /// The review arc under the pointer. Review groups have no card highlight to share.
+    @State private var reviewHighlight: ReviewGroup?
 
     private static let thickness: CGFloat = 18
+    /// Review arcs are thinner, centered on the same circle.
+    private static let reviewThickness: CGFloat = 10
+
+    /// What one arc stands for.
+    private enum Slice: Hashable {
+        case category(CleanCategory)
+        case review(ReviewGroup)
+
+        var tint: Color {
+            switch self {
+            case .category(let category): return category.tint
+            case .review(let group): return group.tint
+            }
+        }
+    }
 
     private struct Arc: Identifiable {
-        let id: CleanCategory
+        let id: Slice
         let start: Double
         let end: Double
     }
 
-    /// One arc per kind that holds something, with a thin gap between arcs.
+    private var lit: Slice? {
+        if let reviewHighlight { return .review(reviewHighlight) }
+        return highlight.map { .category($0) }
+    }
+
+    /// One arc per kind or group that holds something, with a thin gap between arcs.
     private var arcs: [Arc] {
-        let parts = CleanCategory.allCases.map { ($0, model.total(in: $0)) }.filter { $0.1 > 0 }
-        let sum = Double(max(parts.reduce(0) { $0 + $1.1 }, 1))
+        let cleanup = CleanCategory.allCases.map { (Slice.category($0), model.total(in: $0)) }
+        let toReview = ReviewGroup.allCases.map { (Slice.review($0), review[$0] ?? 0) }
+        let parts = (cleanup + toReview).filter { $0.1 > 0 }
+        let sum = Double(max(parts.reduce(Int64(0)) { $0 + $1.1 }, 1))
         let gap = parts.count > 1 ? 0.006 : 0
         var start = 0.0
-        return parts.map { category, size in
+        return parts.map { slice, size in
             let share = Double(size) / sum
-            let arc = Arc(id: category, start: start + gap / 2, end: max(start + gap / 2, start + share - gap / 2))
+            let arc = Arc(id: slice, start: start + gap / 2, end: max(start + gap / 2, start + share - gap / 2))
             start += share
             return arc
         }
@@ -521,14 +589,16 @@ struct CategoryRing: View {
 
     var body: some View {
         let arcs = self.arcs
+        let lit = self.lit
         ZStack {
             Circle().stroke(Color.primary.opacity(0.07), lineWidth: Self.thickness)
             ForEach(arcs) { arc in
-                let lit = highlight == arc.id
+                let isLit = lit == arc.id
+                let width = Self.width(of: arc.id)
                 Circle()
                     .trim(from: arc.start, to: arc.end)
-                    .stroke(arc.id.tint.opacity(highlight == nil || lit ? 1 : 0.35),
-                            style: StrokeStyle(lineWidth: lit ? Self.thickness + 6 : Self.thickness, lineCap: .butt))
+                    .stroke(arc.id.tint.opacity(Self.opacity(of: arc.id) * (lit == nil || isLit ? 1 : 0.35)),
+                            style: StrokeStyle(lineWidth: isLit ? width + 6 : width, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
             }
             center
@@ -537,21 +607,58 @@ struct CategoryRing: View {
         .frame(width: size, height: size)
         .contentShape(Circle())
         .onContinuousHover { phase in
+            let slice: Slice?
             switch phase {
-            case .active(let point): highlight = arc(at: point, in: arcs)
-            case .ended: highlight = nil
+            case .active(let point): slice = arc(at: point, in: arcs)
+            case .ended: slice = nil
+            }
+            switch slice {
+            case .category(let category):
+                highlight = category
+                reviewHighlight = nil
+            case .review(let group):
+                highlight = nil
+                reviewHighlight = group
+            case nil:
+                highlight = nil
+                reviewHighlight = nil
             }
         }
-        .animation(.easeOut(duration: 0.15), value: highlight)
+        .animation(.easeOut(duration: 0.15), value: lit)
         .accessibilityElement()
         .accessibilityLabel(Text(tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
                                     "\(model.items.count) elementos encontrados")))
     }
 
+    private static func width(of slice: Slice) -> CGFloat {
+        if case .review = slice { return reviewThickness }
+        return thickness
+    }
+
+    private static func opacity(of slice: Slice) -> Double {
+        if case .review = slice { return 0.6 }
+        return 1
+    }
+
     /// The total, or what the arc under the pointer stands for.
     @ViewBuilder
     private var center: some View {
-        if let category = highlight, model.total(in: category) > 0 {
+        if let group = reviewHighlight, let bytes = review[group], bytes > 0 {
+            VStack(spacing: 2) {
+                Text(group.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(group.tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(Fmt.bytes(bytes))
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text(tr("para revisar", "to review", "para revisar"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+        } else if let category = highlight, model.total(in: category) > 0 {
             let count = model.items(in: category).count
             VStack(spacing: 2) {
                 Text(category.title)
@@ -582,7 +689,7 @@ struct CategoryRing: View {
     }
 
     /// The arc under a point, if the point is on the ring. Angles start at the top and turn clockwise.
-    private func arc(at point: CGPoint, in arcs: [Arc]) -> CleanCategory? {
+    private func arc(at point: CGPoint, in arcs: [Arc]) -> Slice? {
         let dx = point.x - size / 2
         let dy = point.y - size / 2
         let distance = (dx * dx + dy * dy).squareRoot()

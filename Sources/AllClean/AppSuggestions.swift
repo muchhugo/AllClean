@@ -111,12 +111,14 @@ struct AppSuggestion: Identifiable {
 
     var id: String { app.id }
 
-    /// What acting on the suggestion frees: the whole app when it isn't used, its cache otherwise.
-    var reclaimable: Int64 {
-        let unused = reasons.contains { reason in
+    /// Not opened in a long time, so the whole app is worth removing, not only its cache.
+    var isUnused: Bool {
+        reasons.contains { reason in
             if case .unused = reason { return true }
             return false
         }
-        return unused ? app.total : (app.cacheSize ?? 0)
     }
+
+    /// What acting on the suggestion frees: the whole app when it isn't used, its cache otherwise.
+    var reclaimable: Int64 { isUnused ? app.total : (app.cacheSize ?? 0) }
 }
