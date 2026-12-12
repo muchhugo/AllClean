@@ -65,6 +65,13 @@ pub enum Filter {
     Removed,
 }
 
+/// The kind of item the pointer is on in the overview: on the chart or on its card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ChartHover {
+    pub category: Category,
+    pub from_chart: bool,
+}
+
 /// The question on screen before anything goes to the Trash.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Confirm {
@@ -112,6 +119,8 @@ pub struct Root {
     pub scan_failed: bool,
     scan_generation: u64,
     scan_cancel: Option<Arc<AtomicBool>>,
+
+    pub chart_hover: Option<ChartHover>,
 
     pub filter: Filter,
     pub search: Entity<TextInput>,
@@ -203,6 +212,7 @@ impl Root {
             scan_failed: false,
             scan_generation: 0,
             scan_cancel: None,
+            chart_hover: None,
             filter: Filter::All,
             search,
             pattern,
@@ -389,6 +399,43 @@ impl Root {
             ),
             cx,
         );
+    }
+
+    /// The pointer moved over the chart: onto `category`, or off every part of it.
+    pub fn hover_chart(&mut self, category: Option<Category>, cx: &mut Context<Self>) {
+        let next = match category {
+            Some(category) => Some(ChartHover {
+                category,
+                from_chart: true,
+            }),
+            // Leaving the chart clears only what the chart set, not a card's hover.
+            None if self.chart_hover.is_some_and(|h| h.from_chart) => None,
+            None => self.chart_hover,
+        };
+        self.set_chart_hover(next, cx);
+    }
+
+    /// The pointer went onto or off the card of `category`.
+    pub fn hover_card(&mut self, category: Category, on: bool, cx: &mut Context<Self>) {
+        let card = ChartHover {
+            category,
+            from_chart: false,
+        };
+        let next = if on {
+            Some(card)
+        } else if self.chart_hover == Some(card) {
+            None
+        } else {
+            self.chart_hover
+        };
+        self.set_chart_hover(next, cx);
+    }
+
+    fn set_chart_hover(&mut self, next: Option<ChartHover>, cx: &mut Context<Self>) {
+        if self.chart_hover != next {
+            self.chart_hover = next;
+            cx.notify();
+        }
     }
 
     pub fn set_selected(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {

@@ -2,6 +2,7 @@
 //! toast, confirmation and update banner drawn over them.
 
 mod category;
+mod chart;
 pub mod icons;
 pub mod kit;
 mod large_files;

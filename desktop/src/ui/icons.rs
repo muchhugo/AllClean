@@ -6,7 +6,6 @@ pub enum Icon {
     AppDashed,
     ArrowDownCircle,
     Check,
-    ChevronRight,
     FileLarge,
     Folder,
     Gauge,
@@ -28,12 +27,11 @@ pub enum Icon {
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 23] = [
+pub const ALL: [Icon; 22] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::ArrowDownCircle,
     Icon::Check,
-    Icon::ChevronRight,
     Icon::FileLarge,
     Icon::Folder,
     Icon::Gauge,
@@ -61,7 +59,6 @@ impl Icon {
             Icon::AppDashed => "icons/app-dashed.svg",
             Icon::ArrowDownCircle => "icons/arrow-down-circle.svg",
             Icon::Check => "icons/check.svg",
-            Icon::ChevronRight => "icons/chevron-right.svg",
             Icon::FileLarge => "icons/file-large.svg",
             Icon::Folder => "icons/folder.svg",
             Icon::Gauge => "icons/gauge.svg",

@@ -1,5 +1,5 @@
-//! Overview: the brush orb before the first scan and while one runs, then the total and
-//! one row per category.
+//! Overview: the brush orb before the first scan and while one runs, then what can be freed,
+//! a chart by kind and a card for each kind.
 
 use allclean_engine::Category;
 use gpui::{
@@ -18,6 +18,8 @@ use crate::ui::orb;
 const MAX_WIDTH: f32 = 880.0;
 /// The orb's disc on the welcome and scanning views.
 const ORB_SIZE: f32 = 124.0;
+/// The chart of what a scan found.
+const CHART_SIZE: f32 = 168.0;
 
 impl Root {
     pub(super) fn overview(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -56,7 +58,7 @@ impl Root {
                             .gap(px(space::XL))
                             .child(main)
                             .children(notice)
-                            .when(!centered, |d| d.child(self.category_rows(theme, cx))),
+                            .when(!centered, |d| d.child(self.category_cards(theme, cx))),
                     ),
             )
     }
@@ -307,245 +309,254 @@ impl Root {
     }
 
     fn results(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = if self.scanning {
-            tr("Analisando", "Scanning", "Analizando")
+        let total = self.total();
+        let shown_total = i18n::bytes(total);
+        let heading = if total > 0 {
+            tr("Você pode liberar", "You can free", "Puedes liberar")
         } else {
             tr(
-                "Espaço que dá para liberar",
-                "Space you can free",
-                "Espacio que puedes liberar",
+                "Tudo limpo por aqui",
+                "All clean here",
+                "Todo limpio por aquí",
             )
         };
-        let total = i18n::bytes(self.total());
-        let big = if self.scanning {
-            div()
-                .id("scan-progress")
-                .h(px(56.0))
-                .flex()
-                .items_center()
-                .gap(px(space::M))
-                .role(Role::Status)
-                .aria_label(SharedString::from(self.progress.clone()))
-                .child(kit::spinner("scan-spinner", theme))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_family(theme.mono.clone())
-                        .text_size(px(text_size::CALLOUT))
-                        .text_color(theme.text_secondary)
-                        .text_ellipsis_middle()
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .child(if self.progress.is_empty() {
-                            tr("Começando…", "Starting…", "Empezando…")
-                        } else {
-                            self.progress.clone()
-                        }),
-                )
-        } else {
-            div()
-                .id("scan-total")
-                .aria_label(tr(
-                    &format!("{total} para liberar"),
-                    &format!("{total} can be freed"),
-                    &format!("{total} para liberar"),
-                ))
-                .text_size(px(text_size::HERO))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.brand)
-                .child(total)
-        };
-        let action = if self.scanning {
-            kit::button(
-                "cancel-scan",
-                tr("Cancelar", "Cancel", "Cancelar"),
-                Kind::Secondary,
+        // While something goes to the Trash, the brush sweeps where the chart was.
+        let visual = if self.trashing {
+            orb::orb(
+                "trash-orb",
+                CHART_SIZE * 0.6,
                 true,
+                tr(
+                    "Movendo à Lixeira",
+                    "Moving to the Trash",
+                    "Moviendo a la Papelera",
+                ),
                 theme,
+                cx.reduce_motion(),
             )
-            .aria_keyshortcuts("Escape")
-            .on_click(cx.listener(|this, _, _, cx| this.cancel_scan(cx)))
             .into_any_element()
         } else {
-            self.scan_button(theme, cx).into_any_element()
+            self.donut(CHART_SIZE, theme, cx).into_any_element()
         };
         kit::brand_panel(theme)
             .p(px(space::XL))
             .flex()
-            .flex_col()
-            .gap(px(space::S))
+            .items_center()
+            .gap(px(space::XXL))
             .child(
                 div()
-                    .text_size(px(text_size::CALLOUT))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if theme.dark {
-                        theme.brand
-                    } else {
-                        theme.brand_deep
-                    })
-                    .child(heading),
-            )
-            .child(big)
-            .child(
-                div()
-                    .pt(px(space::XS))
+                    .size(px(CHART_SIZE))
+                    .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(space::M))
-                    .child(action)
-                    .when_some(self.last_scan.filter(|_| !self.scanning), |d, last| {
-                        d.child(
-                            div()
-                                .text_size(px(text_size::CALLOUT))
-                                .text_color(theme.text_secondary)
-                                .child(tr(
-                                    &format!(
-                                        "Última análise {}, em {} s.",
-                                        i18n::relative(last),
-                                        self.last_scan_secs
-                                    ),
-                                    &format!(
-                                        "Last scan {}, took {} s.",
-                                        i18n::relative(last),
-                                        self.last_scan_secs
-                                    ),
-                                    &format!(
-                                        "Último análisis {}, en {} s.",
-                                        i18n::relative(last),
-                                        self.last_scan_secs
-                                    ),
-                                )),
-                        )
-                    }),
+                    .justify_center()
+                    .child(visual),
             )
-            .child(
-                div()
-                    .text_size(px(text_size::CALLOUT))
-                    .text_color(theme.text_secondary)
-                    .child(tr(
-                        "Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
-                        &format!(
-                            "Nothing leaves unless you choose it. What you check goes to the {}.",
-                            crate::app::trash_name_en()
-                        ),
-                        &format!(
-                            "No se va nada sin que lo elijas. Lo que marques va a la {}.",
-                            crate::app::trash_name_es()
-                        ),
-                    )),
-            )
-    }
-
-    fn category_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let largest = CATEGORIES
-            .iter()
-            .map(|c| self.total_in(*c))
-            .max()
-            .unwrap_or(0);
-        let mut list = kit::panel(theme).flex().flex_col().overflow_hidden();
-        for (index, category) in CATEGORIES.into_iter().enumerate() {
-            if index > 0 {
-                list = list.child(div().pl(px(58.0)).child(kit::divider(theme)));
-            }
-            list = list.child(self.category_row(category, largest, theme, cx));
-        }
-        list
-    }
-
-    fn category_row(
-        &self,
-        category: Category,
-        largest: u64,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let size = self.total_in(category);
-        let count = self.items_in(category).count();
-        let trailing = if self.scanning && size == 0 {
-            "…".to_string()
-        } else if count == 0 {
-            tr("Nada encontrado", "Nothing found", "No se encontró nada")
-        } else {
-            format!(
-                "{} · {}",
-                i18n::bytes(size),
-                i18n::count(
-                    count,
-                    ("item", "itens"),
-                    ("item", "items"),
-                    ("elemento", "elementos"),
-                )
-            )
-        };
-        let title = category_title(category);
-        let hover = theme.text.opacity(0.04);
-        div()
-            .id(SharedString::from(format!("row-{category:?}")))
-            .focusable()
-            .tab_stop(true)
-            .role(Role::Button)
-            .aria_label(SharedString::from(format!("{title}, {trailing}")))
-            .aria_description(tr(
-                "Abre a lista de itens",
-                "Opens the item list",
-                "Abre la lista de elementos",
-            ))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .focus_visible(|s| s.border_color(theme.brand))
-            .px(px(space::L))
-            .py(px(space::M))
-            .flex()
-            .items_center()
-            .gap(px(space::M))
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .on_click(cx.listener(move |this, _, _, cx| this.open(Page::Category(category), cx)))
-            .child(kit::icon_tile(
-                category_icon(category),
-                theme.tint(category),
-                30.0,
-            ))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(space::XS))
+                    .gap(px(space::S))
                     .child(
                         div()
+                            .text_size(px(text_size::SECTION))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_secondary)
+                            .child(heading),
+                    )
+                    .child(
+                        div()
+                            .id("scan-total")
+                            .aria_label(tr(
+                                &format!("{shown_total} para liberar"),
+                                &format!("{shown_total} can be freed"),
+                                &format!("{shown_total} para liberar"),
+                            ))
+                            .text_size(px(text_size::HERO))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.brand)
+                            .child(shown_total),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(text_size::CALLOUT))
+                            .text_color(theme.text_secondary)
+                            .child(self.summary_line()),
+                    )
+                    .child(
+                        div()
+                            .pt(px(space::S))
                             .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(space::S))
-                            .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                            .child(
-                                div()
-                                    .text_size(px(text_size::CALLOUT))
-                                    .text_color(if size > 0 {
-                                        theme.text
-                                    } else {
-                                        theme.text_secondary
-                                    })
-                                    .child(trailing),
-                            ),
+                            .child(self.scan_button(theme, cx)),
                     )
                     .child(
                         div()
                             .text_size(px(text_size::CAPTION))
-                            .text_color(theme.text_secondary)
-                            .child(category_subtitle(category)),
-                    )
-                    .child(div().pt(px(2.0)).child(kit::share_bar(
-                        size,
-                        largest,
-                        theme.tint(category),
-                        theme,
-                    ))),
+                            .text_color(theme.text_tertiary)
+                            .child(tr(
+                                "Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
+                                &format!(
+                                    "Nothing leaves unless you choose it. What you check goes to the {}.",
+                                    crate::app::trash_name_en()
+                                ),
+                                &format!(
+                                    "No se va nada sin que lo elijas. Lo que marques va a la {}.",
+                                    crate::app::trash_name_es()
+                                ),
+                            )),
+                    ),
             )
-            .child(icon(Icon::ChevronRight, 14.0, theme.text_tertiary))
+    }
+
+    /// How many items in how many kinds, and when the scan ran.
+    fn summary_line(&self) -> String {
+        let when = self.last_scan.map(i18n::relative).unwrap_or_default();
+        let count = self.items.len();
+        if count == 0 {
+            return tr(
+                &format!("A última análise ({when}) não achou nada para limpar."),
+                &format!("The last scan ({when}) found nothing to clean."),
+                &format!("El último análisis ({when}) no encontró nada que limpiar."),
+            );
+        }
+        let items = i18n::count(
+            count,
+            ("item", "itens"),
+            ("item", "items"),
+            ("elemento", "elementos"),
+        );
+        let kinds = CATEGORIES.iter().filter(|c| self.total_in(**c) > 0).count();
+        let groups = i18n::count(
+            kinds,
+            ("grupo", "grupos"),
+            ("group", "groups"),
+            ("grupo", "grupos"),
+        );
+        let secs = self.last_scan_secs;
+        tr(
+            &format!("{items} em {groups} · análise {when}, em {secs} s"),
+            &format!("{items} in {groups} · scanned {when}, in {secs} s"),
+            &format!("{items} en {groups} · análisis {when}, en {secs} s"),
+        )
+    }
+
+    /// One card per kind of item, two to a row, on the same scale.
+    fn category_cards(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = CATEGORIES
+            .iter()
+            .map(|c| self.total_in(*c))
+            .max()
+            .unwrap_or(0);
+        let mut grid = div().grid().grid_cols(2).gap(px(space::M));
+        for category in CATEGORIES {
+            grid = grid.child(self.category_card(category, scale, theme, cx));
+        }
+        grid
+    }
+
+    fn category_card(
+        &self,
+        category: Category,
+        scale: u64,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let size = self.total_in(category);
+        let count = self.items_in(category).count();
+        let title = category_title(category);
+        let tint = theme.tint(category);
+        let lit = self.chart_hover.is_some_and(|h| h.category == category);
+        let amount = if size > 0 {
+            i18n::bytes(size)
+        } else {
+            tr("Nada", "Nothing", "Nada")
+        };
+        let items = (count > 0).then(|| {
+            i18n::count(
+                count,
+                ("item", "itens"),
+                ("item", "items"),
+                ("elemento", "elementos"),
+            )
+        });
+        let spoken = match &items {
+            Some(items) => format!("{title}, {amount}, {items}"),
+            None => format!("{title}, {amount}"),
+        };
+        kit::panel(theme)
+            .id(SharedString::from(format!("card-{category:?}")))
+            .focusable()
+            .tab_stop(true)
+            .role(Role::Button)
+            .aria_label(SharedString::from(spoken))
+            .aria_description(tr(
+                "Abre a lista de itens",
+                "Opens the item list",
+                "Abre la lista de elementos",
+            ))
+            .p(px(space::L))
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .cursor_pointer()
+            .shadow_xs()
+            .when(lit, |d| d.border_color(tint.opacity(0.6)))
+            .hover(move |s| s.border_color(tint.opacity(0.6)))
+            .focus_visible(|s| s.border_color(theme.brand))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_card(category, *on, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(Page::Category(category), cx)))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(space::M))
+                    .child(kit::icon_tile(category_icon(category), tint, 34.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(
+                                div()
+                                    // Two lines' room, so the cards in a row line up.
+                                    .h(px(text_size::CAPTION * 2.8))
+                                    .text_size(px(text_size::CAPTION))
+                                    .text_color(theme.text_secondary)
+                                    .overflow_hidden()
+                                    .child(category_subtitle(category)),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .gap(px(space::S))
+                    .child(
+                        div()
+                            .text_size(px(text_size::HEADING))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if size > 0 {
+                                theme.text
+                            } else {
+                                theme.text_secondary
+                            })
+                            .child(amount),
+                    )
+                    .children(items.map(|items| {
+                        div()
+                            .text_size(px(text_size::CAPTION))
+                            .text_color(theme.text_secondary)
+                            .child(items)
+                    })),
+            )
+            .child(kit::share_bar(size, scale, tint, theme))
     }
 }
 

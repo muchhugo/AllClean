@@ -1,0 +1,294 @@
+//! The donut chart of what a scan found: one arc per kind of item, in the kinds' colors.
+//! Pointing at an arc lights it up and the middle of the ring says what it is.
+
+use std::f32::consts::TAU;
+
+use allclean_engine::Category;
+use gpui::{
+    Bounds, DispatchPhase, FontWeight, Hsla, IntoElement, MouseMoveEvent, PathBuilder, Pixels,
+    Point, Role, SharedString, canvas, div, point, prelude::*, px,
+};
+
+use crate::app::{CATEGORIES, Root, category_title};
+use crate::i18n::{self, tr};
+use crate::theme::{Theme, space, text_size};
+
+/// Width of the ring.
+const STROKE: f32 = 18.0;
+/// Width of the arc under the pointer.
+const STROKE_HOVERED: f32 = 24.0;
+/// Room around the ring that still counts as pointing at it.
+const SLACK: f32 = 4.0;
+/// A thin gap between arcs, as a share of the whole ring.
+const GAP: f32 = 0.006;
+/// Longest piece drawn as one arc, so an arc never has to choose between two ways around.
+const MAX_PIECE: f32 = 0.25;
+
+/// One kind of item on the ring, from `start` to `end` as shares of a full turn from the top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arc {
+    pub category: Category,
+    pub start: f32,
+    pub end: f32,
+}
+
+/// One arc per kind that holds something, in order, with a thin gap between arcs.
+pub fn arcs(parts: &[(Category, u64)]) -> Vec<Arc> {
+    let parts: Vec<_> = parts.iter().filter(|(_, size)| *size > 0).collect();
+    let sum: u64 = parts.iter().map(|(_, size)| size).sum();
+    if sum == 0 {
+        return Vec::new();
+    }
+    let gap = if parts.len() > 1 { GAP } else { 0.0 };
+    let mut start = 0.0;
+    parts
+        .into_iter()
+        .map(|(category, size)| {
+            let share = *size as f32 / sum as f32;
+            let arc = Arc {
+                category: *category,
+                start: start + gap / 2.0,
+                end: (start + share - gap / 2.0).max(start + gap / 2.0),
+            };
+            start += share;
+            arc
+        })
+        .collect()
+}
+
+/// The kind whose arc is under `position`, for a ring of `diameter` drawn in `bounds`.
+pub fn hit_test(
+    arcs: &[Arc],
+    bounds: Bounds<Pixels>,
+    diameter: f32,
+    position: Point<Pixels>,
+) -> Option<Category> {
+    let center = bounds.center();
+    let dx = f32::from(position.x - center.x);
+    let dy = f32::from(position.y - center.y);
+    let distance = dx.hypot(dy);
+    let radius = (diameter - STROKE) / 2.0;
+    let reach = STROKE_HOVERED / 2.0 + SLACK;
+    if (distance - radius).abs() > reach {
+        return None;
+    }
+    // Clockwise from the top, as a share of a full turn.
+    let turn = dx.atan2(-dy).rem_euclid(TAU) / TAU;
+    arcs.iter()
+        .find(|arc| turn >= arc.start - GAP && turn <= arc.end + GAP)
+        .map(|arc| arc.category)
+}
+
+/// A point on a circle, `turn` of the way round clockwise from the top.
+fn on_circle(center: Point<Pixels>, radius: f32, turn: f32) -> Point<Pixels> {
+    let angle = turn * TAU;
+    point(
+        center.x + px(radius * angle.sin()),
+        center.y - px(radius * angle.cos()),
+    )
+}
+
+/// Strokes the part of a circle from `start` to `end` (shares of a turn), in short pieces.
+fn stroke_arc(
+    window: &mut gpui::Window,
+    center: Point<Pixels>,
+    radius: f32,
+    (start, end): (f32, f32),
+    width: f32,
+    color: Hsla,
+) {
+    if end - start <= 0.0 {
+        return;
+    }
+    let pieces = ((end - start) / MAX_PIECE).ceil().max(1.0) as usize;
+    let step = (end - start) / pieces as f32;
+    let mut path = PathBuilder::stroke(px(width));
+    path.move_to(on_circle(center, radius, start));
+    for piece in 1..=pieces {
+        path.arc_to(
+            point(px(radius), px(radius)),
+            px(0.0),
+            false,
+            true,
+            on_circle(center, radius, start + step * piece as f32),
+        );
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+impl Root {
+    /// The ring of `diameter` pixels with what it shows written in its middle.
+    pub(super) fn donut(
+        &self,
+        diameter: f32,
+        theme: &Theme,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl IntoElement {
+        let parts: Vec<(Category, u64)> =
+            CATEGORIES.iter().map(|c| (*c, self.total_in(*c))).collect();
+        let arcs = arcs(&parts);
+        let hovered = self.chart_hover.map(|h| h.category);
+        let colors: Vec<Hsla> = arcs.iter().map(|a| theme.tint(a.category)).collect();
+        let track = theme.text.opacity(0.07);
+        let root = cx.entity().downgrade();
+
+        let ring = canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |bounds, hitbox, window, _| {
+                let center = bounds.center();
+                let radius = (diameter - STROKE) / 2.0;
+                stroke_arc(window, center, radius, (0.0, 1.0), STROKE, track);
+                for (arc, color) in arcs.iter().zip(&colors) {
+                    let (width, color) = match hovered {
+                        Some(h) if h == arc.category => (STROKE_HOVERED, *color),
+                        Some(_) => (STROKE, color.opacity(0.4)),
+                        None => (STROKE, *color),
+                    };
+                    stroke_arc(window, center, radius, (arc.start, arc.end), width, color);
+                }
+                let arcs = arcs.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let under = hitbox
+                        .is_hovered_at(event.position, window)
+                        .then(|| hit_test(&arcs, bounds, diameter, event.position))
+                        .flatten();
+                    root.update(cx, |root, cx| root.hover_chart(under, cx)).ok();
+                });
+            },
+        )
+        .absolute()
+        .inset_0();
+
+        let count = self.items.len();
+        let (big, small, caption) = match hovered {
+            Some(category) => {
+                let items = self.items_in(category).count();
+                (
+                    i18n::bytes(self.total_in(category)),
+                    category_title(category),
+                    i18n::count(
+                        items,
+                        ("item", "itens"),
+                        ("item", "items"),
+                        ("elemento", "elementos"),
+                    ),
+                )
+            }
+            None => (
+                count.to_string(),
+                String::new(),
+                tr(
+                    if count == 1 { "item" } else { "itens" },
+                    if count == 1 { "item" } else { "items" },
+                    if count == 1 { "elemento" } else { "elementos" },
+                ),
+            ),
+        };
+        let label = match hovered {
+            Some(_) => format!("{small}: {big}, {caption}"),
+            None => tr(
+                &format!("{count} itens encontrados"),
+                &format!("{count} items found"),
+                &format!("{count} elementos encontrados"),
+            ),
+        };
+        let middle = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(2.0))
+            .px(px(STROKE_HOVERED + space::S))
+            .when(!small.is_empty(), |d| {
+                d.child(
+                    div()
+                        .max_w_full()
+                        .truncate()
+                        .text_size(px(text_size::CAPTION))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(hovered.map_or(theme.text, |c| theme.tint(c)))
+                        .child(small),
+                )
+            })
+            .child(
+                div()
+                    .text_size(px(if hovered.is_some() {
+                        text_size::HEADING + 2.0
+                    } else {
+                        30.0
+                    }))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .whitespace_nowrap()
+                    .child(big),
+            )
+            .child(
+                div()
+                    .text_size(px(text_size::CAPTION))
+                    .text_color(theme.text_secondary)
+                    .child(caption),
+            );
+
+        div()
+            .id("chart")
+            .role(Role::Image)
+            .aria_label(SharedString::from(label))
+            .relative()
+            .flex_none()
+            .size(px(diameter))
+            .child(ring)
+            .child(middle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::size;
+
+    fn ring() -> Bounds<Pixels> {
+        Bounds::new(point(px(0.0), px(0.0)), size(px(168.0), px(168.0)))
+    }
+
+    #[test]
+    fn arcs_share_the_ring_by_size() {
+        let arcs = arcs(&[
+            (Category::System, 300),
+            (Category::Browsers, 0),
+            (Category::Ai, 100),
+        ]);
+        assert_eq!(arcs.len(), 2);
+        assert_eq!(arcs[0].category, Category::System);
+        assert!((arcs[0].start - GAP / 2.0).abs() < 1e-6);
+        assert!((arcs[0].end - (0.75 - GAP / 2.0)).abs() < 1e-6);
+        assert!((arcs[1].end - (1.0 - GAP / 2.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nothing_found_draws_no_arc() {
+        assert!(arcs(&[(Category::System, 0)]).is_empty());
+    }
+
+    #[test]
+    fn pointing_finds_the_arc_under_the_pointer() {
+        let arcs = arcs(&[(Category::System, 1), (Category::Ai, 1)]);
+        let radius = (168.0 - STROKE) / 2.0;
+        // Right of the center is a quarter turn: the first half of the ring.
+        let right = point(px(84.0 + radius), px(84.0));
+        assert_eq!(
+            hit_test(&arcs, ring(), 168.0, right),
+            Some(Category::System)
+        );
+        let left = point(px(84.0 - radius), px(84.0));
+        assert_eq!(hit_test(&arcs, ring(), 168.0, left), Some(Category::Ai));
+        // The middle of the ring is not on any arc.
+        let middle = point(px(84.0), px(84.0));
+        assert_eq!(hit_test(&arcs, ring(), 168.0, middle), None);
+    }
+}
