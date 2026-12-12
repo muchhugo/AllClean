@@ -125,7 +125,7 @@ impl Root {
                 "nav-overview",
                 Page::Overview,
                 Icon::Gauge,
-                tr("Visão geral", "Overview", "Resumen"),
+                tr("Visão geral", "Overview", "Visión general"),
                 self.total(),
                 theme,
                 cx,
@@ -153,7 +153,7 @@ impl Root {
                 theme,
                 cx,
             ))
-            .child(section(tr("Proteção", "Protection", "Protección")))
+            .child(section(tr("Preferências", "Preferences", "Preferencias")))
             .child(self.nav_row(
                 "nav-protection",
                 Page::Protection,
@@ -193,15 +193,22 @@ impl Root {
                     ),
             )
             .child(nav)
-            .child(div().px(px(space::S)).pb(px(space::XS)).child(self.nav_row(
-                "nav-settings",
-                Page::Settings,
-                Icon::Settings,
-                tr("Ajustes", "Settings", "Ajustes"),
-                0,
-                theme,
-                cx,
-            )))
+            // Settings stays at the foot, right above the disk, wherever the list scrolls.
+            .child(
+                div()
+                    .px(px(space::S))
+                    .pt(px(space::XS))
+                    .pb(px(space::XS))
+                    .child(self.nav_row(
+                        "nav-settings",
+                        Page::Settings,
+                        Icon::Settings,
+                        tr("Ajustes", "Settings", "Ajustes"),
+                        0,
+                        theme,
+                        cx,
+                    )),
+            )
             .child(self.disk_usage(theme))
     }
 
@@ -270,9 +277,9 @@ impl Root {
             })
     }
 
+    /// Free space on the home disk, in a quiet box at the foot of the sidebar like the Mac's.
     fn disk_usage(&self, theme: &Theme) -> impl IntoElement {
         div()
-            .p(px(space::M))
             .mx(px(space::S))
             .mb(px(space::S))
             .when_some(self.disk, |d, (free, total)| {
@@ -283,13 +290,21 @@ impl Root {
                 } else {
                     theme.brand
                 };
-                d.flex()
+                d.p(px(space::M))
+                    .rounded(px(crate::theme::radius::PANEL))
+                    .bg(theme.text.opacity(0.05))
+                    .flex()
                     .flex_col()
-                    .gap(px(space::XS))
+                    .gap(px(space::XS + 2.0))
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::XS + 2.0))
                             .text_size(px(text_size::CAPTION))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text_secondary)
+                            .child(icon(Icon::HardDrive, 13.0, theme.text_secondary))
                             .child(tr("Disco", "Disk", "Disco")),
                     )
                     .child(div().text_size(px(text_size::CALLOUT)).child(tr(
