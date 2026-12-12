@@ -184,7 +184,7 @@ struct ItemRow: View {
             .labelsHidden()
             .accessibilityLabel(Text(item.name))
 
-            FileIcon(path: item.url.path, size: 28)
+            FileIcon(path: item.appIcon ?? item.url.path, size: 28)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)

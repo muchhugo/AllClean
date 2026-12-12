@@ -83,6 +83,8 @@ struct FoundItem: Identifiable, Hashable {
     let preselect: Bool
     /// For git worktrees: the main repository, so we can run `git worktree prune` afterwards.
     var gitRepo: URL? = nil
+    /// The `.app` that owns the item, so the list can show its icon.
+    var appIcon: String? = nil
 
     var displayPath: String { Fmt.tildePath(url.path) }
 }

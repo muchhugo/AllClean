@@ -40,6 +40,8 @@ enum Engine {
         var safeCache: Bool
         var preselect: Bool
         var gitRepo: String?
+        /// The app that owns the item, for its icon.
+        var appIcon: String?
     }
 
     struct ScanResult: Codable {
@@ -275,6 +277,7 @@ extension FoundItem {
                   tagKind: kind,
                   isSafeCache: item.safeCache,
                   preselect: item.preselect,
-                  gitRepo: item.gitRepo.map { URL(fileURLWithPath: $0) })
+                  gitRepo: item.gitRepo.map { URL(fileURLWithPath: $0) },
+                  appIcon: item.appIcon.flatMap { $0.hasSuffix(".app") ? $0 : nil })
     }
 }
