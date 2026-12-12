@@ -110,14 +110,14 @@ Cada release traz um `SHA256SUMS.txt`, uma lista dos arquivos com o checksum SHA
    - macOS: `grep apple-silicon SHA256SUMS.txt | shasum -a 256 -c` (ou `intel` para Mac com Intel)
    - Linux: `sha256sum -c SHA256SUMS.txt --ignore-missing`
    - Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe` e compare o hash com a linha do `SHA256SUMS.txt`.
-2. **Assinatura.** Quando o release tem arquivos `.minisig`, eles são assinaturas do [minisign](https://jedisct1.github.io/minisign/) feitas com a chave do projeto. Basta conferir o `SHA256SUMS.txt`, porque ele tem o checksum de todos os arquivos. Instale o minisign (`brew install minisign`, `sudo apt install minisign` ou a versão de Windows do site dele) e rode:
+2. **Assinatura.** Quando o release tem arquivos `.minisig2`, eles são assinaturas do [minisign](https://jedisct1.github.io/minisign/) feitas com a chave do projeto. Basta conferir o `SHA256SUMS.txt`, porque ele tem o checksum de todos os arquivos. Você precisa do minisign 2.0 ou mais novo, porque a chave é pós-quântica (SLH-DSA) e o minisign 0.12 e anteriores não conseguem conferir. Instale com `brew install minisign` ou baixe a versão de Linux ou Windows do site dele (algumas distribuições Linux ainda trazem uma versão antiga) e rode na pasta com os arquivos baixados:
 
    ```bash
-   minisign -Vm SHA256SUMS.txt -P RWQ_TODO_PUBLIC_KEY
+   minisign -Vm SHA256SUMS.txt -P U0xuRHcB/D0JuEc0EpNeroBjD2JZIC4vzWhGtjIOFXylk/YNSHhQGxlU
    ```
 
-   A chave acima é a chave pública do AllClean. <!-- TODO(Hugo): trocar RWQ_TODO_PUBLIC_KEY aqui e no README.md pela segunda linha do minisign.pub (veja docs/signing.pt-BR.md). -->
-   Tem que aparecer `Signature and comment signature verified`. Dá pra conferir um arquivo direto também, por exemplo `minisign -Vm AllClean-x.y.z-linux-amd64.deb -P <chave>`.
+   A chave acima é a chave pública do AllClean (ID da chave `B8093DFC0177446E`).
+   Tem que aparecer `Signature and comment signature verified`. Dá pra conferir um arquivo direto também com `minisign -Vm <arquivo> -P <chave>`, por exemplo `minisign -Vm AllClean-x.y.z-linux-amd64.deb -P <chave>`.
 3. **Origem.** Quando o repositório for público, cada arquivo do release também terá uma atestação de build do GitHub, que mostra que ele foi gerado pelo workflow deste repositório. Com o [GitHub CLI](https://cli.github.com):
 
    ```bash
