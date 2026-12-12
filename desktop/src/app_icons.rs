@@ -1,6 +1,6 @@
 //! Pictures of the apps that own found items. The engine says where each one is: a `.png` or
-//! `.svg` from the icon theme on Linux, an `app.ico` on Windows. The file is only ever read as
-//! a picture, off the UI thread, and kept per path while the app runs.
+//! `.svg` from the icon theme on Linux, an `app.ico` or the program's `.exe` on Windows. The
+//! file is only ever read as a picture, off the UI thread, and kept per path while the app runs.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -27,15 +27,18 @@ enum Slot {
     Missing,
 }
 
-/// A picture read off the UI thread, for GPUI to decode when it is drawn.
+/// A picture read off the UI thread: file bytes for GPUI to decode, or pixels ready to draw.
 enum Picture {
     Encoded(Arc<Image>),
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Pixels(Arc<gpui::RenderImage>),
 }
 
 impl Picture {
     fn source(&self) -> ImageSource {
         match self {
             Picture::Encoded(image) => ImageSource::Image(image.clone()),
+            Picture::Pixels(pixels) => ImageSource::Render(pixels.clone()),
         }
     }
 }
@@ -110,6 +113,8 @@ fn read(path: &Path) -> Option<Picture> {
         "png" => picture(path, ImageFormat::Png),
         "svg" => picture(path, ImageFormat::Svg),
         "ico" => picture(path, ImageFormat::Ico),
+        #[cfg(windows)]
+        "exe" => program::icon(path),
         _ => None,
     }
 }
@@ -148,6 +153,150 @@ fn looks_like(format: ImageFormat, bytes: &[u8]) -> bool {
                 .contains("<svg")
         }
         _ => false,
+    }
+}
+
+/// The icon inside a Windows program, read with the system's own icon reader. The program
+/// is opened as data only: Windows maps its resources and never runs it.
+#[cfg(windows)]
+mod program {
+    use std::ffi::c_void;
+    use std::mem::{size_of, zeroed};
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr::null_mut;
+    use std::sync::Arc;
+
+    use gpui::RenderImage;
+
+    use super::Picture;
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+        DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GetIconInfo, HICON, ICONINFO, PrivateExtractIconsW,
+    };
+
+    /// The size asked for, twice the size drawn, so the icon stays sharp on HiDPI screens.
+    const SIDE: i32 = 64;
+    /// Biggest icon accepted, in pixels per side.
+    const MAX_SIDE: i32 = 256;
+    /// Biggest program looked at. Only its resources are mapped, so this is generous.
+    const MAX_PROGRAM_BYTES: u64 = 512 * 1024 * 1024;
+
+    pub fn icon(path: &Path) -> Option<Picture> {
+        let metadata = std::fs::metadata(path).ok()?;
+        if !metadata.is_file() || metadata.len() > MAX_PROGRAM_BYTES {
+            return None;
+        }
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut icon: HICON = null_mut();
+        // SAFETY: `wide` ends with a zero and outlives the call; one icon handle is written.
+        let found = unsafe {
+            PrivateExtractIconsW(wide.as_ptr(), 0, SIDE, SIDE, &mut icon, null_mut(), 1, 0)
+        };
+        if found == 0 || found == u32::MAX || icon.is_null() {
+            return None;
+        }
+        let pixels = icon_pixels(icon);
+        // SAFETY: the handle came from PrivateExtractIconsW above and is not used again.
+        unsafe { DestroyIcon(icon) };
+        let (width, height, bgra) = pixels?;
+        // GPUI keeps pixels as blue, green, red, alpha, which is what Windows gives.
+        let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
+        let frame = image::Frame::new(buffer);
+        Some(Picture::Pixels(Arc::new(RenderImage::new(vec![frame]))))
+    }
+
+    /// An icon's pixels, top row first, four bytes each with straight alpha.
+    fn icon_pixels(icon: HICON) -> Option<(u32, u32, Vec<u8>)> {
+        // SAFETY: ICONINFO is plain data; GetIconInfo fills it for a valid icon handle.
+        let mut info: ICONINFO = unsafe { zeroed() };
+        if unsafe { GetIconInfo(icon, &mut info) } == 0 {
+            return None;
+        }
+        let pixels = bitmap_pixels(info.hbmColor, info.hbmMask);
+        // SAFETY: GetIconInfo hands over copies of both bitmaps; this frees them once.
+        unsafe {
+            if !info.hbmColor.is_null() {
+                DeleteObject(info.hbmColor);
+            }
+            if !info.hbmMask.is_null() {
+                DeleteObject(info.hbmMask);
+            }
+        }
+        pixels
+    }
+
+    fn bitmap_pixels(color: HBITMAP, mask: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
+        // Black-and-white icons have no color bitmap; they are too old to be worth showing.
+        if color.is_null() {
+            return None;
+        }
+        // SAFETY: BITMAP is plain data, and GetObjectW writes at most its size.
+        let mut bitmap: BITMAP = unsafe { zeroed() };
+        let written = unsafe {
+            GetObjectW(
+                color,
+                size_of::<BITMAP>() as i32,
+                (&mut bitmap as *mut BITMAP).cast::<c_void>(),
+            )
+        };
+        let (width, height) = (bitmap.bmWidth, bitmap.bmHeight);
+        if written == 0 || !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
+            return None;
+        }
+        // SAFETY: a memory device context for the screen, deleted below.
+        let dc = unsafe { CreateCompatibleDC(null_mut()) };
+        if dc.is_null() {
+            return None;
+        }
+        let mut pixels = dib_pixels(dc, color, width, height);
+        if let Some(pixels) = pixels.as_mut()
+            && pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0)
+        {
+            // Older icons keep their see-through parts in the mask, not in an alpha channel.
+            let mask = (!mask.is_null())
+                .then(|| dib_pixels(dc, mask, width, height))
+                .flatten();
+            for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let clear = mask.as_ref().is_some_and(|m| m[index * 4] != 0);
+                pixel[3] = if clear { 0 } else { 255 };
+            }
+        }
+        // SAFETY: `dc` came from CreateCompatibleDC above and is not used again.
+        unsafe { DeleteDC(dc) };
+        pixels.map(|p| (width as u32, height as u32, p))
+    }
+
+    /// A bitmap's pixels as 32-bit color, top row first.
+    fn dib_pixels(dc: HDC, bitmap: HBITMAP, width: i32, height: i32) -> Option<Vec<u8>> {
+        // SAFETY: BITMAPINFO is plain data; the header below asks for 32-bit rows, top first.
+        let mut info: BITMAPINFO = unsafe { zeroed() };
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..unsafe { zeroed() }
+        };
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        // SAFETY: `pixels` holds exactly `height` rows of `width` 32-bit pixels.
+        let lines = unsafe {
+            GetDIBits(
+                dc,
+                bitmap,
+                0,
+                height as u32,
+                pixels.as_mut_ptr().cast::<c_void>(),
+                &mut info,
+                DIB_RGB_COLORS,
+            )
+        };
+        (lines == height).then_some(pixels)
     }
 }
 

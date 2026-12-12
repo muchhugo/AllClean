@@ -160,6 +160,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gtk",
+ "image",
  "libc",
  "rustls",
  "serde",
