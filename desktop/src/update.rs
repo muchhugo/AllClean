@@ -52,6 +52,8 @@ pub fn is_trusted_release_page(url: &str) -> bool {
         && !rest.contains("..")
         && !rest.contains('@')
         && !rest.contains('\\')
+        // A browser decodes %2e%2e to "..", which would leave the releases folder.
+        && !rest.contains('%')
         && rest.chars().all(|c| c.is_ascii_graphic())
 }
 
@@ -139,6 +141,7 @@ mod tests {
             "https://evil@github.com/muchhugo/AllClean/releases/",
             "https://github.com/someone/AllClean/releases/tag/v1",
             "https://github.com/muchhugo/AllClean/releases/../../x",
+            "https://github.com/muchhugo/AllClean/releases/%2e%2e/%2e%2e/x",
             "https://github.com/muchhugo/AllClean/issues/1",
         ] {
             assert!(!is_trusted_release_page(bad), "{bad}");
