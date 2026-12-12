@@ -320,17 +320,22 @@ impl Root {
                 "Todo limpio por aquí",
             )
         };
-        // While something goes to the Trash, the brush sweeps where the chart was.
+        let permanent = self.settings.cleanup_mode.is_permanent();
+        // While something is being cleaned, the brush sweeps where the chart was.
         let visual = if self.trashing {
             orb::orb(
                 "trash-orb",
                 CHART_SIZE * 0.6,
                 true,
-                tr(
-                    "Movendo à Lixeira",
-                    "Moving to the Trash",
-                    "Moviendo a la Papelera",
-                ),
+                if permanent {
+                    tr("Apagando", "Deleting", "Borrando")
+                } else {
+                    tr(
+                        "Movendo à Lixeira",
+                        &format!("Moving to the {}", crate::app::trash_name_en()),
+                        &format!("Moviendo a la {}", crate::app::trash_name_es()),
+                    )
+                },
                 theme,
                 cx.reduce_motion(),
             )
@@ -395,17 +400,25 @@ impl Root {
                         div()
                             .text_size(px(text_size::CAPTION))
                             .text_color(theme.text_tertiary)
-                            .child(tr(
-                                "Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
-                                &format!(
-                                    "Nothing leaves unless you choose it. What you check goes to the {}.",
-                                    crate::app::trash_name_en()
-                                ),
-                                &format!(
-                                    "No se va nada sin que lo elijas. Lo que marques va a la {}.",
-                                    crate::app::trash_name_es()
-                                ),
-                            )),
+                            .child(if permanent {
+                                tr(
+                                    "Nada sai sem você escolher. O que você marcar é apagado para sempre.",
+                                    "Nothing leaves unless you choose it. What you check is deleted forever.",
+                                    "No se va nada sin que lo elijas. Lo que marques se borra para siempre.",
+                                )
+                            } else {
+                                tr(
+                                    "Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
+                                    &format!(
+                                        "Nothing leaves unless you choose it. What you check goes to the {}.",
+                                        crate::app::trash_name_en()
+                                    ),
+                                    &format!(
+                                        "No se va nada sin que lo elijas. Lo que marques va a la {}.",
+                                        crate::app::trash_name_es()
+                                    ),
+                                )
+                            }),
                     ),
             )
     }

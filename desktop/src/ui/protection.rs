@@ -4,7 +4,7 @@
 use allclean_engine::RuleKind;
 use gpui::{Context, Div, FontWeight, IntoElement, Role, SharedString, div, prelude::*, px};
 
-use crate::app::{Root, trash_name};
+use crate::app::Root;
 use crate::i18n::tr;
 use crate::settings::MAX_SKIP_DAYS;
 use crate::theme::{Theme, space, text_size};
@@ -22,31 +22,25 @@ impl Root {
             .size_full()
             .overflow_y_scroll()
             .child(
-            div()
-                .p(px(space::XL))
-                .max_w(px(820.0))
-                .flex()
-                .flex_col()
-                .gap(px(space::XL))
-                .child(kit::page_header(
-                    Icon::Shield,
-                    theme.brand,
-                    tr("Nunca apagar", "Never delete", "Nunca borrar"),
-                    tr(
-                        "O que estiver aqui nunca aparece na análise e nunca vai para a Lixeira.",
-                        &format!(
-                            "Anything here never shows up in a scan and never goes to the {}.",
-                            trash_name()
+                div()
+                    .p(px(space::XL))
+                    .max_w(px(820.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::XL))
+                    .child(kit::page_header(
+                        Icon::Shield,
+                        theme.brand,
+                        tr("Nunca apagar", "Never delete", "Nunca borrar"),
+                        tr(
+                            "O que estiver aqui nunca aparece na análise e nunca é apagado.",
+                            "Anything here never shows up in a scan and is never deleted.",
+                            "Lo que esté aquí nunca aparece en un análisis y nunca se borra.",
                         ),
-                        &format!(
-                            "Lo que esté aquí nunca aparece en un análisis y nunca va a la {}.",
-                            trash_name()
-                        ),
-                    ),
-                    theme,
-                ))
-                .child(self.protection_content(theme, cx)),
-        )
+                        theme,
+                    ))
+                    .child(self.protection_content(theme, cx)),
+            )
     }
 
     pub(super) fn protection_content(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -284,16 +278,6 @@ impl Root {
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_running_apps(cx))),
                 ),
-            )
-            .child(kit::divider(theme))
-            .child(
-                setting_row(tr("Ao limpar", "When cleaning", "Al limpiar"), theme).child(
-                    div().text_color(theme.text_secondary).child(tr(
-                        "Sempre vai para a Lixeira",
-                        &format!("Always goes to the {}", trash_name()),
-                        &format!("Siempre va a la {}", trash_name()),
-                    )),
-                ),
             );
 
         let mut roots = kit::panel(theme).flex().flex_col().overflow_hidden();
@@ -361,11 +345,9 @@ impl Root {
             .child(pattern_row)
             .child(kit::footnote(
                 tr(
-                    "O AllClean pula tudo que estiver aqui e também se recusa a mover esses itens para a Lixeira.",
-                    &format!(
-                        "AllClean skips everything here and also refuses to move these items to the {}.",
-                        trash_name()
-                    ), &format!("AllClean omite todo lo que esté aquí y también se niega a mover estos elementos a la {}.", trash_name()),
+                    "O AllClean pula tudo que estiver aqui e também se recusa a mover ou apagar esses itens.",
+                    "AllClean skips everything here and also refuses to move or delete these items.",
+                    "AllClean omite todo lo que esté aquí y también se niega a mover o borrar estos elementos.",
                 ),
                 theme,
             ))

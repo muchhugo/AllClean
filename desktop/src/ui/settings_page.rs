@@ -2,9 +2,9 @@
 
 use gpui::{Context, FontWeight, IntoElement, Role, SharedString, Window, div, prelude::*, px};
 
-use crate::app::{Root, SettingsTab, UpdateStatus};
+use crate::app::{Root, SettingsTab, UpdateStatus, file_manager, trash_name};
 use crate::i18n::{self, tr};
-use crate::settings::{Appearance, Language};
+use crate::settings::{Appearance, CleanupMode, Language};
 use crate::theme::{Theme, space, text_size};
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
@@ -111,7 +111,11 @@ impl Root {
             .flex()
             .flex_col()
             .gap(px(space::M))
-            .child(kit::section_label(tr("Aparência", "Appearance", "Apariencia"), theme))
+            .child(self.cleanup_mode_section(theme, cx))
+            .child(div().pt(px(space::M)).child(kit::section_label(
+                tr("Aparência", "Appearance", "Apariencia"),
+                theme,
+            )))
             .child(
                 kit::panel(theme)
                     .p(px(space::L))
@@ -173,6 +177,85 @@ impl Root {
                 },
                 theme,
             ))
+    }
+
+    /// Trash or delete forever. Choosing "forever" asks first, in `set_cleanup_mode`.
+    fn cleanup_mode_section(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.settings.cleanup_mode;
+        let mut modes = kit::segments(
+            "cleanup-mode",
+            tr("Ao limpar", "When cleaning", "Al limpiar"),
+            theme,
+        );
+        for mode in CleanupMode::ALL {
+            let selected = current == mode;
+            modes = modes.child(
+                kit::segment(
+                    SharedString::from(format!("cleanup-{mode:?}")),
+                    mode.title(),
+                    selected,
+                    theme,
+                )
+                .when(selected && mode.is_permanent(), |s| {
+                    s.text_color(theme.danger)
+                })
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.set_cleanup_mode(mode, window, cx)),
+                ),
+            );
+        }
+        let note = if current.is_permanent() {
+            tr(
+                "O que você limpar é apagado na hora e não dá para desfazer. O AllClean sempre pergunta antes.",
+                &format!(
+                    "What you clean is deleted right away, without the {}, and can't be undone. AllClean always asks first.",
+                    trash_name()
+                ),
+                &format!(
+                    "Lo que limpies se borra al momento, sin pasar por la {}, y no se puede deshacer. AllClean siempre pregunta antes.",
+                    trash_name()
+                ),
+            )
+        } else {
+            tr(
+                &format!(
+                    "O que você limpar vai para a Lixeira, e dá para restaurar pelo {}.",
+                    file_manager()
+                ),
+                &format!(
+                    "What you clean goes to the {}, and you can restore it from the {}.",
+                    trash_name(),
+                    file_manager()
+                ),
+                &format!(
+                    "Lo que limpies va a la {}, y puedes restaurarlo desde el {}.",
+                    trash_name(),
+                    file_manager()
+                ),
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(kit::section_label(
+                tr("Ao limpar", "When cleaning", "Al limpiar"),
+                theme,
+            ))
+            .child(
+                kit::panel(theme).p(px(space::L)).child(
+                    setting_row(
+                        tr(
+                            "O que acontece com o que você limpa",
+                            "What happens to what you clean",
+                            "Qué pasa con lo que limpias",
+                        ),
+                        theme,
+                    )
+                    .child(modes),
+                ),
+            )
+            .child(kit::footnote(note, theme))
     }
 
     fn updates_tab(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -331,13 +414,13 @@ impl Root {
                 ),
             )))
             .child(div().text_color(theme.text_secondary).child(tr(
-                "Limpador de código aberto. Tudo que sai vai para a Lixeira.",
+                "Limpador de código aberto. Por padrão, tudo que sai vai para a Lixeira.",
                 &format!(
-                    "Open source cleaner. Everything removed goes to the {}.",
+                    "Open source cleaner. By default, everything removed goes to the {}.",
                     crate::app::trash_name_en()
                 ),
                 &format!(
-                    "Limpiador de código abierto. Todo lo que se elimina va a la {}.",
+                    "Limpiador de código abierto. Por defecto, todo lo que se elimina va a la {}.",
                     crate::app::trash_name_es()
                 ),
             )))

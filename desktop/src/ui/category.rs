@@ -215,23 +215,7 @@ impl Root {
         let bar = (!all.is_empty()).then(|| {
             self.action_bar(
                 format!("{} · {}", i18n::selected(chosen), i18n::bytes(chosen_size)),
-                Some(tr(
-                    &format!(
-                        "Vai para a {}. Dá para restaurar pelo {}.",
-                        trash_name(),
-                        file_manager()
-                    ),
-                    &format!(
-                        "Goes to the {}. You can restore it from the {}.",
-                        trash_name(),
-                        file_manager()
-                    ),
-                    &format!(
-                        "Va a la {}. Puedes restaurarlo desde el {}.",
-                        trash_name(),
-                        file_manager()
-                    ),
-                )),
+                Some(self.cleanup_hint()),
                 chosen > 0 && !self.trashing,
                 Confirm::Items,
                 theme,
@@ -376,7 +360,34 @@ impl Root {
         }
     }
 
-    /// The bar that floats at the bottom of a list with the count and the Trash button.
+    /// One line under the selection count on where cleaned items end up.
+    pub(super) fn cleanup_hint(&self) -> String {
+        if self.settings.cleanup_mode.is_permanent() {
+            return tr(
+                "Apaga para sempre. Não dá para desfazer.",
+                "Deletes forever. This can't be undone.",
+                "Se borra para siempre. No se puede deshacer.",
+            );
+        }
+        tr(
+            &format!(
+                "Vai para a Lixeira. Dá para restaurar pelo {}.",
+                file_manager()
+            ),
+            &format!(
+                "Goes to the {}. You can restore it from the {}.",
+                trash_name(),
+                file_manager()
+            ),
+            &format!(
+                "Va a la {}. Puedes restaurarlo desde el {}.",
+                trash_name(),
+                file_manager()
+            ),
+        )
+    }
+
+    /// The bar that floats at the bottom of a list with the count and the cleanup button.
     pub(super) fn action_bar(
         &self,
         summary: String,
@@ -386,6 +397,7 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let permanent = self.settings.cleanup_mode.is_permanent();
         div()
             .absolute()
             .bottom(px(space::L))
@@ -432,17 +444,33 @@ impl Root {
                             .gap(px(space::S))
                             .px(px(space::M))
                             .child(crate::ui::orb::sweeping_brush("trash-brush", 22.0, theme))
-                            .child(tr("Movendo…", "Moving…", "Moviendo…"))
+                            .child(if permanent {
+                                tr("Apagando…", "Deleting…", "Borrando…")
+                            } else {
+                                tr("Movendo…", "Moving…", "Moviendo…")
+                            })
                             .into_any_element()
                     } else {
                         kit::button(
                             "move-to-trash",
-                            tr(
-                                "Mover à Lixeira…",
-                                &format!("Move to {}…", trash_name()),
-                                &format!("Mover a la {}…", trash_name()),
-                            ),
-                            Kind::Primary,
+                            if permanent {
+                                tr(
+                                    "Apagar para sempre…",
+                                    "Delete forever…",
+                                    "Borrar para siempre…",
+                                )
+                            } else {
+                                tr(
+                                    "Mover à Lixeira…",
+                                    &format!("Move to {}…", trash_name()),
+                                    &format!("Mover a la {}…", trash_name()),
+                                )
+                            },
+                            if permanent {
+                                Kind::Danger
+                            } else {
+                                Kind::Primary
+                            },
                             enabled,
                             theme,
                         )

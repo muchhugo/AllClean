@@ -36,6 +36,38 @@ impl Appearance {
     }
 }
 
+/// What happens to what the user cleans. Moving to the Trash is the default and can be undone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CleanupMode {
+    #[default]
+    Trash,
+    Permanent,
+}
+
+impl CleanupMode {
+    pub const ALL: [CleanupMode; 2] = [CleanupMode::Trash, CleanupMode::Permanent];
+
+    pub fn is_permanent(self) -> bool {
+        self == CleanupMode::Permanent
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            CleanupMode::Trash => tr(
+                "Mover para a Lixeira",
+                &format!("Move to the {}", crate::app::trash_name_en()),
+                &format!("Mover a la {}", crate::app::trash_name_es()),
+            ),
+            CleanupMode::Permanent => tr(
+                "Apagar para sempre",
+                "Delete forever",
+                "Borrar para siempre",
+            ),
+        }
+    }
+}
+
 /// The language the app speaks. `System` follows the system language, like the Mac app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -95,6 +127,7 @@ pub struct Settings {
     pub language: Language,
     pub show_tray: bool,
     pub check_for_updates: bool,
+    pub cleanup_mode: CleanupMode,
 }
 
 impl Default for Settings {
@@ -109,6 +142,7 @@ impl Default for Settings {
             language: Language::System,
             show_tray: true,
             check_for_updates: true,
+            cleanup_mode: CleanupMode::Trash,
         }
     }
 }
@@ -289,6 +323,16 @@ mod tests {
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(s.language, Language::System);
         assert_eq!(s.language.lang(), None);
+    }
+
+    #[test]
+    fn cleanup_goes_to_the_trash_unless_chosen() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.cleanup_mode, CleanupMode::Trash);
+        let s: Settings = serde_json::from_str(r#"{"cleanupMode": "permanent"}"#).unwrap();
+        assert!(s.cleanup_mode.is_permanent());
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(saved.contains(r#""cleanupMode":"permanent""#));
     }
 
     #[test]

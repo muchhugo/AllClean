@@ -21,7 +21,7 @@ use gpui::{
 use crate::app_icons::AppIcons;
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
-use crate::settings::{Appearance, Language, Settings};
+use crate::settings::{Appearance, CleanupMode, Language, Settings};
 use crate::system;
 use crate::theme::Theme;
 use crate::tray::{self, Tray};
@@ -73,11 +73,12 @@ pub struct ChartHover {
     pub from_chart: bool,
 }
 
-/// The question on screen before anything goes to the Trash.
+/// The question on screen before anything is cleaned, or before cleaning stops using the Trash.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Confirm {
     Items,
     LargeFiles,
+    PermanentMode,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -471,6 +472,7 @@ impl Root {
                 _ => 0,
             },
             Confirm::LargeFiles => self.chosen_large().0,
+            Confirm::PermanentMode => 1,
         };
         if count > 0 && !self.trashing {
             self.confirm = Some(confirm);
@@ -486,11 +488,19 @@ impl Root {
         cx.notify();
     }
 
-    pub fn confirm_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The user said yes to the question on screen.
+    pub fn accept_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(confirm) = self.confirm.take() else {
             return;
         };
         window.focus(&self.focus, cx);
+        match confirm {
+            Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
+            Confirm::Items | Confirm::LargeFiles => self.clean(confirm, cx),
+        }
+    }
+
+    fn clean(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
         let targets: Vec<(TrashTarget, u64)> = match confirm {
             Confirm::Items => {
                 let Page::Category(category) = self.page else {
@@ -520,16 +530,18 @@ impl Root {
                     (target, f.size)
                 })
                 .collect(),
+            Confirm::PermanentMode => Vec::new(),
         };
         if targets.is_empty() {
             cx.notify();
             return;
         }
         let sizes: Vec<(String, u64)> = targets.iter().map(|(t, s)| (t.path.clone(), *s)).collect();
+        let permanent = self.settings.cleanup_mode.is_permanent();
         let request = TrashRequest {
             items: targets.into_iter().map(|(t, _)| t).collect(),
             rules: self.settings.engine_rules(),
-            permanent: false,
+            permanent,
             home: None,
             temp_dir: None,
             volumes: Vec::new(),
@@ -543,7 +555,7 @@ impl Root {
             move |this, result, cx| {
                 this.trashing = false;
                 let Some(result) = result else {
-                    this.show_toast(trash_message(0, asked), cx);
+                    this.show_toast(clean_message(0, asked, permanent), cx);
                     return;
                 };
                 let done: HashSet<&String> = result.done.iter().collect();
@@ -557,7 +569,7 @@ impl Root {
                 this.large.items.retain(|f| !done.contains(&f.path));
                 this.large.selected.retain(|p| !done.contains(p));
                 let not_moved = result.failed.len() + result.refused.len();
-                this.show_toast(trash_message(freed, not_moved), cx);
+                this.show_toast(clean_message(freed, not_moved, permanent), cx);
                 this.after_change(cx);
             },
         );
@@ -680,6 +692,30 @@ impl Root {
 
     pub fn toggle_running_apps(&mut self, cx: &mut Context<Self>) {
         self.settings.skip_running_apps = !self.settings.skip_running_apps;
+        self.settings.save();
+        cx.notify();
+    }
+
+    // Cleanup mode
+
+    /// Going back to the Trash is always safe. Deleting forever is asked once more first.
+    pub fn set_cleanup_mode(
+        &mut self,
+        mode: CleanupMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.cleanup_mode == mode {
+            return;
+        }
+        match mode {
+            CleanupMode::Trash => self.save_cleanup_mode(mode, cx),
+            CleanupMode::Permanent => self.ask_confirm(Confirm::PermanentMode, window, cx),
+        }
+    }
+
+    fn save_cleanup_mode(&mut self, mode: CleanupMode, cx: &mut Context<Self>) {
+        self.settings.cleanup_mode = mode;
         self.settings.save();
         cx.notify();
     }
@@ -1013,23 +1049,37 @@ impl Root {
     }
 }
 
-pub fn trash_message(freed: u64, not_moved: usize) -> String {
-    let mut message = tr(
-        &format!("{} foram para a Lixeira.", i18n::bytes(freed)),
-        &format!("{} moved to the {}.", i18n::bytes(freed), trash_name_en()),
-        &format!(
-            "Se movieron {} a la {}.",
-            i18n::bytes(freed),
-            trash_name_es()
-        ),
-    );
-    if not_moved > 0 {
+/// The toast after a cleanup: how much went, and how many items stayed.
+pub fn clean_message(freed: u64, left: usize, permanent: bool) -> String {
+    let size = i18n::bytes(freed);
+    let mut message = if permanent {
+        tr(
+            &format!("{size} apagados para sempre."),
+            &format!("{size} deleted forever."),
+            &format!("Se borraron {size} para siempre."),
+        )
+    } else {
+        tr(
+            &format!("{size} foram para a Lixeira."),
+            &format!("{size} moved to the {}.", trash_name_en()),
+            &format!("Se movieron {size} a la {}.", trash_name_es()),
+        )
+    };
+    if left > 0 {
         message.push(' ');
-        message.push_str(&tr(
-            &format!("{not_moved} itens não puderam ser movidos."),
-            &format!("{not_moved} items couldn't be moved."),
-            &format!("{not_moved} elementos no se pudieron mover."),
-        ));
+        message.push_str(&if permanent {
+            tr(
+                &format!("{left} itens não puderam ser apagados."),
+                &format!("{left} items couldn't be deleted."),
+                &format!("{left} elementos no se pudieron borrar."),
+            )
+        } else {
+            tr(
+                &format!("{left} itens não puderam ser movidos."),
+                &format!("{left} items couldn't be moved."),
+                &format!("{left} elementos no se pudieron mover."),
+            )
+        });
     }
     message
 }
@@ -1135,9 +1185,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trash_message_counts_what_stayed() {
-        let message = trash_message(2_000_000, 0);
+    fn clean_message_counts_what_stayed() {
+        let message = clean_message(2_000_000, 0, false);
         assert!(message.contains("2 MB"));
-        assert!(trash_message(0, 3).contains('3'));
+        assert!(clean_message(0, 3, false).contains('3'));
+    }
+
+    #[test]
+    fn clean_message_never_mentions_the_trash_when_deleting_forever() {
+        // Other tests switch the language, so check the Trash's name in every language.
+        let message = clean_message(2_000_000, 1, true);
+        for trash in ["Lixeira", "Trash", "Recycle Bin", "Papelera"] {
+            assert!(!message.contains(trash), "{message}");
+        }
+        assert!(clean_message(2_000_000, 0, false) != clean_message(2_000_000, 0, true));
     }
 }

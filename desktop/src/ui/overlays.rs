@@ -1,4 +1,4 @@
-//! What is drawn over the pages: update banner, toast, the Trash confirmation,
+//! What is drawn over the pages: update banner, toast, the cleanup confirmations,
 //! and a title bar for desktops that leave window frames to the app (GNOME on Wayland).
 
 use gpui::{
@@ -102,149 +102,244 @@ impl Root {
     }
 
     pub(super) fn confirm_view(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let confirm = self.confirm?;
+        let question = match self.confirm? {
+            Confirm::PermanentMode => permanent_mode_question(),
+            confirm @ (Confirm::Items | Confirm::LargeFiles) => self.clean_question(confirm),
+        };
+        Some(self.dialog(question, theme, cx))
+    }
+
+    /// The question before the chosen items go, in the words of the cleanup mode in use.
+    fn clean_question(&self, confirm: Confirm) -> Question {
         let (count, size) = match confirm {
             Confirm::Items => match self.page {
                 crate::app::Page::Category(c) => self.chosen_in(c),
                 _ => (0, 0),
             },
-            Confirm::LargeFiles => self.chosen_large(),
+            _ => self.chosen_large(),
         };
         let size = i18n::bytes(size);
-        let what = match confirm {
-            Confirm::Items => i18n::count(
-                count,
-                ("item", "itens"),
-                ("item", "items"),
-                ("elemento", "elementos"),
-            ),
-            Confirm::LargeFiles => i18n::count(
+        let files = confirm == Confirm::LargeFiles;
+        let what = if files {
+            i18n::count(
                 count,
                 ("arquivo", "arquivos"),
                 ("file", "files"),
                 ("archivo", "archivos"),
-            ),
+            )
+        } else {
+            i18n::count(
+                count,
+                ("item", "itens"),
+                ("item", "items"),
+                ("elemento", "elementos"),
+            )
         };
-        let title = tr(
-            &format!("Mover {what} à Lixeira?"),
-            &format!("Move {what} to the {}?", trash_name()),
-            &format!("¿Mover {what} a la {}?", trash_name()),
-        );
-        let message = match confirm {
-            Confirm::Items => tr(
+        let (pt_the, en_the, es_the) = if files {
+            (
+                "Os arquivos selecionados",
+                "The selected files",
+                "Los archivos seleccionados",
+            )
+        } else {
+            (
+                "Os itens selecionados",
+                "The selected items",
+                "Los elementos seleccionados",
+            )
+        };
+        if self.settings.cleanup_mode.is_permanent() {
+            return Question {
+                title: tr(
+                    &format!("Apagar {what} para sempre?"),
+                    &format!("Delete {what} forever?"),
+                    &format!("¿Borrar {what} para siempre?"),
+                ),
+                message: tr(
+                    &format!(
+                        "{pt_the} serão apagados agora, sem passar pela Lixeira. Isso não pode ser desfeito."
+                    ),
+                    &format!(
+                        "{en_the} will be deleted now, without going to the {}. This can't be undone.",
+                        trash_name()
+                    ),
+                    &format!(
+                        "{es_the} se borrarán ahora, sin pasar por la {}. Esto no se puede deshacer.",
+                        trash_name()
+                    ),
+                ),
+                action: tr(
+                    &format!("Apagar {size} para sempre"),
+                    &format!("Delete {size} forever"),
+                    &format!("Borrar {size} para siempre"),
+                ),
+                permanent: true,
+            };
+        }
+        let freed_later = if files {
+            String::new()
+        } else {
+            tr(
+                " O espaço em disco será liberado quando a Lixeira for esvaziada.",
                 &format!(
-                    "Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo {}. O espaço em disco será liberado quando a Lixeira for esvaziada.",
-                    file_manager()
+                    " The disk space is freed when the {} is emptied.",
+                    trash_name()
                 ),
                 &format!(
-                    "The selected items will be moved to the {0}. You can restore them from the {1}. The disk space is freed when the {0} is emptied.",
-                    trash_name(),
-                    file_manager()
+                    " El espacio en disco se libera cuando se vacía la {}.",
+                    trash_name()
                 ),
-                &format!(
-                    "Los elementos seleccionados se moverán a la {0}. Puedes restaurarlos desde el {1}. El espacio en disco se libera cuando se vacía la {0}.",
-                    trash_name(),
-                    file_manager()
-                ),
+            )
+        };
+        Question {
+            title: tr(
+                &format!("Mover {what} à Lixeira?"),
+                &format!("Move {what} to the {}?", trash_name()),
+                &format!("¿Mover {what} a la {}?", trash_name()),
             ),
-            Confirm::LargeFiles => tr(
+            message: tr(
                 &format!(
-                    "Os arquivos selecionados serão movidos à Lixeira. Você pode restaurá-los pelo {}.",
+                    "{pt_the} serão movidos à Lixeira. Você pode restaurá-los pelo {}.",
                     file_manager()
                 ),
                 &format!(
-                    "The selected files will be moved to the {}. You can restore them from the {}.",
+                    "{en_the} will be moved to the {}. You can restore them from the {}.",
                     trash_name(),
                     file_manager()
                 ),
                 &format!(
-                    "Los archivos seleccionados se moverán a la {}. Puedes restaurarlos desde el {}.",
+                    "{es_the} se moverán a la {}. Puedes restaurarlos desde el {}.",
                     trash_name(),
                     file_manager()
                 ),
+            ) + &freed_later,
+            action: tr(
+                &format!("Mover {size} à Lixeira"),
+                &format!("Move {size} to the {}", trash_name()),
+                &format!("Mover {size} a la {}", trash_name()),
             ),
+            permanent: false,
+        }
+    }
+
+    /// A question over the whole window. Cancel holds the focus, so Enter never deletes.
+    fn dialog(&self, question: Question, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (glyph, tint) = if question.permanent {
+            (Icon::Alert, theme.danger)
+        } else {
+            (Icon::Trash, theme.brand)
         };
         let scrim = theme.window.opacity(0.7);
-        Some(
-            deferred(
-                div()
-                    .id("confirm-scrim")
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(scrim)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_click(cx.listener(|this, _, window, cx| this.dismiss_confirm(window, cx)))
-                    .child(
-                        kit::floating(theme)
-                            .id("confirm-dialog")
-                            .role(Role::AlertDialog)
-                            .aria_label(SharedString::from(title.clone()))
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .w(px(440.0))
-                            .p(px(space::XL))
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::M))
-                            .child(
-                                div()
-                                    .text_size(px(text_size::SECTION))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(text_size::CALLOUT))
-                                    .text_color(theme.text_secondary)
-                                    .child(message),
-                            )
-                            .child(
-                                div()
-                                    .pt(px(space::S))
-                                    .flex()
-                                    .justify_end()
-                                    .gap(px(space::S))
-                                    .child(
-                                        kit::button(
-                                            "confirm-cancel",
-                                            tr("Cancelar", "Cancel", "Cancelar"),
-                                            Kind::Secondary,
-                                            true,
-                                            theme,
-                                        )
-                                        .track_focus(&self.dialog_focus)
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.dismiss_confirm(window, cx)
-                                            }),
-                                        ),
+        deferred(
+            div()
+                .id("confirm-scrim")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .bg(scrim)
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(|this, _, window, cx| this.dismiss_confirm(window, cx)))
+                .child(
+                    kit::floating(theme)
+                        .id("confirm-dialog")
+                        .role(Role::AlertDialog)
+                        .aria_label(SharedString::from(question.title.clone()))
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .w(px(440.0))
+                        .p(px(space::XL))
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::M))
+                        .shadow_lg()
+                        .child(kit::icon_tile(glyph, tint, 40.0))
+                        .child(
+                            div()
+                                .pt(px(space::XS))
+                                .text_size(px(text_size::HEADING))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(question.title),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(text_size::BODY))
+                                .text_color(theme.text_secondary)
+                                .child(question.message),
+                        )
+                        .child(
+                            div()
+                                .pt(px(space::M))
+                                .flex()
+                                .justify_end()
+                                .gap(px(space::S))
+                                .child(
+                                    kit::button(
+                                        "confirm-cancel",
+                                        tr("Cancelar", "Cancel", "Cancelar"),
+                                        Kind::Secondary,
+                                        true,
+                                        theme,
                                     )
-                                    .child(
-                                        kit::button(
-                                            "confirm-trash",
-                                            tr(
-                                                &format!("Mover {size} à Lixeira"),
-                                                &format!("Move {size} to the {}", trash_name()),
-                                                &format!("Mover {size} a la {}", trash_name()),
-                                            ),
-                                            Kind::Danger,
-                                            true,
-                                            theme,
-                                        )
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.confirm_trash(window, cx)
-                                            }),
-                                        ),
-                                    ),
-                            ),
-                    ),
-            )
-            .with_priority(2)
-            .into_any_element(),
+                                    .track_focus(&self.dialog_focus)
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.dismiss_confirm(window, cx),
+                                    )),
+                                )
+                                .child(
+                                    kit::button(
+                                        "confirm-accept",
+                                        question.action,
+                                        Kind::Danger,
+                                        true,
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.accept_confirm(window, cx),
+                                    )),
+                                ),
+                        ),
+                ),
         )
+        .with_priority(2)
+        .into_any_element()
+    }
+}
+
+/// What a confirmation asks, says and offers.
+struct Question {
+    title: String,
+    message: String,
+    action: String,
+    /// Nothing can be undone: the dialog wears the warning color.
+    permanent: bool,
+}
+
+/// Asked once each time "Delete forever" is chosen in Settings.
+fn permanent_mode_question() -> Question {
+    Question {
+        title: tr(
+            "Apagar para sempre ao limpar?",
+            "Delete forever when cleaning?",
+            "¿Borrar para siempre al limpiar?",
+        ),
+        message: tr(
+            "Com isso ligado, o que você limpar não passa pela Lixeira e não dá para recuperar. O AllClean continua perguntando antes de cada limpeza, e o que está em Nunca apagar continua protegido.",
+            &format!(
+                "With this on, what you clean skips the {} and can't be recovered. AllClean still asks before every cleanup, and anything in Never delete stays protected.",
+                trash_name()
+            ),
+            &format!(
+                "Con esto activado, lo que limpies no pasa por la {} y no se puede recuperar. AllClean sigue preguntando antes de cada limpieza, y lo que está en Nunca borrar sigue protegido.",
+                trash_name()
+            ),
+        ),
+        action: tr(
+            "Apagar para sempre",
+            "Delete forever",
+            "Borrar para siempre",
+        ),
+        permanent: true,
     }
 }
 
