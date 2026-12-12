@@ -24,20 +24,26 @@ enum SmokeTour {
             NSLog("AllClean opened page %@", name)
             if let folder = env["ALLCLEAN_TEST_SHOTS"] {
                 try? await Task.sleep(for: .seconds(2))
-                capture(to: "\(folder)/\(index)-\(name).png")
+                await capture(to: "\(folder)/\(index)-\(name).png")
             }
         }
     }
 
     /// Saves the main window, without its shadow, through the system's screencapture tool.
-    private static func capture(to path: String) {
+    /// Waits for the tool off the main thread, or the wait itself would trip the watchdog.
+    private static func capture(to path: String) async {
         guard let window = NSApp.windows.filter({ $0.isVisible }).max(by: { $0.frame.width < $1.frame.width })
         else { return }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         task.arguments = ["-x", "-o", "-l\(window.windowNumber)", path]
-        try? task.run()
-        task.waitUntilExit()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            task.terminationHandler = { _ in done.resume() }
+            do { try task.run() } catch {
+                task.terminationHandler = nil
+                done.resume()
+            }
+        }
     }
 
     private static func page(named name: String) -> SidebarItem? {
