@@ -229,6 +229,24 @@ const ADOBE_MEDIA_NOTE: Text = [
     "Premiere y After Effects rehacen esta caché, pero los proyectos grandes tardan más en abrir la próxima vez.",
 ];
 
+const DEVICE_SUPPORT_NOTE: Text = [
+    "O Xcode baixa de novo quando você conectar um aparelho com essa versão.",
+    "Xcode downloads it again when you connect a device on that version.",
+    "Xcode lo vuelve a descargar cuando conectes un dispositivo con esa versión.",
+];
+
+const DEVICE_UPDATE_NOTE: Text = [
+    "Sistemas de iPhone e iPad baixados para atualizar o aparelho. Baixam de novo se precisar.",
+    "iPhone and iPad systems downloaded to update the device. They download again if needed.",
+    "Sistemas de iPhone y iPad descargados para actualizar el dispositivo. Se descargan de nuevo si hace falta.",
+];
+
+const STEAM_SHADER_NOTE: Text = [
+    "Os jogos refazem esses shaders, mas podem engasgar um pouco nas primeiras partidas.",
+    "Games rebuild these shaders, but may stutter a bit in the first sessions.",
+    "Los juegos rehacen estos sombreadores, pero pueden trabarse un poco en las primeras partidas.",
+];
+
 const CHROME: &[&str] = &["com.google.Chrome", "Google Chrome"];
 const CURSOR: &[&str] = &["Cursor", "com.todesktop.230313mzl4w4u92"];
 const LM_STUDIO: &[&str] = &["LM Studio", "ai.elementlabs.lmstudio"];
@@ -556,7 +574,8 @@ pub fn mac() -> Vec<Location> {
             Developer,
             false,
             &[],
-        ),
+        )
+        .review(DEVICE_SUPPORT_NOTE),
         l(
             "Xcode: builds arquivados",
             "Xcode: archives",
@@ -565,7 +584,12 @@ pub fn mac() -> Vec<Location> {
             Developer,
             false,
             &[],
-        ),
+        )
+        .review([
+            "Apps que você enviou para a App Store. Servem para ler relatórios de falhas dessas versões.",
+            "Apps you shipped to the App Store. They are needed to read crash reports from those versions.",
+            "Apps que enviaste a la App Store. Sirven para leer informes de fallos de esas versiones.",
+        ]),
         l(
             "Simuladores: caches",
             "Simulators: caches",
@@ -727,7 +751,8 @@ pub fn mac() -> Vec<Location> {
             Developer,
             false,
             &[],
-        ),
+        )
+        .review(DEVICE_SUPPORT_NOTE),
         l(
             "Xcode: suporte a Vision Pro antigo",
             "Xcode: old visionOS device support",
@@ -736,7 +761,8 @@ pub fn mac() -> Vec<Location> {
             Developer,
             false,
             &[],
-        ),
+        )
+        .review(DEVICE_SUPPORT_NOTE),
         l(
             "Xcode: prévias do SwiftUI",
             "Xcode: SwiftUI previews",
@@ -800,7 +826,8 @@ pub fn mac() -> Vec<Location> {
             System,
             false,
             &[],
-        ),
+        )
+        .review(DEVICE_UPDATE_NOTE),
         l(
             "Atualizações antigas de iPad",
             "Old iPad updates",
@@ -809,7 +836,8 @@ pub fn mac() -> Vec<Location> {
             System,
             false,
             &[],
-        ),
+        )
+        .review(DEVICE_UPDATE_NOTE),
         l(
             "Relatórios de falhas",
             "Crash reports",
@@ -825,6 +853,86 @@ pub fn mac() -> Vec<Location> {
             "Informes de fallos antiguos",
             "~/Library/Application Support/CrashReporter",
             System,
+            true,
+            &[],
+        ),
+        l(
+            "Caches compartilhados",
+            "Shared caches",
+            "Cachés compartidas",
+            "/Library/Caches",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep {
+            mine_only: true,
+            ..Sweep::new(0)
+        }),
+        l(
+            "Miniaturas do Quick Look",
+            "Quick Look thumbnails",
+            "Miniaturas de Quick Look",
+            "$MAC_USER_CACHE/com.apple.QuickLook.thumbnailcache",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep::new(0)),
+        l(
+            "Spotify: músicas em cache",
+            "Spotify: cached music",
+            "Spotify: música en caché",
+            "~/Library/Application Support/Spotify/PersistentCache",
+            System,
+            true,
+            &["Spotify", "com.spotify.client"],
+        ),
+        l(
+            "Steam: cache de shaders",
+            "Steam: shader cache",
+            "Steam: caché de sombreadores",
+            "~/Library/Application Support/Steam/steamapps/shadercache",
+            System,
+            true,
+            &[],
+        )
+        .review(STEAM_SHADER_NOTE),
+        l(
+            "Adobe: cache de mídia",
+            "Adobe: media cache",
+            "Adobe: caché de medios",
+            "~/Library/Application Support/Adobe/Common/Media Cache Files",
+            System,
+            true,
+            &[],
+        )
+        .review(ADOBE_MEDIA_NOTE),
+        l(
+            "Adobe: banco do cache de mídia",
+            "Adobe: media cache database",
+            "Adobe: base de la caché de medios",
+            "~/Library/Application Support/Adobe/Common/Media Cache",
+            System,
+            true,
+            &[],
+        )
+        .review(ADOBE_MEDIA_NOTE),
+        l(
+            "Gradle: versões baixadas",
+            "Gradle: downloaded versions",
+            "Gradle: versiones descargadas",
+            "~/.gradle/wrapper/dists",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cargo: código das dependências",
+            "Cargo: dependency sources",
+            "Cargo: código de las dependencias",
+            "~/.cargo/registry/src",
+            Developer,
             true,
             &[],
         ),
