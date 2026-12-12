@@ -576,6 +576,9 @@ impl Scanner<'_, '_> {
             self.scan_firefox_profiles();
             self.scan_flatpak_caches();
         }
+        if cfg!(all(unix, not(target_os = "macos"))) {
+            self.scan_xdg_cache();
+        }
     }
 
     /// Chromium and Electron apps (Slack, Discord, Teams, Notion, Figma and many more) keep
@@ -694,6 +697,63 @@ impl Scanner<'_, '_> {
                     },
                 );
             }
+        }
+    }
+
+    /// Linux: by the XDG rules, `~/.cache` holds only what apps can make again. Each
+    /// folder there not already listed is offered as a cache; an open app's is left alone,
+    /// and so is a folder a running program talks through.
+    fn scan_xdg_cache(&mut self) {
+        let from_env = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && self.req.home.is_none());
+        let cache = from_env.unwrap_or_else(|| self.home.join(".cache"));
+        let roots = self.roots();
+        let known: Vec<PathBuf> = catalog::locations()
+            .iter()
+            .filter_map(|loc| catalog::resolve(loc.path, &roots))
+            .collect();
+        for child in children(&cache) {
+            let name = fsutil::file_name(&child);
+            // The catalog has its own word on these (models, for one, are not caches).
+            if name.starts_with('.')
+                || known
+                    .iter()
+                    .any(|k| k.starts_with(&child) || child.starts_with(k))
+            {
+                continue;
+            }
+            let listed = self
+                .items
+                .iter()
+                .any(|i| child.starts_with(&i.path) || Path::new(&i.path).starts_with(&child));
+            if listed {
+                continue;
+            }
+            // The removed-apps search may have looked at it and let it be (too recent to
+            // call a leftover). As a cache, its age doesn't matter.
+            self.claimed.remove(&child);
+            if self.req.skip_running_apps && self.apps.is_running(&name) {
+                continue;
+            }
+            if sweep::holds_live_endpoint(&child) {
+                continue;
+            }
+            let display = if apps::looks_like_bundle_id(&name) {
+                apps::friendly_name(&name)
+            } else {
+                name.clone()
+            };
+            self.add(
+                &child,
+                format!("{}: {display}", self.cache_word()),
+                Category::System,
+                Add {
+                    cache: true,
+                    app: Some(&name),
+                    ..Add::default()
+                },
+            );
         }
     }
 

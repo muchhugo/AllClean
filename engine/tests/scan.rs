@@ -453,3 +453,43 @@ fn flatpak_cache_carries_its_launcher_icon() {
     );
     fs::remove_dir_all(&base).unwrap();
 }
+
+/// Linux: every folder in ~/.cache is a cache by the XDG rules, except one a running
+/// program talks through. Places worth a look come with a note and are never ticked.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn linux_caches_and_places_worth_a_look() {
+    let (home, temp) = sandbox("xdg");
+    let mb = 1_000_000;
+    big_file(&home.join(".cache/some-tool/blob.bin"), 2 * mb);
+    big_file(&home.join(".cache/agent/blob.bin"), 2 * mb);
+    let _socket = std::os::unix::net::UnixListener::bind(home.join(".cache/agent/sock"));
+    big_file(
+        &home.join(".local/share/Steam/steamapps/shadercache/123/a.bin"),
+        2 * mb,
+    );
+    let req = ScanRequest {
+        lang: Lang::Pt,
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_| {});
+    let find = |end: &str| result.items.iter().find(|i| i.path.ends_with(end));
+
+    let tool = find(".cache/some-tool").expect("cache folder");
+    assert!(tool.safe_cache && tool.preselect);
+    assert_eq!(tool.name, "Cache: some-tool");
+    assert!(
+        find(".cache/agent").is_none(),
+        "in use by a running program"
+    );
+
+    let shaders = find("steamapps/shadercache").expect("steam shaders");
+    assert!(!shaders.safe_cache && !shaders.preselect);
+    assert!(shaders.note.as_deref().is_some_and(|n| n.contains("jogos")));
+
+    // Shared places of the real system are left out when scanning another home folder.
+    assert!(find("/var/tmp").is_none());
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}

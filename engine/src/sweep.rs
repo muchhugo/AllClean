@@ -200,6 +200,19 @@ fn judge(path: &Path, sweep: &Sweep, now: SystemTime) -> Option<Entry> {
     })
 }
 
+/// True when something near the top of `path` is a socket or a pipe: a running program
+/// talks through it (an ssh agent, tmux, an input method), so the folder is in use.
+/// Programs keep these close to the top, so the look stops a few levels down.
+pub fn holds_live_endpoint(path: &Path) -> bool {
+    walkdir::WalkDir::new(path)
+        .max_depth(3)
+        .follow_links(false)
+        .follow_root_links(false)
+        .into_iter()
+        .flatten()
+        .any(|e| e.metadata().is_ok_and(|m| is_live_endpoint(&m)))
+}
+
 /// When the file arrived where it is, if that can be later than its change time. Installers
 /// on Windows unpack files that keep their old change time; the creation time is when they
 /// landed. On other systems the folder they land in gets a new change time instead.

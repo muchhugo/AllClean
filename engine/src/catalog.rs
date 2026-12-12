@@ -72,6 +72,12 @@ impl Location {
         self.sweep = Some(sweep);
         self
     }
+
+    fn shown_only(mut self, note: Text) -> Self {
+        self.show_only = true;
+        self.note = Some(note);
+        self
+    }
 }
 
 const fn l(
@@ -245,6 +251,12 @@ const STEAM_SHADER_NOTE: Text = [
     "Os jogos refazem esses shaders, mas podem engasgar um pouco nas primeiras partidas.",
     "Games rebuild these shaders, but may stutter a bit in the first sessions.",
     "Los juegos rehacen estos sombreadores, pero pueden trabarse un poco en las primeras partidas.",
+];
+
+const PACKAGE_CACHE_NOTE: Text = [
+    "Pacotes já instalados. O sistema baixa de novo se precisar, mas sem eles não dá para voltar a uma versão antiga offline. Pede administrador.",
+    "Packages already installed. The system downloads them again if needed, but without them you can't roll back offline. Needs an administrator.",
+    "Paquetes ya instalados. El sistema los vuelve a descargar si hace falta, pero sin ellos no puedes volver a una versión antigua sin conexión. Necesita administrador.",
 ];
 
 const CHROME: &[&str] = &["com.google.Chrome", "Google Chrome"];
@@ -1992,6 +2004,162 @@ pub fn linux() -> Vec<Location> {
             true,
             &[],
         ),
+        l(
+            "Temporários que ficam entre reinícios",
+            "Temporary files kept across restarts",
+            "Temporales que quedan entre reinicios",
+            "/var/tmp",
+            System,
+            true,
+            &[],
+        )
+        .review([
+            "Só os seus, parados há mais de um dia. Alguns apps guardam coisas aqui por mais tempo de propósito.",
+            "Only yours, untouched for over a day. Some apps keep things here longer on purpose.",
+            "Solo los tuyos, sin tocar hace más de un día. Algunas apps guardan cosas aquí más tiempo a propósito.",
+        ])
+        .swept(USER_TEMP),
+        l(
+            "Pacotes baixados pelo APT",
+            "Packages downloaded by APT",
+            "Paquetes descargados por APT",
+            "/var/cache/apt/archives",
+            System,
+            true,
+            &[],
+        )
+        .review(PACKAGE_CACHE_NOTE)
+        .swept(Sweep {
+            keep: &["partial", "lock"],
+            ..Sweep::new(0)
+        }),
+        l(
+            "Cache do DNF",
+            "DNF cache",
+            "Caché de DNF",
+            "/var/cache/dnf",
+            System,
+            true,
+            &[],
+        )
+        .review(PACKAGE_CACHE_NOTE)
+        .swept(Sweep::new(0)),
+        l(
+            "Pacotes baixados pelo pacman",
+            "Packages downloaded by pacman",
+            "Paquetes descargados por pacman",
+            "/var/cache/pacman/pkg",
+            System,
+            true,
+            &[],
+        )
+        .review(PACKAGE_CACHE_NOTE)
+        .swept(Sweep::new(0)),
+        l(
+            "Relatórios de falhas",
+            "Crash reports",
+            "Informes de fallos",
+            "/var/crash",
+            System,
+            false,
+            &[],
+        )
+        .review([
+            "Só os seus. Servem para relatar o erro; depois disso podem ir.",
+            "Only yours. They are for reporting the error; after that they can go.",
+            "Solo los tuyos. Sirven para informar del error; después pueden irse.",
+        ])
+        .swept(Sweep {
+            mine_only: true,
+            ..Sweep::new(0)
+        }),
+        l(
+            "Logs do sistema (journal)",
+            "System logs (journal)",
+            "Registros del sistema (journal)",
+            "/var/log/journal",
+            System,
+            false,
+            &[],
+        )
+        .shown_only([
+            "Para diminuir, rode no terminal: sudo journalctl --vacuum-time=2weeks",
+            "To shrink them, run in a terminal: sudo journalctl --vacuum-time=2weeks",
+            "Para reducirlos, ejecuta en una terminal: sudo journalctl --vacuum-time=2weeks",
+        ]),
+        l(
+            "Steam: cache de shaders",
+            "Steam: shader cache",
+            "Steam: caché de sombreadores",
+            "~/.local/share/Steam/steamapps/shadercache",
+            System,
+            true,
+            &[],
+        )
+        .review(STEAM_SHADER_NOTE),
+        l(
+            "Steam: cache do navegador",
+            "Steam: browser cache",
+            "Steam: caché del navegador",
+            "~/.local/share/Steam/config/htmlcache",
+            System,
+            true,
+            &["steam", "bin:steam"],
+        ),
+        l(
+            "Steam: cache de downloads",
+            "Steam: download cache",
+            "Steam: caché de descargas",
+            "~/.local/share/Steam/appcache/httpcache",
+            System,
+            true,
+            &["steam", "bin:steam"],
+        ),
+        l(
+            "Modelos do Whisper",
+            "Whisper models",
+            "Modelos de Whisper",
+            "~/.cache/whisper",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "LM Studio: cache",
+            "LM Studio: cache",
+            "LM Studio: caché",
+            "~/.cache/lm-studio",
+            Ai,
+            false,
+            &["lm-studio", "bin:lms"],
+        ),
+        l(
+            "Modelos do llama.cpp",
+            "llama.cpp models",
+            "Modelos de llama.cpp",
+            "~/.cache/llama.cpp",
+            Ai,
+            false,
+            &[],
+        ),
+        l(
+            "Gradle: versões baixadas",
+            "Gradle: downloaded versions",
+            "Gradle: versiones descargadas",
+            "~/.gradle/wrapper/dists",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cargo: código das dependências",
+            "Cargo: dependency sources",
+            "Cargo: código de las dependencias",
+            "~/.cargo/registry/src",
+            Developer,
+            true,
+            &[],
+        ),
     ]
 }
 
@@ -2411,7 +2579,14 @@ mod tests {
             assert!(win.contains(&path), "{path}");
         }
         let lin: Vec<_> = linux().into_iter().map(|l| l.path).collect();
-        for path in ["~/.cache/thumbnails", "~/.cache/chromium", "~/.cache/yarn"] {
+        for path in [
+            "~/.cache/thumbnails",
+            "~/.cache/chromium",
+            "~/.cache/yarn",
+            "$TEMP",
+            "/var/tmp",
+            "/var/cache/apt/archives",
+        ] {
             assert!(lin.contains(&path), "{path}");
         }
     }
