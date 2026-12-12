@@ -135,19 +135,44 @@ impl Root {
                 ("elemento", "elementos"),
             )
         };
-        let (pt_the, en_the, es_the) = if files {
-            (
+        let one = count == 1;
+        // "The selected item will be…" or "The selected items will be…", in each language.
+        let (pt_the, en_the, es_the) = match (files, one) {
+            (true, true) => (
+                "O arquivo selecionado",
+                "The selected file",
+                "El archivo seleccionado",
+            ),
+            (true, false) => (
                 "Os arquivos selecionados",
                 "The selected files",
                 "Los archivos seleccionados",
-            )
-        } else {
-            (
+            ),
+            (false, true) => (
+                "O item selecionado",
+                "The selected item",
+                "El elemento seleccionado",
+            ),
+            (false, false) => (
                 "Os itens selecionados",
                 "The selected items",
                 "Los elementos seleccionados",
-            )
+            ),
         };
+        let pick = |single: &'static str, plural: &'static str| if one { single } else { plural };
+        let (pt_deleted, es_deleted) = (
+            pick("será apagado", "serão apagados"),
+            pick("se borrará", "se borrarán"),
+        );
+        let (pt_moved, es_moved) = (
+            pick("será movido", "serão movidos"),
+            pick("se moverá", "se moverán"),
+        );
+        let (pt_it, en_it, es_it) = (
+            pick("restaurá-lo", "restaurá-los"),
+            pick("it", "them"),
+            pick("restaurarlo", "restaurarlos"),
+        );
         if self.settings.cleanup_mode.is_permanent() {
             return Question {
                 title: tr(
@@ -157,14 +182,14 @@ impl Root {
                 ),
                 message: tr(
                     &format!(
-                        "{pt_the} serão apagados agora, sem passar pela Lixeira. Isso não pode ser desfeito."
+                        "{pt_the} {pt_deleted} agora, sem passar pela Lixeira. Isso não pode ser desfeito."
                     ),
                     &format!(
                         "{en_the} will be deleted now, without going to the {}. This can't be undone.",
                         trash_name()
                     ),
                     &format!(
-                        "{es_the} se borrarán ahora, sin pasar por la {}. Esto no se puede deshacer.",
+                        "{es_the} {es_deleted} ahora, sin pasar por la {}. Esto no se puede deshacer.",
                         trash_name()
                     ),
                 ),
@@ -199,16 +224,16 @@ impl Root {
             ),
             message: tr(
                 &format!(
-                    "{pt_the} serão movidos à Lixeira. Você pode restaurá-los pelo {}.",
+                    "{pt_the} {pt_moved} à Lixeira. Você pode {pt_it} pelo {}.",
                     file_manager()
                 ),
                 &format!(
-                    "{en_the} will be moved to the {}. You can restore them from the {}.",
+                    "{en_the} will be moved to the {}. You can restore {en_it} from the {}.",
                     trash_name(),
                     file_manager()
                 ),
                 &format!(
-                    "{es_the} se moverán a la {}. Puedes restaurarlos desde el {}.",
+                    "{es_the} {es_moved} a la {}. Puedes {es_it} desde el {}.",
                     trash_name(),
                     file_manager()
                 ),
