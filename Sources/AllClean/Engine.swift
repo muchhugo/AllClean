@@ -123,6 +123,8 @@ enum Engine {
     struct AppsResult: Codable {
         var apps: [InstalledApp]
         var supported: Bool
+        /// The listing was stopped before the end; `apps` is empty then.
+        var cancelled: Bool?
     }
 
     struct LargeFilesRequest: Codable {
@@ -241,14 +243,6 @@ enum Engine {
         let data = json(request).withCString { allclean_move_to_trash($0) }
         return decode(TrashResult.self, take(data))
             ?? TrashResult(done: [], failed: targets.map(\.path), refused: nil)
-    }
-
-    /// Lists installed apps with their leftovers. Blocks, so call it off the main thread.
-    static func listApps(rules list: [ExclusionRule], running: Running,
-                         progress: @escaping (String) -> Void) -> AppsResult? {
-        let request = AppsRequest(lang: language, rules: rules(list), running: running,
-                                  ownBundleId: Bundle.main.bundleIdentifier ?? "")
-        return decode(AppsResult.self, withProgress(json(request), progress, allclean_list_apps))
     }
 
     /// Finds big files in the home folder. Blocks, so call it off the main thread.

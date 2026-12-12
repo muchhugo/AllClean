@@ -291,6 +291,20 @@ extension Engine {
         return decodeResult(VolumesResult.self, readResult(data))?.volumes ?? []
     }
 
+    /// Lists installed apps with their leftovers. Stops soon after `cancel`, with no apps and
+    /// `cancelled` set. Blocks, so call it off the main thread.
+    static func listApps(rules list: [ExclusionRule], running: Running, cancel: ToolCancel,
+                         progress: @escaping (String) -> Void) -> AppsResult? {
+        let request = AppsRequest(lang: language, rules: rules(list), running: running,
+                                  ownBundleId: Bundle.main.bundleIdentifier ?? "")
+        let data = withExtendedLifetime(cancel) {
+            callWithProgress(encodeRequest(request), progress) { request, callback, context in
+                allclean_list_apps_cancellable(request, callback, context, cancel.token)
+            }
+        }
+        return decodeResult(AppsResult.self, data)
+    }
+
     /// Finds big files under the home folder, or under `root` when it is another disk.
     /// Blocks, so call it off the main thread.
     static func findLargeFiles(root: String?, minSizeBytes: Int64, minAgeDays: Int?,

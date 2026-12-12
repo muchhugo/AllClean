@@ -28,6 +28,12 @@ final class ToolsModel: ObservableObject {
     @Published private(set) var otherVolumes: [Engine.Volume] = []
     /// The app whose own screen is open on the uninstaller page.
     @Published var openedApp: Engine.InstalledApp?
+    /// Which apps the uninstaller lists: all of them or only the suggested ones.
+    @Published var appFilter = AppFilter.all
+    /// When each app was last opened, by path, for the apps Spotlight knows.
+    @Published private(set) var lastOpened: [String: Date] = [:]
+
+    enum AppFilter: Hashable { case all, suggested }
 
     private init() {}
 
@@ -48,21 +54,72 @@ final class ToolsModel: ObservableObject {
         }
     }
 
+    private var readingApps = false
+    /// Bumped on every read of the last-opened dates, so only the newest one is kept.
+    private var usageGeneration = 0
+
+    /// The apps worth a look, with why. Recomputed from the list and the last-opened dates.
+    var suggestions: [AppSuggestion] {
+        AppSuggestions.list(apps: apps, lastOpened: lastOpened, now: Date())
+    }
+
+    func suggestionReasons(for app: Engine.InstalledApp) -> [AppSuggestions.Reason] {
+        AppSuggestions.reasons(for: app, lastOpened: lastOpened[app.path], now: Date())
+    }
+
+    /// Lists the apps, for the uninstaller page.
     func loadApps() {
-        guard appsPhase != .loading else { return }
-        appsPhase = .loading
+        readApps(quietly: false, cancel: Engine.ToolCancel())
+    }
+
+    /// Lists the apps in the background after a scan: the list on screen, if any, stays until
+    /// the new one is ready, and no progress is shown. Stops soon after `cancel`, and a stopped
+    /// listing changes nothing.
+    func loadAppsQuietly(cancel: Engine.ToolCancel) {
+        readApps(quietly: true, cancel: cancel)
+    }
+
+    private func readApps(quietly: Bool, cancel: Engine.ToolCancel) {
+        guard !readingApps else { return }
+        readingApps = true
+        if !quietly || appsPhase != .loaded { appsPhase = .loading }
         let rules = SettingsStore.shared.rules
         let running = AppModel.shared.runningApps
-        Task.detached(priority: .userInitiated) {
-            let result = Engine.listApps(rules: rules, running: running) { message in
+        let priority: TaskPriority = quietly ? .utility : .userInitiated
+        Task.detached(priority: priority) {
+            let result = Engine.listApps(rules: rules, running: running, cancel: cancel) { message in
+                guard !quietly else { return }
                 Task { @MainActor in ToolsModel.shared.progressText = message }
             }
+            await MainActor.run { ToolsModel.shared.finishReadingApps(result, quietly: quietly) }
+        }
+    }
+
+    private func finishReadingApps(_ result: Engine.AppsResult?, quietly: Bool) {
+        readingApps = false
+        if !quietly { progressText = "" }
+        let keepsShownList = quietly && result == nil && !apps.isEmpty
+        if result?.cancelled == true || keepsShownList {
+            if appsPhase == .loading { appsPhase = apps.isEmpty ? .idle : .loaded }
+            return
+        }
+        apps = result?.apps ?? []
+        appsSupported = result?.supported ?? true
+        appsPhase = result == nil ? .failed : .loaded
+        if result != nil { readLastOpened() }
+    }
+
+    /// Asks Spotlight when each app was last opened, off the main thread.
+    private func readLastOpened() {
+        usageGeneration += 1
+        let generation = usageGeneration
+        let paths = apps.map(\.path)
+        Task.detached(priority: .utility) {
+            let dates = AppUsage.lastOpened(paths)
             await MainActor.run {
                 let model = ToolsModel.shared
-                model.apps = result?.apps ?? []
-                model.appsSupported = result?.supported ?? true
-                model.appsPhase = result == nil ? .failed : .loaded
-                model.progressText = ""
+                guard model.usageGeneration == generation else { return }
+                model.lastOpened = dates
             }
         }
     }

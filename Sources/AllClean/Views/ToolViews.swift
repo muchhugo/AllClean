@@ -105,20 +105,32 @@ struct UninstallerView: View {
     /// An uninstall asked for on an app's own screen, confirmed once that screen is closed.
     @State private var uninstallAfterSheet: Engine.InstalledApp?
 
-    private var visible: [Engine.InstalledApp] {
-        guard !search.isEmpty else { return tools.apps }
-        return tools.apps.filter {
+    /// The apps shown: the suggested ones when that filter is on and there are any, all of them
+    /// otherwise, narrowed by the search.
+    private func appsToShow(_ suggestions: [AppSuggestion]) -> [Engine.InstalledApp] {
+        let shown = showsSuggestions(suggestions) ? suggestions.map(\.app) : tools.apps
+        guard !search.isEmpty else { return shown }
+        return shown.filter {
             $0.name.localizedCaseInsensitiveContains(search) || $0.bundleId.localizedCaseInsensitiveContains(search)
         }
     }
 
+    private func showsSuggestions(_ suggestions: [AppSuggestion]) -> Bool {
+        tools.appFilter == .suggested && !suggestions.isEmpty
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let suggestions = tools.suggestions
+        let shown = appsToShow(suggestions)
+        return VStack(alignment: .leading, spacing: 0) {
             PageHeader(symbol: Tool.uninstaller.symbol, title: Tool.uninstaller.title,
                        detail: tr("Clique num app para limpar só o cache, apagar os dados ou desinstalar. Apps da Apple não aparecem.",
                                   "Click an app to clear just its cache, clear its data or uninstall it. Apple apps aren't listed.",
                                   "Haz clic en una app para borrar solo su caché, borrar sus datos o desinstalarla. Las apps de Apple no aparecen.")) {
                 HStack(spacing: Space.m) {
+                    if !suggestions.isEmpty {
+                        SuggestionFilter(filter: $tools.appFilter, count: suggestions.count)
+                    }
                     InlineSearch(text: $search, prompt: tr("Buscar apps", "Search apps", "Buscar apps"))
                     Spacer(minLength: 0)
                     if tools.appsPhase == .loaded {
@@ -135,12 +147,17 @@ struct UninstallerView: View {
                 }
             }
             Divider()
+            if showsSuggestions(suggestions) && tools.appsPhase != .loading {
+                ToolNotice(symbol: "lightbulb", text: SuggestionFilter.explanation)
+                    .padding(.horizontal, Space.xl)
+                    .padding(.vertical, Space.m)
+            }
             if !tools.appsSupported {
                 ToolState(phase: .loaded, progress: "", idleText: "",
                           emptyText: tr("Disponível só no macOS por enquanto.", "Only available on macOS for now.",
                                         "Por ahora solo está disponible en macOS."),
                           retry: tools.loadApps)
-            } else if visible.isEmpty || tools.appsPhase == .loading {
+            } else if shown.isEmpty || tools.appsPhase == .loading {
                 ToolState(phase: tools.appsPhase, progress: tools.progressText,
                           idleText: tr("A lista aparece quando você pedir. Medir cada app leva alguns segundos.",
                                        "The list appears when you ask. Measuring each app takes a few seconds.",
@@ -151,8 +168,9 @@ struct UninstallerView: View {
                                                          "Ninguna app coincide con “\(search)”."),
                           retry: tools.loadApps)
             } else {
-                List(visible) { app in
-                    AppRow(app: app, open: { tools.openedApp = app }, uninstall: { pending = app })
+                List(shown) { app in
+                    AppRow(app: app, reasons: tools.suggestionReasons(for: app),
+                           open: { tools.openedApp = app }, uninstall: { pending = app })
                 }
                 .listStyle(.inset)
             }
@@ -189,8 +207,36 @@ struct UninstallerView: View {
     }
 }
 
+/// Switches the uninstaller between every app and the suggested ones.
+private struct SuggestionFilter: View {
+    @Binding var filter: ToolsModel.AppFilter
+    let count: Int
+
+    var body: some View {
+        Picker(tr("Mostrar", "Show", "Mostrar"), selection: $filter) {
+            Text(tr("Todos", "All", "Todas")).tag(ToolsModel.AppFilter.all)
+            Text(tr("Sugestões (\(count))", "Suggestions (\(count))", "Sugerencias (\(count))"))
+                .tag(ToolsModel.AppFilter.suggested)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    /// What makes an app a suggestion, shown above the suggested list.
+    static var explanation: String {
+        let months = AppSuggestions.unusedMonths
+        let size = Fmt.bytes(AppSuggestions.largeCacheBytes)
+        return tr("Apps que você não abre há mais de \(months) meses ou que guardam mais de \(size) de cache. É só uma sugestão: nada é marcado para remover.",
+                  "Apps you haven't opened in over \(months) months or that keep more than \(size) of cache. Just a suggestion: nothing is picked for removal.",
+                  "Apps que no abres desde hace más de \(months) meses o que guardan más de \(size) de caché. Es solo una sugerencia: no se marca nada para borrar.")
+    }
+}
+
 private struct AppRow: View {
     let app: Engine.InstalledApp
+    /// Why the app is suggested, if it is.
+    let reasons: [AppSuggestions.Reason]
     let open: () -> Void
     let uninstall: () -> Void
     @EnvironmentObject private var model: AppModel
@@ -201,10 +247,17 @@ private struct AppRow: View {
             FileIcon(path: app.path, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(app.name).font(.body.weight(.medium)).lineLimit(1)
-                Text(details)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if reasons.isEmpty {
+                    Text(details)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Label(AppSuggestions.describe(reasons), systemImage: "lightbulb")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: Space.s)
             if app.running {

@@ -68,6 +68,18 @@ struct AppDetailView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+                if let opened = tools.lastOpened[app.path] {
+                    Text(Self.lastOpenedLine(opened))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                let reasons = tools.suggestionReasons(for: app)
+                if !reasons.isEmpty {
+                    Label(AppSuggestions.describe(reasons), systemImage: "lightbulb")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: Space.s)
             if app.running {
@@ -168,6 +180,12 @@ struct AppDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// When Spotlight last saw the app open, like "Aberto pela última vez em 12 de mar. de 2026".
+    private static func lastOpenedLine(_ date: Date) -> String {
+        let day = Fmt.day(date)
+        return tr("Aberto pela última vez em \(day)", "Last opened on \(day)", "Abierta por última vez el \(day)")
     }
 
     // MARK: Confirmation
