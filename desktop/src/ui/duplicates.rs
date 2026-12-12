@@ -12,7 +12,7 @@ use gpui::{
 use crate::app::{Confirm, Phase, Root};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
-use crate::tools::duplicates::{MIN_SIZES, Row, copies_label};
+use crate::tools::duplicates::{MIN_SIZES, Row, copies_label, keep_rule};
 use crate::ui::category::{BAR_ROOM, ROW_HEIGHT};
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
@@ -166,41 +166,54 @@ impl Root {
         }
         let any_chosen = !self.dupes.selected.is_empty();
         Some(
-            kit::controls_row()
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(space::S))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(240.0))
-                        .text_size(px(text_size::CALLOUT))
-                        .text_color(theme.text_secondary)
-                        .child(summary),
-                )
-                .when(any_chosen, |row| {
-                    row.child(
-                        kit::button(
-                            "dupes-clear",
-                            tr("Desmarcar todas", "Deselect all", "Desmarcar todas"),
-                            Kind::Secondary,
-                            true,
-                            theme,
+                    kit::controls_row()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(240.0))
+                                .text_size(px(text_size::CALLOUT))
+                                .text_color(theme.text_secondary)
+                                .child(summary),
                         )
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_all_dupes(false, cx))),
-                    )
-                })
-                .child(
-                    kit::button(
-                        "dupes-all",
-                        tr(
-                            "Marcar todas menos a original",
-                            "Select all but the original",
-                            "Marcar todas menos la original",
+                        .child(
+                            kit::button(
+                                "dupes-clear",
+                                tr("Limpar seleção", "Clear selection", "Borrar selección"),
+                                Kind::Secondary,
+                                any_chosen,
+                                theme,
+                            )
+                            .when(any_chosen, |b| {
+                                b.on_click(
+                                    cx.listener(|this, _, _, cx| this.choose_all_dupes(false, cx)),
+                                )
+                            }),
+                        )
+                        .child(
+                            kit::button_with_icon(
+                                "dupes-all",
+                                Icon::Check,
+                                tr(
+                                    "Marcar só as cópias",
+                                    "Select only the copies",
+                                    "Marcar solo las copias",
+                                ),
+                                Kind::Secondary,
+                                true,
+                                theme,
+                            )
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.choose_all_dupes(true, cx)),
+                            ),
                         ),
-                        Kind::Secondary,
-                        true,
-                        theme,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.choose_all_dupes(true, cx))),
                 )
+                .child(kit::footnote(keep_rule(), theme))
                 .into_any_element(),
         )
     }

@@ -171,6 +171,16 @@ impl Root {
             pick("it", "them"),
             pick("restaurarlo", "restaurarlos"),
         );
+        // Said again here because removing a copy must never feel like losing the file.
+        let one_stays = if confirm == Confirm::Duplicates {
+            tr(
+                " Uma cópia de cada grupo sempre fica.",
+                " One copy of each group always stays.",
+                " Una copia de cada grupo siempre se queda.",
+            )
+        } else {
+            String::new()
+        };
         if self.settings.cleanup_mode.is_permanent() {
             return Question {
                 title: tr(
@@ -190,7 +200,7 @@ impl Root {
                         "{es_the} {es_deleted} ahora, sin pasar por la {}. Esto no se puede deshacer.",
                         trash_name()
                     ),
-                ),
+                ) + &one_stays,
                 action: tr(
                     &format!("Apagar {size} para sempre"),
                     &format!("Delete {size} forever"),
@@ -235,7 +245,8 @@ impl Root {
                     trash_name(),
                     file_manager()
                 ),
-            ) + &freed_later,
+            ) + &freed_later
+                + &one_stays,
             action: tr(
                 &format!("Mover {size} à Lixeira"),
                 &format!("Move {size} to the {}", trash_name()),

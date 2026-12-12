@@ -101,8 +101,9 @@ impl Duplicates {
         }
     }
 
-    /// Ticks every copy of a group except the one suggested to keep.
-    pub fn choose_all_but_kept(&mut self, group: usize) {
+    /// Ticks every copy of a group except the one to keep, which the engine marks: see
+    /// [`keep_rule`]. Protected copies are never ticked.
+    pub fn select_copies(&mut self, group: usize) {
         let Some(g) = self.groups.get(group) else {
             return;
         };
@@ -118,9 +119,10 @@ impl Duplicates {
         self.selected.extend(paths);
     }
 
-    pub fn choose_all_but_kept_everywhere(&mut self) {
+    /// Ticks only the extra copies in every group, so each group keeps exactly one file.
+    pub fn select_copies_everywhere(&mut self) {
         for group in 0..self.groups.len() {
-            self.choose_all_but_kept(group);
+            self.select_copies(group);
         }
     }
 
@@ -280,19 +282,31 @@ impl Root {
         if self.dupes.group_has_choice(group) {
             self.dupes.clear_group(group);
         } else {
-            self.dupes.choose_all_but_kept(group);
+            self.dupes.select_copies(group);
         }
         cx.notify();
     }
 
+    /// Ticks only the copies (`on`) or clears the whole selection. Nothing is removed here.
     pub fn choose_all_dupes(&mut self, on: bool, cx: &mut Context<Self>) {
         if on {
-            self.dupes.choose_all_but_kept_everywhere();
+            self.dupes.select_copies_everywhere();
         } else {
             self.dupes.selected.clear();
         }
         cx.notify();
     }
+}
+
+/// Which copy of a group stays when only the copies are ticked, in plain words. It is the
+/// engine's rule: a copy that may not be moved, then one outside Downloads, then the oldest
+/// by modification date, then the shortest path.
+pub fn keep_rule() -> String {
+    tr(
+        "Fica uma cópia de cada grupo, a marcada como manter: de preferência fora de Downloads e, entre essas, a mais antiga. Nada sai antes de você confirmar.",
+        "One copy of each group stays, the one tagged keep: preferably outside Downloads and, among those, the oldest. Nothing goes until you confirm.",
+        "Se queda una copia de cada grupo, la marcada como conservar: de preferencia fuera de Descargas y, entre esas, la más antigua. Nada se va hasta que confirmes.",
+    )
 }
 
 /// "3 copies of 12 MB" in the current language.
@@ -340,12 +354,29 @@ mod tests {
     }
 
     #[test]
-    fn choosing_all_but_the_original_leaves_the_kept_copy() {
+    fn selecting_the_copies_leaves_the_kept_one() {
         let mut dupes = sample();
         dupes.selected.insert("/a".into());
-        dupes.choose_all_but_kept(0);
+        dupes.select_copies(0);
         assert_eq!(dupes.chosen_total(), (2, 20));
         assert!(!dupes.selected.contains("/a"));
+    }
+
+    #[test]
+    fn selecting_the_copies_everywhere_keeps_one_per_group_and_skips_protected() {
+        let mut dupes = sample();
+        let mut locked = copy("/locked", false);
+        locked.protected = true;
+        dupes.groups.push(DuplicateGroup {
+            size: 5,
+            wasted: 10,
+            files: vec![copy("/x", true), locked, copy("/y", false)],
+        });
+        dupes.select_copies_everywhere();
+        let mut chosen: Vec<&str> = dupes.selected.iter().map(String::as_str).collect();
+        chosen.sort_unstable();
+        assert_eq!(chosen, ["/b", "/c", "/y"]);
+        assert_eq!(dupes.chosen_total(), (3, 25));
     }
 
     #[test]
