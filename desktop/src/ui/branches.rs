@@ -289,7 +289,7 @@ impl Root {
             &format!("From {}", folder_name(&worktree.repo)),
             &format!("De {}", folder_name(&worktree.repo)),
         ) + " · "
-            + &worktree.path;
+            + &crate::settings::tilde(std::path::Path::new(&worktree.path));
         row_shell(format!("worktree:{}", worktree.path), theme)
             .when(enabled, |row| {
                 let path = path.clone();
