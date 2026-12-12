@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum Appearance: String, CaseIterable, Identifiable, Codable {
@@ -13,12 +14,19 @@ enum Appearance: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var colorScheme: ColorScheme? {
+    /// Set on the whole app, so every window, menu and panel follows the same choice, and
+    /// "Automatic" goes back to following the system while the app is open.
+    var nsAppearance: NSAppearance? {
         switch self {
         case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
         }
+    }
+
+    @MainActor
+    func apply() {
+        NSApplication.shared.appearance = nsAppearance
     }
 }
 
@@ -54,7 +62,7 @@ final class SettingsStore: ObservableObject {
     @Published var skipRecentDays: Int { didSet { save() } }
     @Published var skipDirtyWorktrees: Bool { didSet { save() } }
     @Published var skipRunningApps: Bool { didSet { save() } }
-    @Published var appearance: Appearance { didSet { save() } }
+    @Published var appearance: Appearance { didSet { save(); appearance.apply() } }
     /// The app's language. Changing it switches every `tr` call at once; the windows and the
     /// notch rebuild because their root views carry `.id(settings.language)` (see `LanguageChoice`).
     @Published var language: AppLanguage {

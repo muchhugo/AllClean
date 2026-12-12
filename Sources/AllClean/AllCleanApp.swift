@@ -90,24 +90,14 @@ struct LanguageChoice: ViewModifier {
     }
 }
 
-/// Applies the chosen theme inside each window.
-private struct ThemeChoice: ViewModifier {
-    @ObservedObject var settings: SettingsStore
-
-    func body(content: Content) -> some View {
-        content.preferredColorScheme(settings.appearance.colorScheme)
-    }
-}
-
 private extension View {
-    /// Every window gets the same shared objects, the chosen theme, the brand tint and a rebuild
-    /// when the language changes.
+    /// Every window gets the same shared objects, the brand tint and a rebuild when the language
+    /// changes. The theme is set once for the whole app, in `Appearance.apply()`.
     func shared(_ model: AppModel, _ settings: SettingsStore, _ tools: ToolsModel, _ updater: Updater) -> some View {
         environmentObject(model)
             .environmentObject(settings)
             .environmentObject(tools)
             .environmentObject(updater)
-            .modifier(ThemeChoice(settings: settings))
             .tint(.brand)
             .modifier(LanguageChoice(settings: settings))
     }
@@ -117,6 +107,7 @@ private extension View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Watchdog.start()
+        SettingsStore.shared.appearance.apply()
         // No scan at launch: it starts when the person asks for it. The build's smoke test
         // sets this variable to see a scan run on a real Mac.
         if ProcessInfo.processInfo.environment["ALLCLEAN_SCAN_ON_LAUNCH"] == "1" {
