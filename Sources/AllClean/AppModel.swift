@@ -8,6 +8,8 @@ final class AppModel: ObservableObject {
     @Published var items: [FoundItem] = []
     @Published var selected: Set<String> = []
     @Published var isScanning = false
+    /// True while items are on their way to the Trash.
+    @Published private(set) var isCleaning = false
     @Published var progressText = ""
     @Published var lastScan: Date?
     @Published var lastScanSeconds: Int = 0
@@ -125,9 +127,20 @@ final class AppModel: ObservableObject {
     // MARK: - Clean
 
     /// Moves the items to the Trash. Nothing is deleted for good; Finder's "Put Back" works.
+    /// The move runs off the main thread, so the window keeps answering and the broom can sweep.
     func moveToTrash(_ list: [FoundItem]) {
+        guard !isCleaning, !list.isEmpty else { return }
+        isCleaning = true
         let targets = list.map { Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path) }
-        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules)
+        let rules = SettingsStore.shared.rules
+        Task.detached(priority: .userInitiated) {
+            let result = Engine.moveToTrash(targets, rules: rules)
+            await MainActor.run { AppModel.shared.finishMove(list, result: result) }
+        }
+    }
+
+    private func finishMove(_ list: [FoundItem], result: Engine.TrashResult) {
+        isCleaning = false
         let done = Set(result.done)
         let freed = list.filter { done.contains($0.id) }.reduce(Int64(0)) { $0 + $1.size }
         let notMoved = result.failed.count + (result.refused?.count ?? 0)

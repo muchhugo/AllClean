@@ -146,12 +146,18 @@ struct CategoryListView: View {
                 Button {
                     confirming = true
                 } label: {
-                    Text(tr("Mover à Lixeira…", "Move to Trash…", "Mover a la Papelera…"))
-                        .padding(.horizontal, Space.xs)
+                    HStack(spacing: Space.s) {
+                        if model.isCleaning {
+                            SweepingBroom(size: 16)
+                        }
+                        Text(model.isCleaning ? tr("Limpando…", "Cleaning…", "Limpiando…")
+                                              : tr("Mover à Lixeira…", "Move to Trash…", "Mover a la Papelera…"))
+                    }
+                    .padding(.horizontal, Space.xs)
                 }
                 .primaryButton()
                 .controlSize(.large)
-                .disabled(chosen.isEmpty)
+                .disabled(chosen.isEmpty || model.isCleaning)
                 .keyboardShortcut(.delete, modifiers: .command)
             }
             .padding(.leading, Space.l)

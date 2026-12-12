@@ -1,32 +1,37 @@
 import SwiftUI
 
 /// The round brush mark at the heart of the overview. At rest it glows softly; while a scan
-/// runs, a bright arc sweeps around it, the glow breathes and the six kinds of things AllClean
-/// looks at circle around it, each one lighting up as the arc passes.
+/// runs, the brush sweeps, a bright arc goes around it, the glow breathes and the six kinds of
+/// things AllClean looks at circle around it, each one lighting up as the arc passes. While
+/// items go to the Trash, only the brush sweeps.
 struct ScanOrb: View {
     var scanning: Bool
+    var cleaning = false
     var size: CGFloat = 156
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var working: Bool { scanning || cleaning }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: !scanning || reduceMotion)) { timeline in
-            let time = scanning && !reduceMotion ? timeline.date.timeIntervalSinceReferenceDate : 0
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !working || reduceMotion)) { timeline in
+            let time = working && !reduceMotion ? timeline.date.timeIntervalSinceReferenceDate : 0
             // One sweep every 1.6 s, one slow turn of the ring of icons every 24 s.
             let sweep = (time / 1.6).truncatingRemainder(dividingBy: 1) * 360
             let drift = (time / 24).truncatingRemainder(dividingBy: 1) * 360
-            let breath = scanning ? (sin(time * 2.4) + 1) / 2 : 0.4
+            let breath = working ? (sin(time * 2.4) + 1) / 2 : 0.4
             ZStack {
                 glow(breath: breath)
                 if scanning {
                     orbit(sweep: sweep, drift: drift)
                 }
                 ring(sweep: sweep)
-                disc
+                disc(time: time)
             }
         }
         .frame(width: size * 2.1, height: size * 2.1)
         .accessibilityElement()
-        .accessibilityLabel(Text(scanning ? tr("Analisando", "Scanning", "Analizando") : "AllClean"))
+        .accessibilityLabel(Text(scanning ? tr("Analisando", "Scanning", "Analizando")
+                                 : cleaning ? tr("Limpando", "Cleaning", "Limpiando") : "AllClean"))
     }
 
     private func glow(breath: Double) -> some View {
@@ -55,7 +60,7 @@ struct ScanOrb: View {
         .frame(width: diameter, height: diameter)
     }
 
-    private var disc: some View {
+    private func disc(time: Double) -> some View {
         ZStack {
             Circle()
                 .fill(LinearGradient(colors: [Color(nsColor: NSColor(hex: Tokens.Colors.iconGradientStart)),
@@ -68,11 +73,8 @@ struct ScanOrb: View {
                 .fill(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0)],
                                      startPoint: .top, endPoint: .center))
                 .padding(3)
-            ZStack {
-                BrushShape(part: .handle).fill(Color(nsColor: NSColor(hex: Tokens.Colors.brandIceLight)))
-                BrushShape(part: .bristles).fill(Color(nsColor: NSColor(hex: Tokens.Colors.brandLightLight)))
-            }
-            .frame(width: size * 0.56, height: size * 0.56)
+            Broom(time: time, active: working && !reduceMotion)
+                .frame(width: size * 0.56, height: size * 0.56)
         }
         .frame(width: size, height: size)
     }
