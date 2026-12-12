@@ -185,6 +185,16 @@ struct SidebarView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        // The list and the footer share a plain stack, so the list ends above the footer and its
+        // rows never scroll underneath it. A safe-area inset let them slide under the footer,
+        // and the list jumped when a row half hidden behind it was clicked.
+        VStack(spacing: 0) {
+            list
+            footer
+        }
+    }
+
+    private var list: some View {
         List(selection: $selection) {
             row(.overview, title: tr("Visão geral", "Overview", "Visión general"),
                 symbol: "gauge.with.dots.needle.33percent", size: model.total)
@@ -205,15 +215,17 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        // Settings sit at the bottom, above the disk, in the same place as on Windows and Linux.
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: Space.s) {
-                SettingsRow(selected: selection == .settings) { selection = .settings }
-                DiskUsage()
-            }
-            .padding(.horizontal, Space.m)
-            .padding(.bottom, Space.m)
+    }
+
+    /// Settings sit at the bottom, above the disk, in the same place as on Windows and Linux.
+    private var footer: some View {
+        VStack(spacing: Space.s) {
+            Divider()
+            SettingsRow(selected: selection == .settings) { selection = .settings }
+            DiskUsage()
         }
+        .padding(.horizontal, Space.m)
+        .padding(.bottom, Space.m)
     }
 
     private func row(_ item: SidebarItem, title: String, symbol: String, size: Int64) -> some View {
