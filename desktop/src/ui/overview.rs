@@ -1,63 +1,93 @@
-//! Overview: the welcome panel before the first scan, then the total and one row per category.
+//! Overview: the brush orb before the first scan and while one runs, then the total and
+//! one row per category.
 
 use allclean_engine::Category;
-use gpui::{Context, FontWeight, IntoElement, Role, SharedString, div, prelude::*, px};
+use gpui::{
+    Context, Div, FontWeight, IntoElement, Role, SharedString, Stateful, div, linear_color_stop,
+    linear_gradient, prelude::*, px,
+};
 
 use crate::app::{CATEGORIES, Page, Root, category_icon, category_subtitle, category_title};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind, icon};
+use crate::ui::orb;
 
 /// Widest the overview grows, like the Mac's.
-const MAX_WIDTH: f32 = 820.0;
+const MAX_WIDTH: f32 = 880.0;
+/// The orb's disc on the welcome and scanning views.
+const ORB_SIZE: f32 = 124.0;
 
 impl Root {
     pub(super) fn overview(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let summary = if self.never_scanned() && !self.scanning {
+        // Before the first scan, and during any scan, the orb is the whole page.
+        let centered = self.scanning || self.never_scanned();
+        let main = if self.scanning {
+            self.scanning_view(theme, cx).into_any_element()
+        } else if self.never_scanned() {
             self.welcome(theme, cx).into_any_element()
         } else {
             self.results(theme, cx).into_any_element()
         };
+        let notice =
+            (self.scan_failed && !self.scanning).then(|| self.scan_failed_notice(theme, cx));
         div()
             .id("overview")
+            .relative()
             .size_full()
             .overflow_y_scroll()
+            .child(backdrop(theme))
             .child(
                 div()
-                    .p(px(space::XXL))
-                    .max_w(px(MAX_WIDTH))
+                    .w_full()
+                    .when(centered, |d| d.min_h_full())
                     .flex()
                     .flex_col()
-                    .gap(px(space::XL))
-                    .child(summary)
-                    .when(self.scan_failed && !self.scanning, |d| {
-                        d.child(
-                            kit::panel(theme)
-                                .p(px(space::M))
-                                .flex()
-                                .items_center()
-                                .gap(px(space::M))
-                                .child(icon(Icon::Alert, 16.0, theme.warning))
-                                .child(
-                                    div().flex_1().text_size(px(text_size::CALLOUT)).child(tr(
-                                        "A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
-                                        "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.", "El análisis no terminó. Inténtalo de nuevo; si sigue pasando, abre un issue en el GitHub del proyecto.",
-                                    )),
-                                )
-                                .child(
-                                    kit::button("retry-scan", tr("Analisar de novo", "Scan again", "Analizar de nuevo"), Kind::Secondary, true, theme)
-                                        .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
-                                ),
-                        )
-                    })
-                    .when(!self.never_scanned() || self.scanning, |d| {
-                        d.child(self.category_rows(theme, cx))
-                    }),
+                    .items_center()
+                    .when(centered, |d| d.justify_center())
+                    .child(
+                        div()
+                            .w_full()
+                            .p(px(space::XXL))
+                            .max_w(px(MAX_WIDTH))
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::XL))
+                            .child(main)
+                            .children(notice)
+                            .when(!centered, |d| d.child(self.category_rows(theme, cx))),
+                    ),
             )
     }
 
-    fn scan_button(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn scan_failed_notice(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        kit::panel(theme)
+            .p(px(space::M))
+            .flex()
+            .items_center()
+            .gap(px(space::M))
+            .child(icon(Icon::Alert, 16.0, theme.warning))
+            .child(
+                div().flex_1().text_size(px(text_size::CALLOUT)).child(tr(
+                    "A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
+                    "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.",
+                    "El análisis no terminó. Inténtalo de nuevo; si sigue pasando, abre un issue en el GitHub del proyecto.",
+                )),
+            )
+            .child(
+                kit::button(
+                    "retry-scan",
+                    tr("Analisar de novo", "Scan again", "Analizar de nuevo"),
+                    Kind::Secondary,
+                    true,
+                    theme,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
+            )
+    }
+
+    fn scan_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let label = if self.never_scanned() {
             if cfg!(windows) {
                 tr("Analisar o PC", "Scan this PC", "Analizar este PC")
@@ -84,35 +114,195 @@ impl Root {
     }
 
     fn welcome(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        kit::brand_panel(theme)
-            .p(px(space::XL))
+        let title = if cfg!(windows) {
+            tr(
+                "Deixe o seu PC leve de novo",
+                "Make your PC feel light again",
+                "Deja tu PC ligero otra vez",
+            )
+        } else {
+            tr(
+                "Deixe o seu computador leve de novo",
+                "Make your computer feel light again",
+                "Deja tu equipo ligero otra vez",
+            )
+        };
+        div()
+            .w_full()
             .flex()
+            .flex_col()
             .items_center()
-            .gap(px(space::XL))
-            .child(kit::brand_tile(88.0))
+            .gap(px(space::L))
+            .child(orb::orb(
+                "welcome-orb",
+                ORB_SIZE,
+                false,
+                "AllClean",
+                theme,
+                cx.reduce_motion(),
+            ))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
                     .flex()
                     .flex_col()
+                    .items_center()
                     .gap(px(space::S))
                     .child(
                         div()
                             .id("welcome-title")
                             .role(Role::Heading)
-                            .text_size(px(text_size::HEADING))
+                            .aria_label(SharedString::from(title.clone()))
+                            .text_size(px(text_size::TITLE))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr(
-                                "Encontre o que você pode mover à Lixeira",
-                                &format!("Find what you can move to the {}", crate::app::trash_name_en()), &format!("Encuentra lo que puedes mover a la {}", crate::app::trash_name_es()),
-                            )),
+                            .text_center()
+                            .child(title),
                     )
-                    .child(div().text_color(theme.text_secondary).child(tr(
-                        "O AllClean olha caches, restos de apps, pastas de projetos e Downloads. Nada é removido sem a sua confirmação.",
-                        "AllClean looks at caches, app leftovers, project folders and Downloads. Nothing is removed without your confirmation.", "AllClean revisa cachés, restos de apps, carpetas de proyectos y Descargas. No se elimina nada sin tu confirmación.",
-                    )))
-                    .child(div().pt(px(space::S)).flex().child(self.scan_button(theme, cx))),
+                    .child(
+                        div()
+                            .max_w(px(500.0))
+                            .text_center()
+                            .text_color(theme.text_secondary)
+                            .child(tr(
+                                "O AllClean procura caches, restos de apps, pastas de projetos e Downloads esquecidos. Nada é removido sem a sua confirmação.",
+                                "AllClean looks for caches, app leftovers, project folders and forgotten Downloads. Nothing is removed without your confirmation.",
+                                "AllClean busca cachés, restos de apps, carpetas de proyectos y Descargas olvidadas. No se elimina nada sin tu confirmación.",
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .pt(px(space::S))
+                    .child(self.big_scan_button(theme, cx)),
+            )
+            .child(
+                div()
+                    .pt(px(space::L))
+                    .w_full()
+                    .max_w(px(680.0))
+                    .flex()
+                    .gap(px(space::M))
+                    .child(feature(
+                        Icon::Trash,
+                        tr("Caches e logs", "Caches and logs", "Cachés y registros"),
+                        tr(
+                            "De apps, navegadores e ferramentas de IA.",
+                            "From apps, browsers and AI tools.",
+                            "De apps, navegadores y herramientas de IA.",
+                        ),
+                        theme,
+                    ))
+                    .child(feature(
+                        Icon::AppDashed,
+                        tr("Restos de apps", "App leftovers", "Restos de apps"),
+                        tr(
+                            "Pastas de apps que você já desinstalou.",
+                            "Folders from apps you already uninstalled.",
+                            "Carpetas de apps que ya desinstalaste.",
+                        ),
+                        theme,
+                    ))
+                    .child(feature(
+                        Icon::Hammer,
+                        tr(
+                            "Projetos e Downloads",
+                            "Projects and Downloads",
+                            "Proyectos y Descargas",
+                        ),
+                        tr(
+                            "node_modules parados, worktrees velhas e instaladores esquecidos.",
+                            "Idle node_modules, stale worktrees and forgotten installers.",
+                            "node_modules sin uso, worktrees viejos e instaladores olvidados.",
+                        ),
+                        theme,
+                    )),
+            )
+    }
+
+    /// The large rounded button that starts the first scan.
+    fn big_scan_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.scan_button(theme, cx)
+            .h(px(kit::CONTROL_HEIGHT + space::M))
+            .px(px(space::XL))
+            .rounded_full()
+            .text_size(px(text_size::SECTION))
+    }
+
+    fn scanning_view(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = if cfg!(windows) {
+            tr(
+                "Analisando o seu PC",
+                "Scanning your PC",
+                "Analizando tu PC",
+            )
+        } else {
+            tr(
+                "Analisando o seu computador",
+                "Scanning your computer",
+                "Analizando tu equipo",
+            )
+        };
+        let progress = if self.progress.is_empty() {
+            tr("Começando…", "Starting…", "Empezando…")
+        } else {
+            self.progress.clone()
+        };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(space::L))
+            .child(orb::orb(
+                "scan-orb",
+                ORB_SIZE,
+                true,
+                tr("Analisando", "Scanning", "Analizando"),
+                theme,
+                cx.reduce_motion(),
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(space::S))
+                    .child(
+                        div()
+                            .id("scan-title")
+                            .role(Role::Heading)
+                            .text_size(px(text_size::TITLE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .id("scan-progress")
+                            .role(Role::Status)
+                            .aria_label(SharedString::from(progress.clone()))
+                            .w_full()
+                            .max_w(px(520.0))
+                            .flex()
+                            .justify_center()
+                            .font_family(theme.mono.clone())
+                            .text_size(px(text_size::CALLOUT))
+                            .text_color(theme.text_secondary)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis_middle()
+                            .child(progress),
+                    ),
+            )
+            .child(
+                kit::button(
+                    "cancel-scan",
+                    tr("Cancelar", "Cancel", "Cancelar"),
+                    Kind::Secondary,
+                    true,
+                    theme,
+                )
+                .aria_keyshortcuts("Escape")
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_scan(cx))),
             )
     }
 
@@ -357,4 +547,42 @@ impl Root {
             )
             .child(icon(Icon::ChevronRight, 14.0, theme.text_tertiary))
     }
+}
+
+/// A soft wash of the brand color behind the top of the page.
+fn backdrop(theme: &Theme) -> impl IntoElement {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(360.0))
+        .bg(linear_gradient(
+            180.0,
+            linear_color_stop(
+                theme.brand.opacity(if theme.dark { 0.12 } else { 0.08 }),
+                0.0,
+            ),
+            linear_color_stop(theme.brand.opacity(0.0), 1.0),
+        ))
+}
+
+/// One of the three things AllClean looks at, under the start button.
+fn feature(glyph: Icon, title: String, detail: String, theme: &Theme) -> impl IntoElement {
+    kit::panel(theme)
+        .flex_1()
+        .min_w_0()
+        .p(px(space::L))
+        .flex()
+        .flex_col()
+        .gap(px(space::S))
+        .shadow_xs()
+        .child(kit::icon_tile(glyph, theme.brand, 32.0))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(
+            div()
+                .text_size(px(text_size::CALLOUT))
+                .text_color(theme.text_secondary)
+                .child(detail),
+        )
 }

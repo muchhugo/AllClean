@@ -407,7 +407,7 @@ impl Root {
                             .items_center()
                             .gap(px(space::S))
                             .px(px(space::M))
-                            .child(kit::spinner("trash-spinner", theme))
+                            .child(crate::ui::orb::sweeping_brush("trash-brush", 22.0, theme))
                             .child(tr("Movendo…", "Moving…", "Moviendo…"))
                             .into_any_element()
                     } else {

@@ -5,6 +5,7 @@ mod category;
 pub mod icons;
 pub mod kit;
 mod large_files;
+mod orb;
 mod overlays;
 mod overview;
 mod protection;

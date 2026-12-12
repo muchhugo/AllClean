@@ -13,6 +13,7 @@ macro_rules! files {
 static FILES: &[(&str, &[u8])] = files![
     "brand/brush-bristles.svg",
     "brand/brush-handle.svg",
+    "brand/scan-arc.svg",
     "brand/tile.svg",
     "icons/alert.svg",
     "icons/app-dashed.svg",

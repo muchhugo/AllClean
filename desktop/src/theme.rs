@@ -33,6 +33,12 @@ pub struct Theme {
     pub on_brand: Hsla,
     pub warning: Hsla,
     pub danger: Hsla,
+    /// The two ends of the app icon's blue, for the disc behind the brush.
+    pub icon_start: Hsla,
+    pub icon_end: Hsla,
+    /// The brush on that disc: the same light shades in both modes, like the app icon.
+    pub brush_handle: Hsla,
+    pub brush_bristles: Hsla,
 }
 
 impl Global for Theme {}
@@ -103,6 +109,10 @@ impl Theme {
             on_brand: c(tokens::ON_BRAND),
             warning: c(tokens::WARNING),
             danger: c(tokens::DANGER),
+            icon_start: rgb(tokens::ICON_GRADIENT_START).into(),
+            icon_end: rgb(tokens::ICON_GRADIENT_END).into(),
+            brush_handle: pick(tokens::BRAND_ICE, false),
+            brush_bristles: pick(tokens::BRAND_LIGHT, false),
         }
     }
 
