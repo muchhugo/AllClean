@@ -205,7 +205,7 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem build\AllClean-*-setup.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART','/TASKS=autostart' -Wait
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART','/TASKS=startmenuicon,autostart' -Wait
           $app = Join-Path $env:LOCALAPPDATA 'Programs\AllClean\allclean.exe'
           if (-not (Test-Path $app)) { throw "allclean.exe was not installed at $app" }
           $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\AllClean.lnk'

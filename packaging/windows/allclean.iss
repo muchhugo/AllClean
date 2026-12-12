@@ -65,6 +65,8 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [CustomMessages]
 en.ShortcutsGroup=Shortcuts:
 ptbr.ShortcutsGroup=Atalhos:
+en.StartMenuShortcut=Add AllClean to the Start menu
+ptbr.StartMenuShortcut=Colocar o AllClean no menu Iniciar
 en.DesktopShortcut=Create a desktop shortcut
 ptbr.DesktopShortcut=Criar atalho na área de trabalho
 en.StartupGroup=Startup:
@@ -75,6 +77,7 @@ en.RemoveSettings=Also remove AllClean's settings, including your Never delete l
 ptbr.RemoveSettings=Apagar também os ajustes do AllClean, incluindo a sua lista Nunca apagar?
 
 [Tasks]
+Name: "startmenuicon"; Description: "{cm:StartMenuShortcut}"; GroupDescription: "{cm:ShortcutsGroup}"
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:ShortcutsGroup}"; Flags: unchecked
 Name: "autostart"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:StartupGroup}"; Flags: unchecked
 
@@ -87,8 +90,9 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignor
 [Icons]
 ; {autoprograms} and {autodesktop} follow the install mode: this user's Start menu and
 ; desktop by default, everyone's when installed for all users. The Start menu entry is
-; how people pin AllClean to the taskbar.
-Name: "{autoprograms}\AllClean"; Filename: "{app}\allclean.exe"; AppUserModelID: "AllClean.AllClean"
+; how people pin AllClean to the taskbar, and Windows shows notifications under its name, so
+; it is ticked by default.
+Name: "{autoprograms}\AllClean"; Filename: "{app}\allclean.exe"; AppUserModelID: "AllClean.AllClean"; Tasks: startmenuicon
 Name: "{autodesktop}\AllClean"; Filename: "{app}\allclean.exe"; Tasks: desktopicon
 
 [Registry]
