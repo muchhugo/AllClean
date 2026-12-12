@@ -113,6 +113,8 @@ impl Root {
         if self.deep.running == Some(group) {
             self.next_group(cx);
         }
+        // Its list now counts in the total the tray shows.
+        self.update_tray();
     }
 
     /// Stops the group running now and drops the rest. Pages keep what they already had,

@@ -32,6 +32,7 @@ use crate::tools::large_files::LargeFiles;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
+use crate::ui::chart::Slice;
 use crate::update::{self, Outcome, Release};
 
 pub const CATEGORIES: [Category; 6] = [
@@ -76,10 +77,10 @@ pub enum Filter {
     Removed,
 }
 
-/// The kind of item the pointer is on in the overview: on the chart or on its card.
+/// The part of the overview's chart the pointer is on: on the chart or on its card.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ChartHover {
-    pub category: Category,
+    pub slice: Slice,
     pub from_chart: bool,
 }
 
@@ -305,10 +306,6 @@ impl Root {
 
     // Totals
 
-    pub fn total(&self) -> u64 {
-        self.items.iter().map(|i| i.size).sum()
-    }
-
     pub fn items_in(&self, category: Category) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(move |i| i.category == category)
     }
@@ -533,11 +530,11 @@ impl Root {
         );
     }
 
-    /// The pointer moved over the chart: onto `category`, or off every part of it.
-    pub fn hover_chart(&mut self, category: Option<Category>, cx: &mut Context<Self>) {
-        let next = match category {
-            Some(category) => Some(ChartHover {
-                category,
+    /// The pointer moved over the chart: onto `slice`, or off every part of it.
+    pub fn hover_chart(&mut self, slice: Option<Slice>, cx: &mut Context<Self>) {
+        let next = match slice {
+            Some(slice) => Some(ChartHover {
+                slice,
                 from_chart: true,
             }),
             // Leaving the chart clears only what the chart set, not a card's hover.
@@ -547,10 +544,10 @@ impl Root {
         self.set_chart_hover(next, cx);
     }
 
-    /// The pointer went onto or off the card of `category`.
-    pub fn hover_card(&mut self, category: Category, on: bool, cx: &mut Context<Self>) {
+    /// The pointer went onto or off the card of `slice`.
+    pub fn hover_card(&mut self, slice: Slice, on: bool, cx: &mut Context<Self>) {
         let card = ChartHover {
-            category,
+            slice,
             from_chart: false,
         };
         let next = if on {
@@ -1094,11 +1091,12 @@ impl Root {
         .detach();
     }
 
+    /// The same total as the overview, scan groups included.
     fn tray_total(&self) -> String {
         if self.never_scanned() {
             String::new()
         } else {
-            i18n::bytes(self.total())
+            i18n::bytes(self.freeable().total())
         }
     }
 
@@ -1106,10 +1104,14 @@ impl Root {
 
     pub(crate) fn after_change(&mut self, cx: &mut Context<Self>) {
         self.refresh_disk();
+        self.update_tray();
+        cx.notify();
+    }
+
+    pub(crate) fn update_tray(&self) {
         if let Some(tray) = &self.tray {
             tray.set_total(self.tray_total());
         }
-        cx.notify();
     }
 
     fn refresh_disk(&mut self) {

@@ -15,6 +15,8 @@ use crate::i18n::{self, tr};
 use crate::settings::{ScanGroup, ScanMode};
 use crate::theme::{Theme, space, text_size};
 use crate::tools::deep_scan::GroupState;
+use crate::tools::freeable::Freeable;
+use crate::ui::chart::Slice;
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind, icon};
 use crate::ui::orb;
@@ -486,7 +488,10 @@ impl Root {
     }
 
     fn results(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let total = self.total();
+        // Cleanup and scan groups together; the line under it shows the two apart. It grows
+        // as each group of a full scan finishes.
+        let freeable = self.freeable();
+        let total = freeable.total();
         let shown_total = i18n::bytes(total);
         let heading = if total > 0 {
             tr("Você pode liberar", "You can free", "Puedes liberar")
@@ -561,6 +566,9 @@ impl Root {
                             .text_color(theme.brand)
                             .child(shown_total),
                     )
+                    .when(freeable.review() > 0, |d| {
+                        d.child(freeable_split(&freeable, theme))
+                    })
                     .child(
                         div()
                             .text_size(px(text_size::CALLOUT))
@@ -686,14 +694,6 @@ impl Root {
         grid
     }
 
-    fn group_tint(&self, group: ScanGroup, theme: &Theme) -> gpui::Hsla {
-        match group {
-            ScanGroup::LargeFiles => theme.brand,
-            ScanGroup::Duplicates => theme.tint(Category::Ai),
-            ScanGroup::Branches => theme.tint(Category::Developer),
-        }
-    }
-
     fn group_subtitle(&self, group: ScanGroup) -> String {
         match group {
             ScanGroup::LargeFiles => {
@@ -787,13 +787,16 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let title = group.title();
-        let tint = self.group_tint(group, theme);
+        let tint = group_tint(group, theme);
         let (amount, note) = self.group_amount(group, state);
         let size = match state {
             GroupState::Found { size, .. } => size,
             _ => 0,
         };
         let found = matches!(state, GroupState::Found { .. });
+        let lit = self
+            .chart_hover
+            .is_some_and(|h| h.slice == Slice::Group(group));
         let review = tr("Revisar", "Review", "Revisar");
         let spoken = match &note {
             Some(note) => format!("{title}, {amount}, {note}"),
@@ -832,8 +835,12 @@ impl Root {
             .gap(px(space::M))
             .cursor_pointer()
             .shadow_xs()
+            .when(lit, |d| d.border_color(tint.opacity(0.6)))
             .hover(move |s| s.border_color(tint.opacity(0.6)))
             .focus_visible(|s| s.border_color(theme.brand))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                this.hover_card(Slice::Group(group), *on, cx)
+            }))
             .on_click(cx.listener(move |this, _, _, cx| this.open(page, cx)))
             .child(
                 div()
@@ -897,7 +904,9 @@ impl Root {
         let count = self.items_in(category).count();
         let title = category_title(category);
         let tint = theme.tint(category);
-        let lit = self.chart_hover.is_some_and(|h| h.category == category);
+        let lit = self
+            .chart_hover
+            .is_some_and(|h| h.slice == Slice::Category(category));
         let amount = if size > 0 {
             i18n::bytes(size)
         } else {
@@ -935,7 +944,9 @@ impl Root {
             .when(lit, |d| d.border_color(tint.opacity(0.6)))
             .hover(move |s| s.border_color(tint.opacity(0.6)))
             .focus_visible(|s| s.border_color(theme.brand))
-            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_card(category, *on, cx)))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                this.hover_card(Slice::Category(category), *on, cx)
+            }))
             .on_click(cx.listener(move |this, _, _, cx| this.open(Page::Category(category), cx)))
             .child(
                 div()
@@ -989,6 +1000,62 @@ impl Root {
                     })),
             )
             .child(kit::share_bar(size, scale, tint, theme))
+    }
+}
+
+/// Under the big total: how much of it is cleanup, which the category pages clean, and how
+/// much the scan groups found, which is never chosen by itself. The markers match the chart:
+/// solid for cleanup, a ring for what needs a look.
+fn freeable_split(freeable: &Freeable, theme: &Theme) -> impl IntoElement {
+    let cleanup = i18n::bytes(freeable.cleanup);
+    let review = i18n::bytes(freeable.review());
+    let cleanup = tr(
+        &format!("{cleanup} de limpeza"),
+        &format!("{cleanup} of cleanup"),
+        &format!("{cleanup} de limpieza"),
+    );
+    let review = tr(
+        &format!("{review} para revisar"),
+        &format!("{review} to review"),
+        &format!("{review} para revisar"),
+    );
+    let part = |marker: Div, text: String| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(space::XS))
+            .child(marker.size(px(8.0)).flex_none().rounded_full())
+            .child(text)
+    };
+    div()
+        .id("freeable-split")
+        .role(Role::Group)
+        .aria_label(SharedString::from(format!("{cleanup}, {review}")))
+        .aria_description(tr(
+            "Arquivos grandes e duplicados não entram em nenhuma limpeza sozinhos: você escolhe na página de cada um.",
+            "Large files and duplicates never join a cleanup by themselves: you pick them on their pages.",
+            "Los archivos grandes y los duplicados nunca entran solos en una limpieza: los eliges en su página.",
+        ))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(space::L))
+        .gap_y(px(space::XS))
+        .text_size(px(text_size::CALLOUT))
+        .font_weight(FontWeight::MEDIUM)
+        .child(part(div().bg(theme.brand), cleanup))
+        .child(part(
+            div().border_2().border_color(theme.text_secondary),
+            review,
+        ))
+}
+
+/// A scan group's color, on its card and on the chart.
+pub(super) fn group_tint(group: ScanGroup, theme: &Theme) -> gpui::Hsla {
+    match group {
+        ScanGroup::LargeFiles => theme.brand,
+        ScanGroup::Duplicates => theme.tint(Category::Ai),
+        ScanGroup::Branches => theme.tint(Category::Developer),
     }
 }
 

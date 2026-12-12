@@ -1,0 +1,245 @@
+//! What "can be freed" adds up to on the overview, in the sidebar and in the tray: the
+//! cleanup categories plus what the scan groups found. The groups are never chosen for
+//! cleaning, so the screens show them apart, as something to look at first.
+//!
+//! The same bytes can turn up in more than one list: an old installer in Downloads is also a
+//! large file, and a repeated copy can be a large file too. Each path counts once, in the
+//! first list that holds it, in this order: cleanup items, large files, duplicates. Branches
+//! add nothing: their clean worktrees are cleanup items already (Developer), and a branch
+//! itself takes next to no space.
+//!
+//! Still counted twice, as not worth the cost to find: copies that the file system cloned,
+//! which share their blocks on disk, and hard links to the same file.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use allclean_engine::{DuplicateGroup, Item, LargeFile};
+
+use crate::app::Root;
+use crate::settings::ScanGroup;
+use crate::tools::deep_scan::GroupState;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Freeable {
+    /// The cleanup categories, as their pages list them.
+    pub cleanup: u64,
+    /// The large files that may go, less what the cleanup holds.
+    pub large_files: u64,
+    /// The extra copies, less those that can't go or that a list before counted.
+    pub duplicates: u64,
+}
+
+impl Freeable {
+    /// What the scan groups add, the part to look at before anything goes.
+    pub fn review(&self) -> u64 {
+        self.large_files + self.duplicates
+    }
+
+    pub fn total(&self) -> u64 {
+        self.cleanup + self.review()
+    }
+
+    /// A group's share of [`Freeable::review`].
+    pub fn share(&self, group: ScanGroup) -> u64 {
+        match group {
+            ScanGroup::LargeFiles => self.large_files,
+            ScanGroup::Duplicates => self.duplicates,
+            ScanGroup::Branches => 0,
+        }
+    }
+}
+
+/// Adds up the lists. `large` and `duplicates` are `None` when their page has nothing to show.
+pub fn add_up(
+    items: &[Item],
+    large: Option<&[LargeFile]>,
+    duplicates: Option<(&[DuplicateGroup], u64)>,
+) -> Freeable {
+    let mut counted: HashSet<&str> = items.iter().map(|i| i.path.as_str()).collect();
+    let cleanup = items.iter().map(|i| i.size).sum();
+
+    let mut large_files = 0;
+    for file in large.unwrap_or_default() {
+        if !file.protected && !covers(&counted, &file.path) {
+            large_files += file.size;
+            counted.insert(&file.path);
+        }
+    }
+
+    // The page's figure also counts copies of very large groups that the list cuts short,
+    // so it starts from that and takes off the listed copies that don't count here.
+    let duplicates = duplicates.map_or(0, |(groups, wasted)| {
+        let mut share = wasted;
+        for group in groups {
+            let kept = group.files.iter().position(|f| f.keep).unwrap_or(0);
+            for (index, file) in group.files.iter().enumerate() {
+                if index == kept {
+                    continue;
+                }
+                if file.protected || covers(&counted, &file.path) {
+                    share = share.saturating_sub(group.size);
+                } else {
+                    counted.insert(&file.path);
+                }
+            }
+        }
+        share
+    });
+
+    Freeable {
+        cleanup,
+        large_files,
+        duplicates,
+    }
+}
+
+/// True when `path`, or a folder it sits in, was counted.
+fn covers(counted: &HashSet<&str>, path: &str) -> bool {
+    Path::new(path)
+        .ancestors()
+        .filter_map(Path::to_str)
+        .any(|p| !p.is_empty() && counted.contains(p))
+}
+
+impl Root {
+    /// What can be freed now, read from the same lists the cards and the pages show.
+    pub fn freeable(&self) -> Freeable {
+        let found = |group| matches!(self.group_state(group), GroupState::Found { .. });
+        add_up(
+            &self.items,
+            found(ScanGroup::LargeFiles).then_some(self.large.items.as_slice()),
+            found(ScanGroup::Duplicates)
+                .then(|| (self.dupes.groups.as_slice(), self.dupes.wasted())),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use allclean_engine::{Category, DuplicateFile, FileKind, TagKind};
+
+    fn item(path: &str, size: u64) -> Item {
+        Item {
+            path: path.into(),
+            name: String::new(),
+            category: Category::System,
+            size,
+            modified: None,
+            age_days: 0,
+            tag: String::new(),
+            tag_kind: TagKind::Cache,
+            safe_cache: true,
+            preselect: true,
+            git_repo: None,
+            app_icon: None,
+            read_only: false,
+        }
+    }
+
+    fn large(path: &str, size: u64, protected: bool) -> LargeFile {
+        LargeFile {
+            path: path.into(),
+            name: String::new(),
+            size,
+            modified: None,
+            age_days: 0,
+            kind: FileKind::Other,
+            protected,
+        }
+    }
+
+    fn copy(path: &str, keep: bool, protected: bool) -> DuplicateFile {
+        DuplicateFile {
+            path: path.into(),
+            name: String::new(),
+            modified: None,
+            protected,
+            keep,
+        }
+    }
+
+    fn group(size: u64, files: Vec<DuplicateFile>) -> DuplicateGroup {
+        DuplicateGroup {
+            size,
+            wasted: size * (files.len() as u64 - 1),
+            files,
+        }
+    }
+
+    #[test]
+    fn groups_add_to_the_cleanup() {
+        let items = [item("/home/a/.cache/x", 100)];
+        let files = [large("/home/a/movie.mkv", 1_000, false)];
+        let groups = [group(
+            50,
+            vec![
+                copy("/home/a/p1.jpg", true, false),
+                copy("/home/a/p2.jpg", false, false),
+            ],
+        )];
+        let freeable = add_up(&items, Some(&files), Some((&groups, 50)));
+        assert_eq!(freeable.cleanup, 100);
+        assert_eq!(freeable.large_files, 1_000);
+        assert_eq!(freeable.duplicates, 50);
+        assert_eq!(freeable.review(), 1_050);
+        assert_eq!(freeable.total(), 1_150);
+    }
+
+    #[test]
+    fn a_path_counts_once() {
+        // An old installer in Downloads is a cleanup item and a large file; a copy of it is
+        // a large file and a duplicate.
+        let items = [item("/home/a/Downloads", 900)];
+        let files = [
+            large("/home/a/Downloads/setup.iso", 800, false),
+            large("/home/a/iso/setup-copy.iso", 800, false),
+        ];
+        let groups = [group(
+            800,
+            vec![
+                copy("/home/a/Downloads/setup.iso", true, false),
+                copy("/home/a/iso/setup-copy.iso", false, false),
+            ],
+        )];
+        let freeable = add_up(&items, Some(&files), Some((&groups, 800)));
+        assert_eq!(freeable.cleanup, 900);
+        assert_eq!(freeable.large_files, 800);
+        assert_eq!(freeable.duplicates, 0);
+        assert_eq!(freeable.total(), 1_700);
+    }
+
+    #[test]
+    fn what_cannot_go_does_not_count() {
+        let files = [large("/home/a/keep.bin", 500, true)];
+        let groups = [group(
+            10,
+            vec![
+                copy("/home/a/a.txt", true, false),
+                copy("/home/a/b.txt", false, true),
+                copy("/home/a/c.txt", false, false),
+            ],
+        )];
+        let freeable = add_up(&[], Some(&files), Some((&groups, 20)));
+        assert_eq!(freeable.large_files, 0);
+        assert_eq!(freeable.duplicates, 10);
+    }
+
+    #[test]
+    fn copies_left_off_the_list_still_count() {
+        // A group cut short: the page's figure counts three extra copies, the list shows one.
+        let groups = [DuplicateGroup {
+            size: 10,
+            wasted: 30,
+            files: vec![copy("/a", true, false), copy("/b", false, false)],
+        }];
+        assert_eq!(add_up(&[], None, Some((&groups, 30))).duplicates, 30);
+    }
+
+    #[test]
+    fn groups_without_results_add_nothing() {
+        let items = [item("/x", 7)];
+        assert_eq!(add_up(&items, None, None).total(), 7);
+    }
+}

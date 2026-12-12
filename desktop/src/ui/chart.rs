@@ -1,5 +1,6 @@
-//! The donut chart of what a scan found: one arc per kind of item, in the kinds' colors.
-//! Pointing at an arc lights it up and the middle of the ring says what it is.
+//! The donut chart of what can be freed: one arc per kind of item, in the kinds' colors,
+//! then a thinner, lighter arc per scan group, so what needs a look stands apart from the
+//! cleanup. Pointing at an arc lights it up and the middle of the ring says what it is.
 
 use std::f32::consts::TAU;
 
@@ -11,12 +12,18 @@ use gpui::{
 
 use crate::app::{CATEGORIES, Root, category_title};
 use crate::i18n::{self, tr};
+use crate::settings::ScanGroup;
 use crate::theme::{Theme, space, text_size};
+use crate::ui::overview::group_tint;
 
 /// Width of the ring.
 const STROKE: f32 = 18.0;
 /// Width of the arc under the pointer.
 const STROKE_HOVERED: f32 = 24.0;
+/// Width of a scan group's arc, thinner so it reads as "to review", not cleanup.
+const STROKE_GROUP: f32 = 10.0;
+/// How strong a scan group's color is, next to the cleanup kinds'.
+const GROUP_OPACITY: f32 = 0.6;
 /// Room around the ring that still counts as pointing at it.
 const SLACK: f32 = 4.0;
 /// A thin gap between arcs, as a share of the whole ring.
@@ -24,16 +31,41 @@ const GAP: f32 = 0.006;
 /// Longest piece drawn as one arc, so an arc never has to choose between two ways around.
 const MAX_PIECE: f32 = 0.25;
 
-/// One kind of item on the ring, from `start` to `end` as shares of a full turn from the top.
+/// What one arc of the ring stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slice {
+    /// A cleanup kind.
+    Category(Category),
+    /// A scan group, to review before anything goes.
+    Group(ScanGroup),
+}
+
+impl Slice {
+    fn color(self, theme: &Theme) -> Hsla {
+        match self {
+            Slice::Category(category) => theme.tint(category),
+            Slice::Group(group) => group_tint(group, theme),
+        }
+    }
+
+    fn stroke(self) -> f32 {
+        match self {
+            Slice::Category(_) => STROKE,
+            Slice::Group(_) => STROKE_GROUP,
+        }
+    }
+}
+
+/// One part of the ring, from `start` to `end` as shares of a full turn from the top.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arc {
-    pub category: Category,
+    pub slice: Slice,
     pub start: f32,
     pub end: f32,
 }
 
-/// One arc per kind that holds something, in order, with a thin gap between arcs.
-pub fn arcs(parts: &[(Category, u64)]) -> Vec<Arc> {
+/// One arc per part that holds something, in order, with a thin gap between arcs.
+pub fn arcs(parts: &[(Slice, u64)]) -> Vec<Arc> {
     let parts: Vec<_> = parts.iter().filter(|(_, size)| *size > 0).collect();
     let sum: u64 = parts.iter().map(|(_, size)| size).sum();
     if sum == 0 {
@@ -43,10 +75,10 @@ pub fn arcs(parts: &[(Category, u64)]) -> Vec<Arc> {
     let mut start = 0.0;
     parts
         .into_iter()
-        .map(|(category, size)| {
+        .map(|(slice, size)| {
             let share = *size as f32 / sum as f32;
             let arc = Arc {
-                category: *category,
+                slice: *slice,
                 start: start + gap / 2.0,
                 end: (start + share - gap / 2.0).max(start + gap / 2.0),
             };
@@ -56,13 +88,13 @@ pub fn arcs(parts: &[(Category, u64)]) -> Vec<Arc> {
         .collect()
 }
 
-/// The kind whose arc is under `position`, for a ring of `diameter` drawn in `bounds`.
+/// The part whose arc is under `position`, for a ring of `diameter` drawn in `bounds`.
 pub fn hit_test(
     arcs: &[Arc],
     bounds: Bounds<Pixels>,
     diameter: f32,
     position: Point<Pixels>,
-) -> Option<Category> {
+) -> Option<Slice> {
     let center = bounds.center();
     let dx = f32::from(position.x - center.x);
     let dy = f32::from(position.y - center.y);
@@ -76,7 +108,7 @@ pub fn hit_test(
     let turn = dx.atan2(-dy).rem_euclid(TAU) / TAU;
     arcs.iter()
         .find(|arc| turn >= arc.start - GAP && turn <= arc.end + GAP)
-        .map(|arc| arc.category)
+        .map(|arc| arc.slice)
 }
 
 /// A point on a circle, `turn` of the way round clockwise from the top.
@@ -126,11 +158,25 @@ impl Root {
         theme: &Theme,
         cx: &mut gpui::Context<Self>,
     ) -> impl IntoElement {
-        let parts: Vec<(Category, u64)> =
-            CATEGORIES.iter().map(|c| (*c, self.total_in(*c))).collect();
+        let freeable = self.freeable();
+        let parts: Vec<(Slice, u64)> = CATEGORIES
+            .iter()
+            .map(|c| (Slice::Category(*c), self.total_in(*c)))
+            .chain(
+                ScanGroup::SHOWN
+                    .iter()
+                    .map(|g| (Slice::Group(*g), freeable.share(*g))),
+            )
+            .collect();
         let arcs = arcs(&parts);
-        let hovered = self.chart_hover.map(|h| h.category);
-        let colors: Vec<Hsla> = arcs.iter().map(|a| theme.tint(a.category)).collect();
+        let hovered = self.chart_hover.map(|h| h.slice);
+        let colors: Vec<Hsla> = arcs
+            .iter()
+            .map(|a| match a.slice {
+                Slice::Category(_) => a.slice.color(theme),
+                Slice::Group(_) => a.slice.color(theme).opacity(GROUP_OPACITY),
+            })
+            .collect();
         let track = theme.text.opacity(0.07);
         let root = cx.entity().downgrade();
 
@@ -141,10 +187,11 @@ impl Root {
                 let radius = (diameter - STROKE) / 2.0;
                 stroke_arc(window, center, radius, (0.0, 1.0), STROKE, track);
                 for (arc, color) in arcs.iter().zip(&colors) {
+                    let stroke = arc.slice.stroke();
                     let (width, color) = match hovered {
-                        Some(h) if h == arc.category => (STROKE_HOVERED, *color),
-                        Some(_) => (STROKE, color.opacity(0.4)),
-                        None => (STROKE, *color),
+                        Some(h) if h == arc.slice => (stroke + STROKE_HOVERED - STROKE, *color),
+                        Some(_) => (stroke, color.opacity(0.4)),
+                        None => (stroke, *color),
                     };
                     stroke_arc(window, center, radius, (arc.start, arc.end), width, color);
                 }
@@ -166,7 +213,7 @@ impl Root {
 
         let count = self.items.len();
         let (big, small, caption) = match hovered {
-            Some(category) => {
+            Some(Slice::Category(category)) => {
                 let items = self.items_in(category).count();
                 (
                     i18n::bytes(self.total_in(category)),
@@ -179,6 +226,11 @@ impl Root {
                     ),
                 )
             }
+            Some(Slice::Group(group)) => (
+                i18n::bytes(freeable.share(group)),
+                group.title(),
+                tr("para revisar", "to review", "para revisar"),
+            ),
             None => (
                 count.to_string(),
                 String::new(),
@@ -213,7 +265,7 @@ impl Root {
                         .truncate()
                         .text_size(px(text_size::CAPTION))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(hovered.map_or(theme.text, |c| theme.tint(c)))
+                        .text_color(hovered.map_or(theme.text, |s| s.color(theme)))
                         .child(small),
                 )
             })
@@ -259,12 +311,13 @@ mod tests {
     #[test]
     fn arcs_share_the_ring_by_size() {
         let arcs = arcs(&[
-            (Category::System, 300),
-            (Category::Browsers, 0),
-            (Category::Ai, 100),
+            (Slice::Category(Category::System), 300),
+            (Slice::Category(Category::Browsers), 0),
+            (Slice::Group(ScanGroup::LargeFiles), 100),
         ]);
         assert_eq!(arcs.len(), 2);
-        assert_eq!(arcs[0].category, Category::System);
+        assert_eq!(arcs[0].slice, Slice::Category(Category::System));
+        assert_eq!(arcs[1].slice, Slice::Group(ScanGroup::LargeFiles));
         assert!((arcs[0].start - GAP / 2.0).abs() < 1e-6);
         assert!((arcs[0].end - (0.75 - GAP / 2.0)).abs() < 1e-6);
         assert!((arcs[1].end - (1.0 - GAP / 2.0)).abs() < 1e-6);
@@ -272,21 +325,20 @@ mod tests {
 
     #[test]
     fn nothing_found_draws_no_arc() {
-        assert!(arcs(&[(Category::System, 0)]).is_empty());
+        assert!(arcs(&[(Slice::Category(Category::System), 0)]).is_empty());
     }
 
     #[test]
     fn pointing_finds_the_arc_under_the_pointer() {
-        let arcs = arcs(&[(Category::System, 1), (Category::Ai, 1)]);
+        let system = Slice::Category(Category::System);
+        let duplicates = Slice::Group(ScanGroup::Duplicates);
+        let arcs = arcs(&[(system, 1), (duplicates, 1)]);
         let radius = (168.0 - STROKE) / 2.0;
         // Right of the center is a quarter turn: the first half of the ring.
         let right = point(px(84.0 + radius), px(84.0));
-        assert_eq!(
-            hit_test(&arcs, ring(), 168.0, right),
-            Some(Category::System)
-        );
+        assert_eq!(hit_test(&arcs, ring(), 168.0, right), Some(system));
         let left = point(px(84.0 - radius), px(84.0));
-        assert_eq!(hit_test(&arcs, ring(), 168.0, left), Some(Category::Ai));
+        assert_eq!(hit_test(&arcs, ring(), 168.0, left), Some(duplicates));
         // The middle of the ring is not on any arc.
         let middle = point(px(84.0), px(84.0));
         assert_eq!(hit_test(&arcs, ring(), 168.0, middle), None);

@@ -3,7 +3,7 @@
 
 mod branches;
 mod category;
-mod chart;
+pub mod chart;
 mod disk_map;
 mod disk_picker;
 mod duplicates;
@@ -191,7 +191,7 @@ impl Root {
                 Page::Overview,
                 Icon::Gauge,
                 tr("Visão geral", "Overview", "Visión general"),
-                self.total(),
+                self.freeable().total(),
                 theme,
                 cx,
             ))
