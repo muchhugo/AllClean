@@ -75,19 +75,32 @@ struct QuickActions: View {
     }
 }
 
-/// "Can be freed" with the big number, and the scan state under it.
+/// "Can be freed" with the big number, cleanup and review groups together, how much of it
+/// needs a look first, and the scan state under it.
 struct QuickSummary: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
+
+    private var waiting: Bool { model.neverScanned || (model.isScanning && model.items.isEmpty) }
 
     var body: some View {
+        let freeable = FreeableSpace.current
         VStack(alignment: .leading, spacing: Space.xs) {
             Text(tr("Dá pra liberar", "Can be freed", "Puedes liberar"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.bytes(model.total))
+            Text(waiting ? "…" : Fmt.bytes(freeable.total))
                 .font(.system(size: 30, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Color.brand)
+            if !waiting && freeable.reviewTotal > 0 {
+                Text(tr("\(Fmt.bytes(freeable.cleanup)) de limpeza · \(Fmt.bytes(freeable.reviewTotal)) para revisar",
+                        "\(Fmt.bytes(freeable.cleanup)) of cleanup · \(Fmt.bytes(freeable.reviewTotal)) to review",
+                        "\(Fmt.bytes(freeable.cleanup)) de limpieza · \(Fmt.bytes(freeable.reviewTotal)) para revisar"))
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+            }
             Group {
                 if model.isScanning {
                     Text(model.progressText.isEmpty ? tr("Procurando…", "Looking…", "Buscando…") : model.progressText)

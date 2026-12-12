@@ -134,6 +134,8 @@ final class ReviewScan: ObservableObject {
             status = .cancelled
         }
         statuses[group] = status
+        // The group's list now counts in the total the badge shows.
+        AppModel.shared.updateDockBadge()
         NSLog("AllClean scan part %@ ended: %@", group.rawValue, status.rawValue)
     }
 

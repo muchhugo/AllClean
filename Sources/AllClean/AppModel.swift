@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
 
     // MARK: - Totals
 
+    /// What the cleanup categories hold. `FreeableSpace` adds the review groups for the
+    /// "can be freed" total.
     var total: Int64 { items.reduce(0) { $0 + $1.size } }
 
     func items(in category: CleanCategory) -> [FoundItem] {
@@ -130,14 +132,23 @@ final class AppModel: ObservableObject {
     }
 
     private func notifyScanFinished() {
+        let freeable = FreeableSpace.current
         if scanFailed {
             Notifier.post(tr("A análise não terminou", "The scan didn't finish", "El análisis no terminó"),
                           tr("Abra o AllClean para tentar de novo.", "Open AllClean to try again.",
                              "Abre AllClean para intentarlo de nuevo."))
-        } else if items.isEmpty {
+        } else if freeable.total == 0 {
             Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
                           tr("Não há nada para limpar agora.", "There's nothing to clean right now.",
                              "No hay nada que limpiar ahora."))
+        } else if freeable.reviewTotal > 0 {
+            let all = Fmt.bytes(freeable.total)
+            let cleanup = Fmt.bytes(freeable.cleanup)
+            let review = Fmt.bytes(freeable.reviewTotal)
+            Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
+                          tr("Dá para liberar \(all): \(cleanup) de limpeza e \(review) para revisar.",
+                             "You can free \(all): \(cleanup) of cleanup and \(review) to review.",
+                             "Puedes liberar \(all): \(cleanup) de limpieza y \(review) para revisar."))
         } else {
             Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
                           tr("Dá para liberar \(Fmt.bytes(total)) em \(items.count) itens.",
@@ -255,9 +266,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The badge shows the same total as the overview, review groups included.
     func updateDockBadge() {
-        let show = SettingsStore.shared.showDockBadge && total > 0
-        NSApp?.dockTile.badgeLabel = show ? Fmt.short(total) : nil
+        let freeable = FreeableSpace.current.total
+        let show = SettingsStore.shared.showDockBadge && freeable > 0
+        NSApp?.dockTile.badgeLabel = show ? Fmt.short(freeable) : nil
     }
 }
 

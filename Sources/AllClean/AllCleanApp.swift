@@ -72,10 +72,14 @@ struct AppCommands: Commands {
 /// The menu bar icon and the total next to it. Its own view, so only it redraws when the total changes.
 private struct MenuBarLabel: View {
     @ObservedObject var model: AppModel
+    // The review groups' lists count in the total too.
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
 
     var body: some View {
+        let total = FreeableSpace.current.total
         Image(nsImage: BrandImage.menuBar)
-        if model.total > 0 { Text(Fmt.short(model.total)) }
+        if total > 0 { Text(Fmt.short(total)) }
     }
 }
 

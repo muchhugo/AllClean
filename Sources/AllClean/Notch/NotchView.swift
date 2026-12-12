@@ -5,6 +5,11 @@ import SwiftUI
 struct NotchView: View {
     @ObservedObject var state: NotchState
     @EnvironmentObject private var model: AppModel
+    // The review groups' lists count in the total too.
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
+
+    private var total: Int64 { FreeableSpace.current.total }
 
     private var radius: CGFloat { state.expanded ? Radius.floating : Radius.control }
 
@@ -14,7 +19,7 @@ struct NotchView: View {
                 BrandGlyph(color: .brandOnBlack)
                     .frame(width: 16, height: 16)
                 Spacer(minLength: state.notchSize.width)
-                Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.short(model.total))
+                Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.short(total))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
@@ -23,9 +28,9 @@ struct NotchView: View {
             .padding(.horizontal, Space.m)
             .frame(height: state.notchSize.height)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(tr("AllClean, \(Fmt.bytes(model.total)) para liberar",
-                                   "AllClean, \(Fmt.bytes(model.total)) to free",
-                                   "AllClean, \(Fmt.bytes(model.total)) para liberar"))
+            .accessibilityLabel(tr("AllClean, \(Fmt.bytes(total)) para liberar",
+                                   "AllClean, \(Fmt.bytes(total)) to free",
+                                   "AllClean, \(Fmt.bytes(total)) para liberar"))
 
             if state.expanded {
                 VStack(alignment: .leading, spacing: Space.l) {
