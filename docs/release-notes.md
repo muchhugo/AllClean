@@ -4,6 +4,10 @@ New in 0.1.0:
 - Choose what cleaning does: move to the Trash (the default) or delete for good. Deleting for good asks first, and Never delete still applies.
 - Disk map: see which folders take the most space, zoom in and clean from there.
 - Duplicate files: find copies with the same contents and pick which ones go. The original is never picked for you.
+- Select only the copies in each duplicate group, with the rule for which file stays shown on screen.
+- More to review: after a scan, the overview also shows large files, duplicates, old git branches, apps worth removing and the biggest folders. Each one opens its tool, and none of it goes into the one-click clean.
+- Uninstall suggestions on the Mac: apps you haven't opened in over 6 months or that keep more than 1 GB of cache, each with its reason. Nothing is picked for you.
+- Click anywhere on a row to tick it.
 - Large files, redone: choose the disk, how long a file went unused and its kind.
 - Pick another disk for large files, the disk map and duplicates.
 - Trash bins: see and empty the Trash of each disk.
@@ -12,7 +16,7 @@ New in 0.1.0:
 - Leftovers of removed apps on Windows and Linux too.
 - A short tour the first time AllClean opens, and an entrance animation.
 - Open AllClean when the computer starts, on Mac, Windows and Linux. The Windows installer also asks about the Start menu and starting with Windows.
-- Settings sit at the bottom of the sidebar on every system.
+- Settings sit at the bottom of the sidebar on every system, and the list no longer scrolls under them.
 - Version, author, copyright and license in the app's details on every system.
 - Safer git: AllClean never runs a repository's hooks, filters or other commands while it looks at your projects.
 - Windows and Linux version, with the Mac's screens and a system tray icon.
@@ -54,6 +58,10 @@ Novidades da 0.1.0:
 - Escolha o que a limpeza faz: mandar para a Lixeira (o padrão) ou apagar para sempre. Apagar para sempre pede confirmação, e o Nunca apagar continua valendo.
 - Mapa do disco: veja quais pastas ocupam mais, entre nelas e limpe dali.
 - Arquivos duplicados: ache cópias com o mesmo conteúdo e escolha quais saem. O original nunca vem marcado.
+- Selecionar só as cópias em cada grupo de duplicados, com a regra de qual arquivo fica escrita na tela.
+- Mais para revisar: depois da análise, a visão geral também mostra arquivos grandes, duplicados, branches antigas do git, apps que valem remover e as maiores pastas. Cada um abre a sua ferramenta, e nada disso entra na limpeza de um clique.
+- Sugestões no desinstalador do Mac: apps que você não abre há mais de 6 meses ou que guardam mais de 1 GB de cache, cada um com o motivo. Nada vem marcado.
+- Clique em qualquer parte da linha para marcar o item.
 - Arquivos grandes refeito: escolha o disco, há quanto tempo o arquivo está sem uso e o tipo.
 - Outro disco em arquivos grandes, no mapa do disco e nos duplicados.
 - Lixeiras: veja e esvazie a Lixeira de cada disco.
@@ -62,7 +70,7 @@ Novidades da 0.1.0:
 - Restos de apps removidos também no Windows e no Linux.
 - Um tour curto na primeira vez que o AllClean abre, e uma animação de entrada.
 - Abrir o AllClean quando o computador liga, no Mac, no Windows e no Linux. O instalador do Windows também pergunta sobre o menu Iniciar e iniciar com o Windows.
-- Ajustes no rodapé da barra lateral em todos os sistemas.
+- Ajustes no rodapé da barra lateral em todos os sistemas, sem a lista passar por baixo deles.
 - Versão, autor, copyright e licença nos detalhes do app em todos os sistemas.
 - Git mais seguro: o AllClean nunca roda hooks, filtros ou outros comandos de um repositório enquanto olha seus projetos.
 - Versão para Windows e Linux, com as mesmas telas do Mac e um ícone na bandeja do sistema.
