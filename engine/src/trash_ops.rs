@@ -34,8 +34,18 @@ fn guard_for(request: &TrashRequest) -> Guard {
     Guard::new(Exclusions::new(&request.rules, &home), &home, &temp)
 }
 
-/// Moves each item to the Trash (the Recycle Bin on Windows). Nothing is deleted for good.
-/// Items the guard does not allow are refused and left in place.
+/// Deletes a file or a folder for good. A link is removed itself, never what it points to.
+fn delete_for_good(path: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// Moves each item to the Trash (the Recycle Bin on Windows), or deletes it for good when the
+/// request says so. Items the guard does not allow are refused and left in place either way.
 /// Afterwards, tells git about worktrees that are gone.
 pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
     let ctx = context();
@@ -51,10 +61,12 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             result.refused.push(item.path.clone());
             continue;
         }
-        let ok = match ctx.delete(path) {
-            Ok(()) => true,
-            Err(_) => !fsutil::exists(path),
+        let outcome = if request.permanent {
+            delete_for_good(path).map_err(|_| ())
+        } else {
+            ctx.delete(path).map_err(|_| ())
         };
+        let ok = outcome.is_ok() || !fsutil::exists(path);
         if ok {
             result.done.push(item.path.clone());
             if let Some(repo) = &item.git_repo {
@@ -90,6 +102,63 @@ mod tests {
         let res = move_to_trash(&req);
         assert_eq!(res.done.len(), 1);
         assert!(res.failed.is_empty() && res.refused.is_empty());
+    }
+
+    #[test]
+    fn deletes_for_good_only_inside_cleanable_places() {
+        let home = std::env::temp_dir().join(format!("allclean-perm-{}", std::process::id()));
+        let caches = home.join("Library/Caches/com.example.perm");
+        std::fs::create_dir_all(caches.join("nested")).unwrap();
+        std::fs::write(caches.join("nested/blob.bin"), b"x").unwrap();
+        let kept = home.join("Library/Keychains/keep.db");
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, b"keep").unwrap();
+        let target = |p: &Path| TrashTarget {
+            path: p.to_string_lossy().into_owned(),
+            git_repo: None,
+        };
+        let req = TrashRequest {
+            items: vec![target(&caches), target(&kept)],
+            permanent: true,
+            home: Some(home.to_string_lossy().into_owned()),
+            // The test's home sits in the temporary folder, which is itself a cleanable place.
+            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = move_to_trash(&req);
+        assert_eq!(res.done, vec![caches.to_string_lossy().into_owned()]);
+        assert_eq!(res.refused.len(), 1);
+        assert!(!caches.exists());
+        assert!(kept.exists());
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_link_for_good_keeps_what_it_points_to() {
+        let home = std::env::temp_dir().join(format!("allclean-perm-link-{}", std::process::id()));
+        let outside = home.join("Documents/precious");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("a.txt"), b"a").unwrap();
+        let caches = home.join("Library/Caches");
+        std::fs::create_dir_all(&caches).unwrap();
+        let link = caches.join("link-to-docs");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let req = TrashRequest {
+            items: vec![TrashTarget {
+                path: link.to_string_lossy().into_owned(),
+                git_repo: None,
+            }],
+            permanent: true,
+            home: Some(home.to_string_lossy().into_owned()),
+            // The test's home sits in the temporary folder, which is itself a cleanable place.
+            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = move_to_trash(&req);
+        assert!(res.done.len() + res.refused.len() == 1);
+        assert!(outside.join("a.txt").exists());
+        std::fs::remove_dir_all(&home).ok();
     }
 
     #[test]

@@ -130,6 +130,9 @@ pub struct TrashRequest {
     pub items: Vec<TrashTarget>,
     /// The "never delete" list. Protected items are refused here too, not only in the scan.
     pub rules: Vec<Rule>,
+    /// Deletes for good instead of moving to the Trash. Only when the person chose it.
+    #[serde(default)]
+    pub permanent: bool,
     /// Only for tests: a different home folder.
     pub home: Option<String>,
     /// Only for tests: a different temporary folder.

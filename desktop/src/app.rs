@@ -529,6 +529,7 @@ impl Root {
         let request = TrashRequest {
             items: targets.into_iter().map(|(t, _)| t).collect(),
             rules: self.settings.engine_rules(),
+            permanent: false,
             home: None,
             temp_dir: None,
         };
