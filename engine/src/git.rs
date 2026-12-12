@@ -121,6 +121,57 @@ pub fn prune(repo: &Path) {
     let _ = run(&in_repo(repo, &["worktree", "prune"]));
 }
 
+/// Runs a read-only git command in `repo` and returns what it printed, or None on failure.
+pub fn read_in(repo: &Path, args: &[&str]) -> Option<String> {
+    run(&in_repo(repo, args))
+}
+
+/// Somewhere hooks can't be, so a repo's config can't make a change run a program.
+const NO_HOOKS: &str = if cfg!(windows) {
+    "core.hooksPath=NUL"
+} else {
+    "core.hooksPath=/dev/null"
+};
+
+/// Runs a git command that changes `repo`, with its hooks turned off. Returns what git
+/// printed, or git's own message when it fails.
+pub fn change_in(repo: &Path, args: &[&str]) -> Result<String, String> {
+    let git = git_path().ok_or("git was not found")?;
+    let mut cmd = Command::new(git);
+    cmd.args(["-c", "core.fsmonitor=false", "-c", NO_HOOKS])
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() {
+        Ok(stdout)
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if stderr.is_empty() { stdout } else { stderr })
+    }
+}
+
+/// A branch name that is safe to pass to git: never an option, no control characters
+/// and none of the characters git itself refuses in a ref name.
+pub fn is_safe_branch_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.contains("..")
+        && !name.ends_with('/')
+        && !name.ends_with(".lock")
+        && name.chars().all(|c| {
+            !c.is_control() && !matches!(c, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +185,18 @@ mod tests {
         assert_eq!(list[1].branch.as_deref(), Some("feat/x"));
         assert!(!list[1].is_main && !list[1].is_prunable);
         assert!(list[2].is_prunable);
+    }
+
+    #[test]
+    fn branch_names_that_could_be_options_are_refused() {
+        assert!(is_safe_branch_name("feat/x-1"));
+        assert!(is_safe_branch_name("claude/fix-é"));
+        assert!(!is_safe_branch_name(""));
+        assert!(!is_safe_branch_name("-D"));
+        assert!(!is_safe_branch_name("--force"));
+        assert!(!is_safe_branch_name("a\nb"));
+        assert!(!is_safe_branch_name("a\u{7}b"));
+        assert!(!is_safe_branch_name("a..b"));
+        assert!(!is_safe_branch_name("a b"));
     }
 }

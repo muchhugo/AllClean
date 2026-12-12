@@ -8,12 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
+use crate::branches::{BranchesRequest, DeleteBranchesRequest};
 use crate::catalog;
 use crate::l10n::Lang;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
+use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
 use crate::startup::{SetStartupRequest, StartupRequest};
 use crate::trashes::{EmptyTrashesRequest, TrashesRequest};
-use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
 
 /// Called with a short path while a scan runs, on the scanning thread.
 pub type ProgressFn = Option<extern "C" fn(message: *const c_char, context: *mut c_void)>;
@@ -351,5 +352,34 @@ pub unsafe extern "C" fn allclean_set_startup(request_json: *const c_char) -> *m
         let text = unsafe { read(request_json) }?;
         let request: SetStartupRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(to_c(&crate::set_startup(&request)))
+    })
+}
+
+/// Lists local git branches and linked worktrees in the project folders.
+/// `request_json` is a BranchesRequest. Returns a BranchesResult, or `{"error": "..."}`.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_list_branches(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: BranchesRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::list_branches(&request)))
+    })
+}
+
+/// Deletes merged branches with `git branch -d`. `request_json` is a DeleteBranchesRequest;
+/// each branch is checked again against a fresh listing first. Returns a DeleteBranchesResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_delete_branches(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: DeleteBranchesRequest =
+            serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::delete_branches(&request)))
     })
 }
