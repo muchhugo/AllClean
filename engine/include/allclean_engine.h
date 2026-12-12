@@ -17,20 +17,9 @@ allclean_cancel_token *allclean_cancel_token_new(void);
 void allclean_cancel_token_cancel(const allclean_cancel_token *token);
 void allclean_cancel_token_free(allclean_cancel_token *token);
 
-// A flag that stops a running scan. Free it only after the scan that uses it has returned.
-typedef struct CancelToken allclean_cancel_token;
-allclean_cancel_token *allclean_cancel_token_new(void);
-void allclean_cancel_token_cancel(const allclean_cancel_token *token);
-void allclean_cancel_token_free(allclean_cancel_token *token);
-
 // Scans the disk. request_json is a ScanRequest; returns a ScanResult or {"error": "..."}.
 // Blocks until done; call it off the main thread. progress may be NULL.
 char *allclean_scan(const char *request_json, allclean_progress_fn progress, void *context);
-
-// Same as allclean_scan, but stops soon after token is cancelled. The result then has
-// "cancelled": true and no items. token may be NULL.
-char *allclean_scan_cancellable(const char *request_json, allclean_progress_fn progress, void *context,
-                                const allclean_cancel_token *token);
 
 // Same as allclean_scan, but stops soon after token is cancelled. The result then has
 // "cancelled": true and no items. token may be NULL.
@@ -46,8 +35,9 @@ char *allclean_list_apps(const char *request_json, allclean_progress_fn progress
 // LargeFilesResult. Blocks; call it off the main thread.
 char *allclean_find_large_files(const char *request_json, allclean_progress_fn progress, void *context);
 
-// Moves items to the Trash. request_json is a TrashRequest; returns a TrashResult.
-// Items outside the places AllClean cleans, or on the "never delete" list, are refused.
+// Moves items to the Trash, or deletes them for good when "permanent" is true. request_json is a
+// TrashRequest; returns a TrashResult. Items outside the places AllClean cleans, or on the
+// "never delete" list, are refused either way.
 char *allclean_move_to_trash(const char *request_json);
 
 // Default "never delete" rules and project folders. lang is a tag like "pt-BR".
@@ -74,6 +64,25 @@ char *allclean_disk_map(const char *request_json, allclean_progress_fn progress,
 // the main thread. Only reads: it suggests a copy to keep but never picks any for removal.
 char *allclean_find_duplicates(const char *request_json, allclean_progress_fn progress, void *context,
                                const allclean_cancel_token *token);
+
+// Lists the Trash folders with size and item count. request_json is a TrashesRequest. Only reads.
+char *allclean_list_trashes(const char *request_json);
+
+// Empties the chosen Trash folders for good. request_json is an EmptyTrashesRequest.
+char *allclean_empty_trashes(const char *request_json);
+
+// Lists what starts with the computer. request_json is a StartupRequest. Only reads.
+char *allclean_list_startup(const char *request_json);
+
+// Turns one startup item on or off, reversibly. request_json is a SetStartupRequest.
+char *allclean_set_startup(const char *request_json);
+
+// Lists local git branches and linked worktrees in the project folders. request_json is a
+// BranchesRequest. Only reads; git runs with hooks and repository commands turned off.
+char *allclean_list_branches(const char *request_json);
+
+// Deletes fully merged branches with `git branch -d`. request_json is a DeleteBranchesRequest.
+char *allclean_delete_branches(const char *request_json);
 
 #ifdef __cplusplus
 }
