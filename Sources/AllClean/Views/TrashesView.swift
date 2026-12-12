@@ -26,34 +26,36 @@ struct TrashesView: View {
                 }
             }
             Divider()
-            if trashes.phase != .loaded || trashes.bins.isEmpty {
-                ToolState(phase: trashes.phase, progress: "",
+            if showsBins {
+                if trashes.needsFullDiskAccess {
+                    FullDiskAccessNotice(text: tr("Sem Acesso Total ao Disco, o AllClean não consegue ler algumas lixeiras.",
+                                                  "Without Full Disk Access, AllClean can't read some Trash bins.",
+                                                  "Sin acceso total al disco, AllClean no puede leer algunas papeleras."))
+                        .padding(.horizontal, Space.xl)
+                        .padding(.vertical, Space.m)
+                }
+                List(trashes.bins) { bin in
+                    TrashBinRow(bin: bin, isOn: trashes.selected.contains(bin.id),
+                                canToggle: trashes.canSelect(bin), failure: trashes.failures[bin.id]) {
+                        trashes.toggle(bin)
+                    }
+                }
+                .listStyle(.inset)
+                .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 76) }
+            } else {
+                // The page reads the bins as soon as it opens, so "not read yet" shows as loading.
+                ToolState(phase: trashes.phase == .idle ? .loading : trashes.phase, progress: "",
                           idleText: tr("Lendo as lixeiras…", "Reading the Trash bins…", "Leyendo las papeleras…"),
                           emptyText: tr("Nenhuma lixeira encontrada.", "No Trash bins found.",
                                         "No se encontró ninguna papelera."),
                           retry: { trashes.load() })
-            } else {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    if trashes.needsFullDiskAccess {
-                        FullDiskAccessNotice(text: tr("Sem Acesso Total ao Disco, o AllClean não consegue ler algumas lixeiras.",
-                                                      "Without Full Disk Access, AllClean can't read some Trash bins.",
-                                                      "Sin acceso total al disco, AllClean no puede leer algunas papeleras."))
-                            .padding(.horizontal, Space.xl)
-                            .padding(.top, Space.m)
-                    }
-                    List(trashes.bins) { bin in
-                        TrashBinRow(bin: bin, isOn: trashes.selected.contains(bin.id),
-                                    canToggle: trashes.canSelect(bin), failure: trashes.failures[bin.id]) {
-                            trashes.toggle(bin)
-                        }
-                    }
-                    .listStyle(.inset)
-                    .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 76) }
-                }
             }
         }
+        // Fills the detail column in every state, like the other tool pages, so the split view
+        // never has to resize its columns around this page.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .bottom) {
-            if trashes.phase == .loaded && !trashes.bins.isEmpty {
+            if showsBins {
                 SelectionBar(summary: selectionSummary, actionTitle: tr("Esvaziar…", "Empty…", "Vaciar…"),
                              destructive: true, busy: trashes.emptying, disabled: trashes.selected.isEmpty) {
                     confirming = true
@@ -71,10 +73,20 @@ struct TrashesView: View {
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
-            Text(tr("Tudo o que está nelas some de vez. Não dá para desfazer nem restaurar pelo Finder.",
-                    "Everything in them is gone for good. It can't be undone or restored from the Finder.",
-                    "Todo lo que contienen desaparece para siempre. No se puede deshacer ni restaurar desde el Finder."))
+            Text(confirmMessage)
         }
+    }
+
+    private var showsBins: Bool { trashes.phase == .loaded && !trashes.bins.isEmpty }
+
+    private var confirmMessage: String {
+        trashes.selected.count == 1
+            ? tr("Tudo o que está nela some de vez. Não dá para desfazer nem restaurar pelo Finder.",
+                 "Everything in it is gone for good. It can't be undone or restored from the Finder.",
+                 "Todo lo que contiene desaparece para siempre. No se puede deshacer ni restaurar desde el Finder.")
+            : tr("Tudo o que está nelas some de vez. Não dá para desfazer nem restaurar pelo Finder.",
+                 "Everything in them is gone for good. It can't be undone or restored from the Finder.",
+                 "Todo lo que contienen desaparece para siempre. No se puede deshacer ni restaurar desde el Finder.")
     }
 
     private var confirmTitle: String {
