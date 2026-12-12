@@ -142,6 +142,7 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(5))
             model.toast = nil
         }
+        .modifier(EntranceCover())
     }
 
     @ViewBuilder
