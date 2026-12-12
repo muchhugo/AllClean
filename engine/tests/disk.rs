@@ -6,8 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use allclean_engine::ffi::{
-    ProgressFn, allclean_find_large_files, allclean_free_string, allclean_list_volumes,
-    allclean_move_to_trash,
+    CancelToken, ProgressFn, allclean_cancel_token_cancel, allclean_cancel_token_free,
+    allclean_cancel_token_new, allclean_disk_map, allclean_find_large_files, allclean_free_string,
+    allclean_list_volumes, allclean_move_to_trash,
 };
 
 fn sandbox(name: &str) -> PathBuf {
@@ -111,5 +112,60 @@ fn large_files_with_a_root_and_an_age() {
         &request(serde_json::json!({ "minAgeDays": 30 })),
     );
     assert_eq!(too_new["items"].as_array().unwrap().len(), 0);
+    let _ = fs::remove_dir_all(&home);
+}
+
+type CancellableFn = unsafe extern "C" fn(
+    *const c_char,
+    ProgressFn,
+    *mut std::ffi::c_void,
+    *const CancelToken,
+) -> *mut c_char;
+
+/// Calls a cancellable C function, with the token already cancelled when `cancel` is true.
+fn call_cancellable(f: CancellableFn, json: &str, cancel: bool) -> serde_json::Value {
+    let input = CString::new(json).unwrap();
+    unsafe {
+        let token = allclean_cancel_token_new();
+        if cancel {
+            allclean_cancel_token_cancel(token);
+        }
+        let out = f(input.as_ptr(), None, std::ptr::null_mut(), token);
+        allclean_cancel_token_free(token);
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+#[test]
+fn disk_map_through_ffi() {
+    let home = sandbox("map");
+    fs::create_dir_all(home.join("Videos")).unwrap();
+    fs::write(home.join("Videos/clip.mp4"), vec![1u8; 300_000]).unwrap();
+    fs::write(home.join("notes.txt"), b"hi").unwrap();
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "tempDir": home.join("tmp").to_string_lossy(),
+        "maxDepth": 2,
+        "minShare": 0.0,
+    })
+    .to_string();
+    let value = call_cancellable(allclean_disk_map, &request, false);
+    let root = &value["root"];
+    assert_eq!(root["isDir"], true);
+    assert_eq!(root["children"][0]["name"], "Videos");
+    assert_eq!(root["children"][0]["protected"], true);
+    assert_eq!(root["children"][0]["children"][0]["name"], "clip.mp4");
+    assert!(root["children"][0]["children"][0]["otherCount"].is_null());
+    assert_eq!(value["skippedFolders"], 0);
+    assert_eq!(value["cancelled"], false);
+
+    let stopped = call_cancellable(allclean_disk_map, &request, true);
+    assert_eq!(stopped["cancelled"], true);
+    assert!(stopped["root"].is_null());
+
+    let bad = call_cancellable(allclean_disk_map, "{not json", false);
+    assert!(bad["error"].is_string());
     let _ = fs::remove_dir_all(&home);
 }

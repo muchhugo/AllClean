@@ -328,3 +328,65 @@ pub struct Volume {
 pub struct VolumesResult {
     pub volumes: Vec<Volume>,
 }
+
+/// Asks for a map of where the space goes under one folder, like a space lens.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiskMapRequest {
+    /// Names the folded "other" nodes.
+    pub lang: Lang,
+    pub rules: Vec<Rule>,
+    /// The home folder (the default) or the root of another mounted disk from the volume
+    /// list. Any other folder is refused with an empty result.
+    pub root: Option<String>,
+    /// Levels of folders below the root to show (1 to 6).
+    pub max_depth: u32,
+    /// Children smaller than this share of their parent (0.005 is 0.5%) are folded into "other".
+    pub min_share: f64,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+    /// Only for tests: a different temporary folder.
+    pub temp_dir: Option<String>,
+}
+
+impl Default for DiskMapRequest {
+    fn default() -> Self {
+        DiskMapRequest {
+            lang: Lang::En,
+            rules: Vec::new(),
+            root: None,
+            max_depth: 3,
+            min_share: 0.005,
+            home: None,
+            temp_dir: None,
+        }
+    }
+}
+
+/// One folder or file in the disk map, with its biggest children first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskNode {
+    pub name: String,
+    /// Empty for an "other" node, which stands for several small items and is not a place.
+    pub path: String,
+    /// Bytes on disk, everything inside included.
+    pub size: u64,
+    pub is_dir: bool,
+    /// The engine would refuse to move it (kept folder, system folder, "never delete" list).
+    pub protected: bool,
+    pub children: Vec<DiskNode>,
+    /// Only on an "other" node: how many items it stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_count: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskMapResult {
+    /// None when the root was refused or the map was stopped.
+    pub root: Option<DiskNode>,
+    /// Folders that could not be read and were left out.
+    pub skipped_folders: u64,
+    pub cancelled: bool,
+}

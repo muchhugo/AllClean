@@ -62,6 +62,12 @@ void allclean_free_string(char *s);
 // Lists the mounted disks. request_json is a VolumesRequest; returns a VolumesResult. Only reads.
 char *allclean_list_volumes(const char *request_json);
 
+// Maps where the space goes under the home folder or another mounted disk. request_json is a
+// DiskMapRequest; returns a DiskMapResult. Stops soon after token is cancelled (the result then
+// has "cancelled": true). token may be NULL. Blocks; call it off the main thread. Only reads.
+char *allclean_disk_map(const char *request_json, allclean_progress_fn progress, void *context,
+                        const allclean_cancel_token *token);
+
 #ifdef __cplusplus
 }
 #endif

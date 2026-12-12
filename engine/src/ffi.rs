@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use crate::catalog;
 use crate::l10n::Lang;
-use crate::model::VolumesRequest;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
+use crate::model::{DiskMapRequest, VolumesRequest};
 
 /// Called with a short path while a scan runs, on the scanning thread.
 pub type ProgressFn = Option<extern "C" fn(message: *const c_char, context: *mut c_void)>;
@@ -234,5 +234,34 @@ pub unsafe extern "C" fn allclean_list_volumes(request_json: *const c_char) -> *
         let text = unsafe { read(request_json) }?;
         let request: VolumesRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(to_c(&crate::list_volumes(&request)))
+    })
+}
+
+/// Maps where the space goes under the home folder or another mounted disk, like a space
+/// lens. `request_json` is a DiskMapRequest. Returns a DiskMapResult, or `{"error": "..."}`.
+/// Stops soon after `token` is cancelled; the result then has `"cancelled": true` and no
+/// tree. A null `token` means the map can't be stopped. Only reads.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `context` is passed back to `progress` as is.
+/// `token` must stay alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_disk_map(
+    request_json: *const c_char,
+    progress: ProgressFn,
+    context: *mut c_void,
+    token: *const CancelToken,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: DiskMapRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut report = reporter(progress, context);
+        let never = AtomicBool::new(false);
+        let flag = unsafe { token.as_ref() }.map_or(&never, |t| &t.0);
+        Ok(to_c(&crate::disk_map_cancellable(
+            &request,
+            &mut report,
+            flag,
+        )))
     })
 }

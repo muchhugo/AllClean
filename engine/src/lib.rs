@@ -11,7 +11,9 @@
 
 pub mod apps;
 pub mod catalog;
+pub mod disk_map;
 pub mod ffi;
+pub mod file_id;
 pub mod fsutil;
 pub mod git;
 pub mod guard;
@@ -25,6 +27,7 @@ pub mod trash_ops;
 pub mod uninstaller;
 pub mod volumes;
 
+pub use disk_map::{disk_map, disk_map_cancellable};
 pub use l10n::Lang;
 pub use large_files::find_large_files;
 pub use model::*;
