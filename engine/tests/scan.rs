@@ -352,6 +352,10 @@ fn finds_app_and_container_caches_but_not_their_data() {
         &containers.join("com.apple.mail/Data/Library/Mail Downloads/f.pdf"),
         2_000_000,
     );
+    // Attachments are not a cache, so only old ones are offered.
+    let mail_downloads = containers.join("com.apple.mail/Data/Library/Mail Downloads");
+    age(&mail_downloads.join("f.pdf"), 30);
+    age(&mail_downloads, 30);
     let req = ScanRequest {
         lang: Lang::En,
         home: Some(home.to_string_lossy().into()),
