@@ -87,6 +87,9 @@ enum Engine {
         var done: [String]
         var failed: [String]
         var refused: [String]?
+        /// Bytes left in swept folders (files in use in the temporary folder). Missing from
+        /// older engines.
+        var skippedBytes: Int64?
     }
 
     struct AppsRequest: Codable {

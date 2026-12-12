@@ -695,11 +695,13 @@ impl Root {
                     return;
                 };
                 let done: HashSet<&String> = result.done.iter().collect();
+                // Files in use inside a swept folder (like Temp) stay, so they don't count.
                 let freed: u64 = sizes
                     .iter()
                     .filter(|(p, _)| done.contains(p))
                     .map(|(_, s)| s)
-                    .sum();
+                    .sum::<u64>()
+                    .saturating_sub(result.skipped_bytes);
                 this.forget_cleaned(&done);
                 let not_moved = result.failed.len() + result.refused.len();
                 let message = if confirm == Confirm::Worktrees {

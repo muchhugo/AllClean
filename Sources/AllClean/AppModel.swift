@@ -190,7 +190,9 @@ final class AppModel: ObservableObject {
     private func finishMove(_ list: [FoundItem], result: Engine.TrashResult) {
         isCleaning = false
         let done = Set(result.done)
-        let freed = list.filter { done.contains($0.id) }.reduce(Int64(0)) { $0 + $1.size }
+        // Files in use inside a swept folder (like the temporary folder) stay, so they don't count.
+        let found = list.filter { done.contains($0.id) }.reduce(Int64(0)) { $0 + $1.size }
+        let freed = max(0, found - (result.skippedBytes ?? 0))
         let notMoved = result.failed.count + (result.refused?.count ?? 0)
 
         items.removeAll { done.contains($0.id) }
