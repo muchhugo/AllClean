@@ -61,12 +61,37 @@ final class BranchesModel: ObservableObject {
             phase = .failed
             return
         }
+        apply(result)
+    }
+
+    /// Takes the branches and worktrees a full analysis listed. A reading the page started
+    /// itself wins, and nothing changes while git is at work.
+    func adoptScanned(_ result: Engine.BranchesResult) {
+        guard !reading, !working else { return }
+        apply(result)
+    }
+
+    private func apply(_ result: Engine.BranchesResult) {
         branches = result.branches
         worktrees = result.worktrees.sorted { ($0.ageDays ?? 0) > ($1.ageDays ?? 0) }
         gitAvailable = result.gitAvailable
         selectedBranches = selectedBranches.intersection(branches.filter(\.canDelete).map(\.id))
         selectedWorktrees = selectedWorktrees.intersection(worktrees.filter { canPick($0) }.map(\.path))
         phase = .loaded
+    }
+
+    // MARK: Counting
+
+    /// A worktree with nothing uncommitted and no commit for this many days counts as idle,
+    /// the same rule as the engine's review summary.
+    static let idleWorktreeDays = 30
+
+    /// Merged branches that can be deleted.
+    var deletableBranchCount: Int { branches.filter(\.canDelete).count }
+
+    /// Worktrees worth a look: clean, still on disk, and without a commit for a month.
+    var idleWorktreeCount: Int {
+        worktrees.filter { !$0.dirty && !$0.prunable && ($0.ageDays ?? 0) >= Self.idleWorktreeDays }.count
     }
 
     // MARK: Choosing

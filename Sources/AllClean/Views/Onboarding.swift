@@ -173,9 +173,9 @@ struct OnboardingStep {
                            ]),
             OnboardingStep(symbol: "wrench.and.screwdriver", tint: .teal,
                            title: tr("Ferramentas para ir além", "Tools to go further", "Herramientas para ir más allá"),
-                           detail: tr("Na barra lateral: desinstalar apps, arquivos grandes, mapa do disco, duplicados, lixeiras, itens de login e branches antigas.",
-                                      "In the sidebar: uninstall apps, large files, disk map, duplicates, trash bins, login items and old branches.",
-                                      "En la barra lateral: desinstalar apps, archivos grandes, mapa del disco, duplicados, papeleras, ítems de inicio y ramas viejas."),
+                           detail: tr("Na barra lateral: desinstalar apps, mapa do disco, lixeiras e itens de login. O que a análise acha fica em Limpeza.",
+                                      "In the sidebar: uninstall apps, disk map, trash bins and login items. What a scan finds is under Cleanup.",
+                                      "En la barra lateral: desinstalar apps, mapa del disco, papeleras y elementos de inicio. Lo que encuentra el análisis está en Limpieza."),
                            points: []),
         ]
     }

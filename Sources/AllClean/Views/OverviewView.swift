@@ -28,8 +28,7 @@ struct OverviewView: View {
                     notices
                     if !centered {
                         StatRow(selection: $selection)
-                        categories
-                        ReviewSection(selection: $selection)
+                        CardGrid(selection: $selection, highlighted: $highlighted)
                     }
                 }
                 .padding(Space.xxl)
@@ -70,9 +69,9 @@ struct OverviewView: View {
                         "Deja tu Mac ligero otra vez"))
                     .font(.system(size: Tokens.Typography.title, weight: .semibold))
                     .multilineTextAlignment(.center)
-                Text(tr("O AllClean procura caches, restos de apps, pastas de projetos e Downloads esquecidos. Nada é removido sem a sua confirmação.",
-                        "AllClean looks for caches, app leftovers, project folders and forgotten Downloads. Nothing is removed without your confirmation.",
-                        "AllClean busca cachés, restos de apps, carpetas de proyectos y Descargas olvidadas. No se elimina nada sin tu confirmación."))
+                Text(tr("O AllClean procura caches, restos de apps, pastas de projetos, arquivos grandes e duplicados. Nada é removido sem a sua confirmação.",
+                        "AllClean looks for caches, app leftovers, project folders, large files and duplicates. Nothing is removed without your confirmation.",
+                        "AllClean busca cachés, restos de apps, carpetas de proyectos, archivos grandes y duplicados. No se elimina nada sin tu confirmación."))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -170,6 +169,7 @@ struct OverviewView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                ReviewProgressLine()
                 HStack(spacing: Space.m) {
                     if !model.safeCaches.isEmpty || model.isCleaning {
                         Button {
@@ -248,22 +248,6 @@ struct OverviewView: View {
             }
         }
     }
-
-    private var categories: some View {
-        let scale = CleanCategory.allCases.map { model.total(in: $0) }.max() ?? 0
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.m), GridItem(.flexible())],
-                         spacing: Space.m) {
-            ForEach(CleanCategory.allCases) { category in
-                CategoryCard(category: category,
-                             size: model.total(in: category),
-                             count: model.items(in: category).count,
-                             scale: scale,
-                             highlight: $highlighted) {
-                    selection = .category(category)
-                }
-            }
-        }
-    }
 }
 
 /// The big round button that starts the first scan.
@@ -284,6 +268,39 @@ private struct ScanButton: View {
         .controlSize(.extraLarge)
         .buttonBorderShape(.capsule)
         .keyboardShortcut("r", modifiers: .command)
+    }
+}
+
+/// Under the hero while the review groups run: which one, and how many are left.
+private struct ReviewProgressLine: View {
+    @ObservedObject private var review = ReviewScan.shared
+
+    var body: some View {
+        if review.isRunning {
+            HStack(spacing: Space.s) {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+                Text(line)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var line: String {
+        let step = min(review.endedCount + 1, max(review.plannedCount, 1))
+        let total = review.plannedCount
+        guard let group = review.runningGroup else {
+            return tr("Ainda analisando · \(step) de \(total)", "Still scanning · \(step) of \(total)",
+                      "Aún analizando · \(step) de \(total)")
+        }
+        return tr("Ainda analisando: \(group.title) · \(step) de \(total)",
+                  "Still scanning: \(group.title) · \(step) of \(total)",
+                  "Aún analizando: \(group.title) · \(step) de \(total)")
     }
 }
 
@@ -513,6 +530,81 @@ private struct Stat: View {
     }
 }
 
+/// The cards under the hero: one per cleanup category, then one per review group, with bars
+/// on one scale so they compare. The review cards read the same lists their pages show.
+private struct CardGrid: View {
+    @Binding var selection: SidebarItem?
+    @Binding var highlighted: CleanCategory?
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var review = ReviewScan.shared
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
+    @ObservedObject private var git = BranchesModel.shared
+
+    var body: some View {
+        let findings: [ReviewGroup: ReviewFinding?] =
+            Dictionary(uniqueKeysWithValues: ReviewGroup.allCases.map { ($0, $0.finding) })
+        let categorySizes: [Int64] = CleanCategory.allCases.map { model.total(in: $0) }
+        let reviewSizes: [Int64] = findings.values.map { $0?.bytes ?? 0 }
+        let scale = (categorySizes + reviewSizes).max() ?? 0
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.m), GridItem(.flexible())],
+                         spacing: Space.m) {
+            ForEach(CleanCategory.allCases) { category in
+                CategoryCard(category: category,
+                             size: model.total(in: category),
+                             count: model.items(in: category).count,
+                             scale: scale,
+                             highlight: $highlighted) {
+                    selection = .category(category)
+                }
+            }
+            ForEach(ReviewGroup.allCases) { group in
+                ReviewCard(group: group, status: review.status(of: group),
+                           finding: findings[group] ?? nil, scale: scale) {
+                    selection = .review(group)
+                }
+            }
+        }
+    }
+}
+
+/// The frame every card on the overview shares: icon, title and subtitle on top, a line of
+/// figures, and a bar on the same scale as the other cards.
+private struct CardShell<Figures: View>: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+    let barValue: Int64
+    let scale: Int64
+    let lit: Bool
+    @ViewBuilder let figures: () -> Figures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            HStack(alignment: .top, spacing: Space.m) {
+                IconTile(symbol: symbol, tint: tint, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2, reservesSpace: true)
+                }
+                Spacer(minLength: 0)
+            }
+            figures()
+            ShareBar(value: barValue, scale: scale, tint: tint)
+        }
+        .padding(Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel()
+        .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+            .strokeBorder(tint.opacity(lit ? 0.5 : 0)))
+        .contentShape(Rectangle())
+    }
+}
+
 /// One kind of item: its color, what it is, how much it holds and a bar on the same scale as the others.
 private struct CategoryCard: View {
     let category: CleanCategory
@@ -526,18 +618,8 @@ private struct CategoryCard: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: Space.m) {
-                HStack(alignment: .top, spacing: Space.m) {
-                    IconTile(symbol: category.symbol, tint: category.tint, size: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(category.title).font(.body.weight(.semibold))
-                        Text(category.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2, reservesSpace: true)
-                    }
-                    Spacer(minLength: 0)
-                }
+            CardShell(symbol: category.symbol, tint: category.tint, title: category.title,
+                      subtitle: category.subtitle, barValue: size, scale: scale, lit: hovering) {
                 HStack(alignment: .lastTextBaseline) {
                     Text(size > 0 ? Fmt.bytes(size) : tr("Nada", "Nothing", "Nada"))
                         .font(.title3.weight(.semibold))
@@ -552,14 +634,7 @@ private struct CategoryCard: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                ShareBar(value: size, scale: scale, tint: category.tint)
             }
-            .padding(Space.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .panel()
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-                .strokeBorder(category.tint.opacity(hovering ? 0.5 : 0)))
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { inside in
@@ -575,187 +650,110 @@ private struct CategoryCard: View {
     }
 }
 
-/// What the tools found that needs a look before anything goes: apps worth uninstalling,
-/// large files, repeated copies, old branches and the biggest folders. Each row opens its tool.
-/// None of it joins the one-click clean.
-private struct ReviewSection: View {
-    @Binding var selection: SidebarItem?
-    @ObservedObject private var insights = InsightsModel.shared
-    @ObservedObject private var tools = ToolsModel.shared
-
-    var body: some View {
-        let rows = self.rows
-        if !rows.isEmpty || insights.isRunning {
-            VStack(alignment: .leading, spacing: Space.s) {
-                HStack(spacing: Space.s) {
-                    Text(tr("Mais para revisar", "More to review", "Más para revisar"))
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    if insights.isRunning {
-                        ProgressView()
-                            .controlSize(.small)
-                            .accessibilityLabel(Text(tr("Procurando", "Looking", "Buscando")))
-                    }
-                    Spacer(minLength: 0)
-                }
-                Text(tr("Coisas que valem uma olhada antes de apagar. Elas não entram na limpeza com um clique.",
-                        "Worth a look before anything goes. They aren't part of the one-click clean.",
-                        "Cosas que vale la pena revisar antes de borrar. No entran en la limpieza con un clic."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !rows.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            ReviewRowView(row: row) { open(row.tool) }
-                            if row.id != rows.last?.id {
-                                Divider().padding(.leading, Space.l + 30 + Space.m)
-                            }
-                        }
-                    }
-                    .panel()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(.easeOut(duration: 0.2), value: rows.map(\.id))
-        }
-    }
-
-    private var rows: [ReviewRow] {
-        [uninstallRow, largeFilesRow, duplicatesRow, branchesRow, foldersRow].compactMap { $0 }
-    }
-
-    private var uninstallRow: ReviewRow? {
-        let suggestions = tools.suggestions
-        guard !suggestions.isEmpty else { return nil }
-        let count = suggestions.count
-        let line = count == 1
-            ? tr("1 app sem uso ou com cache grande", "1 app unused or with a large cache",
-                 "1 app sin uso o con mucha caché")
-            : tr("\(count) apps sem uso ou com cache grande", "\(count) apps unused or with a large cache",
-                 "\(count) apps sin uso o con mucha caché")
-        return ReviewRow(tool: .uninstaller, line: line,
-                         size: suggestions.reduce(Int64(0)) { $0 + $1.reclaimable })
-    }
-
-    private var largeFilesRow: ReviewRow? {
-        guard let files = insights.largeFiles, files.count > 0 else { return nil }
-        let count = files.count
-        let limit = Fmt.bytes(insights.largeFileMinBytes)
-        let line = count == 1
-            ? tr("1 arquivo com mais de \(limit)", "1 file over \(limit)", "1 archivo de más de \(limit)")
-            : tr("\(count) arquivos com mais de \(limit)", "\(count) files over \(limit)",
-                 "\(count) archivos de más de \(limit)")
-        return ReviewRow(tool: .largeFiles, line: line, size: files.bytes)
-    }
-
-    private var duplicatesRow: ReviewRow? {
-        guard let found = insights.duplicates, found.groups > 0, found.wastedBytes > 0 else { return nil }
-        let count = found.groups
-        let line = count == 1
-            ? tr("1 arquivo com cópias repetidas", "1 file with extra copies", "1 archivo con copias repetidas")
-            : tr("\(count) arquivos com cópias repetidas", "\(count) files with extra copies",
-                 "\(count) archivos con copias repetidas")
-        return ReviewRow(tool: .duplicates, line: line, size: found.wastedBytes)
-    }
-
-    private var branchesRow: ReviewRow? {
-        guard let found = insights.branches else { return nil }
-        var parts: [String] = []
-        let merged = found.mergedBranches
-        if merged == 1 {
-            parts.append(tr("1 branch já integrada", "1 merged branch", "1 rama ya integrada"))
-        } else if merged > 1 {
-            parts.append(tr("\(merged) branches já integradas", "\(merged) merged branches",
-                            "\(merged) ramas ya integradas"))
-        }
-        let idle = found.idleWorktrees
-        if idle == 1 {
-            parts.append(tr("1 worktree parada", "1 idle worktree", "1 worktree sin uso"))
-        } else if idle > 1 {
-            parts.append(tr("\(idle) worktrees paradas", "\(idle) idle worktrees", "\(idle) worktrees sin uso"))
-        }
-        guard !parts.isEmpty else { return nil }
-        return ReviewRow(tool: .branches, line: parts.joined(separator: " · "), size: nil)
-    }
-
-    private var foldersRow: ReviewRow? {
-        guard !insights.biggestFolders.isEmpty else { return nil }
-        let names = insights.biggestFolders.map { "\($0.name) \(Fmt.bytes($0.size))" }.joined(separator: ", ")
-        return ReviewRow(tool: .diskMap,
-                         line: tr("Maiores pastas: \(names)", "Biggest folders: \(names)",
-                                  "Carpetas más grandes: \(names)"),
-                         size: nil)
-    }
-
-    /// Opens the tool, already showing or looking for what the row counted where it can.
-    private func open(_ tool: Tool) {
-        switch tool {
-        case .uninstaller:
-            tools.appFilter = .suggested
-        case .largeFiles:
-            if tools.largeFilesPhase == .idle && tools.largeFilesPlace == DiskChoice.home {
-                tools.loadLargeFiles()
-            }
-        case .duplicates:
-            let finder = DuplicatesModel.shared
-            if finder.phase == .idle && finder.place == DiskChoice.home { finder.load() }
-        case .diskMap:
-            let map = DiskMapModel.shared
-            if map.phase == .idle && map.place == DiskChoice.home { map.load() }
-        default:
-            break
-        }
-        selection = .tool(tool)
-    }
-}
-
-/// One line of "More to review": what a tool found, and how much space it holds when that's known.
-private struct ReviewRow: Identifiable {
-    let tool: Tool
-    let line: String
-    let size: Int64?
-
-    var id: Tool { tool }
-}
-
-private struct ReviewRowView: View {
-    let row: ReviewRow
+/// A review group: what its page lists now, or where the analysis stands with it. These never
+/// join the one-click clean, so the card only offers a look at the page.
+private struct ReviewCard: View {
+    let group: ReviewGroup
+    let status: ReviewScan.Status
+    let finding: ReviewFinding?
+    let scale: Int64
     let open: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: Space.m) {
-                IconTile(symbol: row.tool.symbol, tint: .brand, size: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.tool.title).font(.body.weight(.medium))
-                    Text(row.line)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+            CardShell(symbol: group.symbol, tint: group.tint, title: group.title, subtitle: group.subtitle,
+                      barValue: finding?.bytes ?? 0, scale: scale, lit: hovering) {
+                // Centered, not on the text baseline: the spinner is a control, and text aligned
+                // to a control's baseline once kept the layout from settling.
+                HStack(alignment: .center, spacing: Space.s) {
+                    figure
+                    Spacer(minLength: Space.s)
+                    trailing
                 }
-                Spacer(minLength: Space.m)
-                if let size = row.size {
-                    Text(Fmt.bytes(size))
-                        .font(.body.weight(.semibold))
-                        .monospacedDigit()
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, Space.l)
-            .padding(.vertical, Space.m)
-            .background(Color.primary.opacity(hovering ? 0.04 : 0))
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text(tr("Abre a ferramenta", "Opens the tool", "Abre la herramienta")))
+        .accessibilityHint(Text(tr("Abre a página para revisar", "Opens the page to review", "Abre la página para revisar")))
+    }
+
+    /// Something to review in it.
+    private var hasFindings: Bool { (finding?.count ?? 0) > 0 }
+
+    @ViewBuilder
+    private var figure: some View {
+        switch status {
+        case .running:
+            HStack(spacing: Space.s) {
+                ProgressView().controlSize(.small)
+                Text(tr("Procurando…", "Looking…", "Buscando…"))
+            }
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.secondary)
+        case .waiting:
+            quiet(tr("Na fila", "Waiting", "En espera"))
+        case .timedOut:
+            quiet(tr("Não terminou a tempo", "Ran out of time", "No terminó a tiempo"))
+        case .failed:
+            quiet(tr("Não deu para terminar", "Couldn't finish", "No se pudo terminar"))
+        case .done, .skipped, .cancelled:
+            if let finding {
+                if finding.count == 0 {
+                    quiet(tr("Nada", "Nothing", "Nada"))
+                } else {
+                    Text(finding.bytes > 0 ? Fmt.bytes(finding.bytes) : finding.summary)
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            } else if status == .cancelled {
+                quiet(tr("Cancelado", "Cancelled", "Cancelado"))
+            } else {
+                quiet(tr("Fora desta análise", "Not in this scan", "Fuera de este análisis"))
+            }
+        }
+    }
+
+    /// The count beside a size, and the way to the page.
+    @ViewBuilder
+    private var trailing: some View {
+        if status != .running && status != .waiting {
+            HStack(spacing: Space.s) {
+                if let finding, hasFindings, finding.bytes > 0 {
+                    Text(finding.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if hasFindings {
+                    Label(tr("Revisar", "Review", "Revisar"), systemImage: "chevron.right")
+                        .labelStyle(TrailingIconLabel())
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.brand)
+                }
+            }
+        }
+    }
+
+    private func quiet(_ text: String) -> some View {
+        Text(text)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+}
+
+/// A label with its icon after the text, like "Revisar ›".
+private struct TrailingIconLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.title
+            configuration.icon
+        }
     }
 }
 

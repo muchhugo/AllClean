@@ -89,32 +89,101 @@ struct FoundItem: Identifiable, Hashable {
     var displayPath: String { Fmt.tildePath(url.path) }
 }
 
+/// Pages for things to do on demand. What an analysis finds lives in `CleanCategory` and
+/// `ReviewGroup` instead.
 enum Tool: String, CaseIterable, Identifiable, Hashable {
-    case uninstaller, largeFiles, diskMap, duplicates, trashes, loginItems, branches
+    case uninstaller, diskMap, trashes, loginItems
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .uninstaller: return tr("Desinstalar apps", "Uninstall apps", "Desinstalar apps")
-        case .largeFiles: return tr("Arquivos grandes", "Large files", "Archivos grandes")
         case .diskMap: return tr("Mapa do disco", "Disk map", "Mapa del disco")
-        case .duplicates: return tr("Duplicados", "Duplicates", "Duplicados")
         case .trashes: return tr("Lixeiras", "Trash bins", "Papeleras")
         case .loginItems: return tr("Itens de login", "Login items", "Elementos de inicio")
-        case .branches: return tr("Branches e worktrees", "Branches and worktrees", "Ramas y worktrees")
         }
     }
 
     var symbol: String {
         switch self {
         case .uninstaller: return "app.badge.checkmark"
-        case .largeFiles: return "doc.zipper"
         case .diskMap: return "square.split.2x2"
-        case .duplicates: return "doc.on.doc"
         case .trashes: return "xmark.bin"
         case .loginItems: return "power"
+        }
+    }
+}
+
+/// What a full analysis adds to the quick one. Each group opens its own page, and nothing in
+/// it is ever picked for you or cleaned with one click: each needs a look first.
+/// The raw values are saved in the custom scan choice and named by the build's smoke test.
+enum ReviewGroup: String, CaseIterable, Identifiable, Codable, Hashable {
+    case largeFiles, duplicates, suggestedApps, branches
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .largeFiles: return tr("Arquivos grandes", "Large files", "Archivos grandes")
+        case .duplicates: return tr("Duplicados", "Duplicates", "Duplicados")
+        case .suggestedApps: return tr("Apps para revisar", "Apps to review", "Apps para revisar")
+        case .branches: return tr("Branches e worktrees", "Branches and worktrees", "Ramas y worktrees")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .largeFiles:
+            return tr("Vídeos, imagens de disco e outros arquivos grandes na sua pasta pessoal.",
+                      "Videos, disk images and other large files in your home folder.",
+                      "Vídeos, imágenes de disco y otros archivos grandes en tu carpeta personal.")
+        case .duplicates:
+            return tr("Arquivos iguais em mais de um lugar. Uma cópia de cada sempre fica.",
+                      "Identical files in more than one place. One copy of each always stays.",
+                      "Archivos iguales en más de un lugar. Una copia de cada uno siempre se queda.")
+        case .suggestedApps:
+            return tr("Apps que você não abre há meses ou que guardam muito cache.",
+                      "Apps you haven't opened in months or that keep a lot of cache.",
+                      "Apps que no abres desde hace meses o que guardan mucha caché.")
+        case .branches:
+            return tr("Branches já integradas e worktrees paradas nos seus projetos.",
+                      "Merged branches and idle worktrees in your projects.",
+                      "Ramas ya integradas y worktrees sin uso en tus proyectos.")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .largeFiles: return "doc.zipper"
+        case .duplicates: return "doc.on.doc"
+        case .suggestedApps: return "app.badge"
         case .branches: return "arrow.triangle.branch"
+        }
+    }
+
+    /// One system color per group, next to the cleanup categories' colors.
+    var tint: Color {
+        switch self {
+        case .largeFiles: return .indigo
+        case .duplicates: return .mint
+        case .suggestedApps: return .brown
+        case .branches: return .green
+        }
+    }
+
+    /// The order a full analysis runs them in: the quick ones first, so most of the page
+    /// fills in early, and the duplicates, which read whole files, last.
+    static let runOrder: [ReviewGroup] = [.branches, .suggestedApps, .largeFiles, .duplicates]
+
+    /// The engine step that lists this group, or nothing for the apps, which come from the
+    /// app listing.
+    var engineStep: Engine.ReviewStep? {
+        switch self {
+        case .largeFiles: return .largeFiles
+        case .duplicates: return .duplicates
+        case .branches: return .branches
+        case .suggestedApps: return nil
         }
     }
 }

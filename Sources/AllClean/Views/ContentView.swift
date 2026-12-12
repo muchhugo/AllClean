@@ -3,6 +3,7 @@ import SwiftUI
 enum SidebarItem: Hashable {
     case overview
     case category(CleanCategory)
+    case review(ReviewGroup)
     case tool(Tool)
     case protection
     case settings
@@ -93,6 +94,7 @@ enum SmokeTour {
         if name == "protection" { return .protection }
         if name == "settings" { return .settings }
         if let tool = Tool(rawValue: name) { return .tool(tool) }
+        if let group = ReviewGroup(rawValue: name) { return .review(group) }
         if let category = CleanCategory(rawValue: name) { return .category(category) }
         return nil
     }
@@ -149,19 +151,19 @@ struct ContentView: View {
         .modifier(EntranceCover())
     }
 
-    /// Scanning fills the overview and the cleanup categories, so the button only shows there.
+    /// Scanning fills the overview and the cleanup groups, so the button only shows there.
     /// On a tool page its arrow read as "reload this page" but scanned the whole Mac instead.
-    /// While a scan runs, Cancel shows on every page.
+    /// While any part of a scan runs, Cancel shows on every page.
     private var showsScanButton: Bool {
         switch selection ?? .overview {
-        case .overview, .category: return true
-        case .tool, .protection, .settings: return model.isScanning
+        case .overview, .category, .review: return true
+        case .tool, .protection, .settings: return model.isBusy
         }
     }
 
     @ViewBuilder
     private var scanButton: some View {
-        if model.isScanning {
+        if model.isBusy {
             Button {
                 model.cancelScan()
             } label: {
@@ -186,6 +188,9 @@ struct ContentView: View {
         case .category(let category):
             CategoryListView(category: category)
                 .id(category)
+        case .review(let group):
+            ReviewPage(group: group)
+                .id(group)
         case .tool(let tool):
             ToolPage(tool: tool)
                 .id(tool)
@@ -221,6 +226,10 @@ struct SidebarView: View {
                 ForEach(CleanCategory.allCases) { category in
                     row(.category(category), title: category.title, symbol: category.symbol,
                         size: model.total(in: category))
+                }
+                ForEach(ReviewGroup.allCases) { group in
+                    ReviewSidebarRow(group: group)
+                        .tag(SidebarItem.review(group))
                 }
             }
             Section(tr("Ferramentas", "Tools", "Herramientas")) {
@@ -259,6 +268,38 @@ struct SidebarView: View {
             }
         }
         .tag(item)
+    }
+}
+
+/// A review group in the sidebar: what its page lists now, or a spinner while the analysis
+/// still looks for it. A size where it frees space, a count for branches and worktrees.
+private struct ReviewSidebarRow: View {
+    let group: ReviewGroup
+    @ObservedObject private var review = ReviewScan.shared
+    @ObservedObject private var tools = ToolsModel.shared
+    @ObservedObject private var duplicates = DuplicatesModel.shared
+    @ObservedObject private var git = BranchesModel.shared
+
+    var body: some View {
+        HStack {
+            Label(group.title, systemImage: group.symbol)
+            Spacer()
+            trailing
+        }
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if review.status(of: group) == .running {
+            ProgressView()
+                .controlSize(.mini)
+                .accessibilityLabel(Text(tr("Procurando", "Looking", "Buscando")))
+        } else if let finding = group.finding, finding.count > 0 {
+            Text(finding.bytes > 0 ? Fmt.bytes(finding.bytes) : "\(finding.count)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
     }
 }
 

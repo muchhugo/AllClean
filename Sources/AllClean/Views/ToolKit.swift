@@ -8,12 +8,24 @@ struct ToolPage: View {
 
     var body: some View {
         switch tool {
-        case .uninstaller: UninstallerView()
-        case .largeFiles: LargeFilesView()
+        case .uninstaller: UninstallerView(focus: .all)
         case .diskMap: DiskMapView()
-        case .duplicates: DuplicatesView()
         case .trashes: TrashesView()
         case .loginItems: LoginItemsView()
+        }
+    }
+}
+
+/// The page behind a review group: the tool page that lists what the last analysis found,
+/// already filled in, with its own controls to search again.
+struct ReviewPage: View {
+    let group: ReviewGroup
+
+    var body: some View {
+        switch group {
+        case .largeFiles: LargeFilesView()
+        case .duplicates: DuplicatesView()
+        case .suggestedApps: UninstallerView(focus: .suggested)
         case .branches: BranchesView()
         }
     }

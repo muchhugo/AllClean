@@ -264,9 +264,42 @@ final class ToolsModel: ObservableObject {
                 let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
                 model.largeFiles.removeAll { done.contains($0.path) }
                 model.removingLargeFiles = false
+                DuplicatesModel.shared.forget(removed: done)
+                AppModel.shared.forget(removed: done)
                 AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
             }
         }
+    }
+
+    // MARK: - Lists from a full analysis
+
+    /// Takes the apps a full analysis listed, with when each was last opened. A listing the
+    /// page started itself wins, since it is newer.
+    func adoptScannedApps(_ result: Engine.AppsResult, lastOpened dates: [String: Date]) {
+        guard !readingApps else { return }
+        apps = result.apps
+        appsSupported = result.supported
+        appsPhase = .loaded
+        // A Spotlight read still running for an older list must not replace these dates.
+        usageGeneration += 1
+        lastOpened = dates
+    }
+
+    /// Takes the large files a full analysis found in the home folder, of any age. The pickers
+    /// follow, so they say what the list shows. A search the page started itself wins.
+    func adoptScannedLargeFiles(_ items: [Engine.LargeFile]) {
+        guard largeFilesPhase != .loading, !removingLargeFiles else { return }
+        largeFiles = items
+        largeFilesPlace = DiskChoice.home
+        largeFilesSearchedPlace = DiskChoice.home
+        largeFilesMinAgeDays = 0
+        largeFilesPhase = .loaded
+    }
+
+    /// Drops large files that were removed from another page, so this list doesn't offer them again.
+    func forgetLargeFiles(removed: Set<String>) {
+        guard !removed.isEmpty else { return }
+        largeFiles.removeAll { RemovedPaths.covers(removed, $0.path) }
     }
 
     /// Checked again right before uninstalling, since the list may be minutes old.

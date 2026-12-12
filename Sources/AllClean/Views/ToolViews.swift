@@ -98,7 +98,11 @@ struct ToolState: View {
 
 // MARK: - Uninstaller
 
+/// Every app, or the ones worth a look first. The same page serves the Uninstall apps tool,
+/// which opens on every app, and the Apps to review group, which opens on the suggestions.
 struct UninstallerView: View {
+    /// The list the page opens on.
+    let focus: ToolsModel.AppFilter
     @EnvironmentObject private var tools: ToolsModel
     @State private var search = ""
     @State private var pending: Engine.InstalledApp?
@@ -119,11 +123,14 @@ struct UninstallerView: View {
         tools.appFilter == .suggested && !suggestions.isEmpty
     }
 
+    private var title: String { focus == .suggested ? ReviewGroup.suggestedApps.title : Tool.uninstaller.title }
+    private var symbol: String { focus == .suggested ? ReviewGroup.suggestedApps.symbol : Tool.uninstaller.symbol }
+
     var body: some View {
         let suggestions = tools.suggestions
         let shown = appsToShow(suggestions)
         return VStack(alignment: .leading, spacing: 0) {
-            PageHeader(symbol: Tool.uninstaller.symbol, title: Tool.uninstaller.title,
+            PageHeader(symbol: symbol, title: title,
                        detail: tr("Clique num app para limpar só o cache, apagar os dados ou desinstalar. Apps da Apple não aparecem.",
                                   "Click an app to clear just its cache, clear its data or uninstall it. Apple apps aren't listed.",
                                   "Haz clic en una app para borrar solo su caché, borrar sus datos o desinstalarla. Las apps de Apple no aparecen.")) {
@@ -151,6 +158,13 @@ struct UninstallerView: View {
                 ToolNotice(symbol: "lightbulb", text: SuggestionFilter.explanation)
                     .padding(.horizontal, Space.xl)
                     .padding(.vertical, Space.m)
+            } else if focus == .suggested && suggestions.isEmpty && tools.appsPhase == .loaded {
+                ToolNotice(symbol: "checkmark.circle",
+                           text: tr("Nenhum app parado nem com cache grande agora. Abaixo estão todos os seus apps.",
+                                    "No idle apps and no large caches right now. All your apps are below.",
+                                    "Ninguna app sin uso ni con mucha caché ahora. Abajo están todas tus apps."))
+                    .padding(.horizontal, Space.xl)
+                    .padding(.vertical, Space.m)
             }
             if !tools.appsSupported {
                 ToolState(phase: .loaded, progress: "", idleText: "",
@@ -175,7 +189,8 @@ struct UninstallerView: View {
                 .listStyle(.inset)
             }
         }
-        .navigationTitle(Tool.uninstaller.title)
+        .navigationTitle(title)
+        .onAppear { tools.appFilter = focus }
         .task { if tools.appsPhase == .idle { tools.loadApps() } }
         .sheet(item: $tools.openedApp, onDismiss: {
             pending = uninstallAfterSheet
@@ -373,7 +388,7 @@ struct LargeFilesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(symbol: Tool.largeFiles.symbol, title: Tool.largeFiles.title,
+            PageHeader(symbol: ReviewGroup.largeFiles.symbol, title: ReviewGroup.largeFiles.title,
                        detail: tr("Arquivos grandes na sua pasta pessoal ou em outro disco. O que está em Nunca apagar aparece com cadeado e não sai.",
                                   "Large files in your home folder or on another disk. Anything in Never delete shows a lock and stays.",
                                   "Archivos grandes en tu carpeta personal o en otro disco. Lo que está en Nunca borrar aparece con un candado y se queda.")) {
@@ -415,7 +430,7 @@ struct LargeFilesView: View {
                 }
             }
         }
-        .navigationTitle(Tool.largeFiles.title)
+        .navigationTitle(ReviewGroup.largeFiles.title)
         .onChange(of: tools.largeFiles) {
             // A new search may not have the kind that was picked.
             if let kind, !tools.largeFiles.contains(where: { $0.kind == kind.rawValue }) { self.kind = nil }

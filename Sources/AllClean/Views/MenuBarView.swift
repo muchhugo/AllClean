@@ -40,7 +40,7 @@ struct MenuBarView: View {
             Divider()
 
             HStack(spacing: Space.m) {
-                if model.isScanning {
+                if model.isBusy {
                     Button(tr("Cancelar análise", "Cancel scan", "Cancelar análisis")) { model.cancelScan() }
                 } else {
                     Button(model.neverScanned ? tr("Analisar", "Scan", "Analizar")

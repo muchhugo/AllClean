@@ -13,7 +13,7 @@ struct DuplicatesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(symbol: Tool.duplicates.symbol, title: Tool.duplicates.title,
+            PageHeader(symbol: ReviewGroup.duplicates.symbol, title: ReviewGroup.duplicates.title,
                        detail: tr("Arquivos iguais em mais de um lugar. Nada vem marcado: você escolhe o que sai.",
                                   "Identical files in more than one place. Nothing is picked for you: you choose what goes.",
                                   "Archivos iguales en más de un lugar. Nada viene marcado: tú eliges qué se va.")) {
@@ -69,7 +69,7 @@ struct DuplicatesView: View {
                 }
             }
         }
-        .navigationTitle(Tool.duplicates.title)
+        .navigationTitle(ReviewGroup.duplicates.title)
         .confirmationDialog(Removal.confirmTitle(count: finder.selected.count, noun: .copies),
                             isPresented: $confirming, titleVisibility: .visible) {
             Button(Removal.confirmButton(size: finder.selectedSize), role: Removal.confirmRole) {

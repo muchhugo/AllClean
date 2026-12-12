@@ -14,7 +14,7 @@ struct BranchesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(symbol: Tool.branches.symbol, title: Tool.branches.title,
+            PageHeader(symbol: ReviewGroup.branches.symbol, title: ReviewGroup.branches.title,
                        detail: tr("Branches já mescladas e worktrees esquecidas nas suas pastas de projetos.",
                                   "Merged branches and forgotten worktrees in your project folders.",
                                   "Ramas ya fusionadas y worktrees olvidados en tus carpetas de proyectos.")) {
@@ -57,7 +57,7 @@ struct BranchesView: View {
             }
         }
         .overlay(alignment: .bottom) { bottomBar }
-        .navigationTitle(Tool.branches.title)
+        .navigationTitle(ReviewGroup.branches.title)
         .task { if git.phase == .idle { git.load() } }
         .confirmationDialog(branchConfirmTitle, isPresented: $confirmingBranches, titleVisibility: .visible) {
             Button(branchConfirmButton, role: .destructive) {

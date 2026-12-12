@@ -81,6 +81,26 @@ final class DuplicatesModel: ObservableObject {
                          "\(Fmt.bytes(result.wastedBytes)) en copias repetidas."))
     }
 
+    /// Takes the groups a full analysis found in the home folder. A search the page started
+    /// itself wins, and nothing changes while copies are being removed.
+    func adoptScanned(_ result: Engine.DuplicatesResult) {
+        guard phase != .loading, !removing else { return }
+        groups = result.groups.filter { $0.files.count > 1 }
+        wastedBytes = result.wastedBytes
+        truncated = result.truncated
+        place = DiskChoice.home
+        searchedPlace = DiskChoice.home
+        selected = []
+        phase = .loaded
+    }
+
+    /// Drops copies that were removed from another page, so this list doesn't offer them again.
+    func forget(removed: Set<String>) {
+        guard !removed.isEmpty, !removing else { return }
+        drop { RemovedPaths.covers(removed, $0) }
+        selected = selected.filter { !RemovedPaths.covers(removed, $0) }
+    }
+
     /// Stops the running search. The last results, if any, stay on screen.
     func cancel() {
         guard phase == .loading else { return }
@@ -181,11 +201,22 @@ final class DuplicatesModel: ObservableObject {
     private func finishRemoval(_ result: Engine.TrashResult) {
         removing = false
         let done = Set(result.done)
+        let freed = drop { done.contains($0) }
+        selected.subtract(done)
+        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
+        ToolsModel.shared.forgetLargeFiles(removed: done)
+        AppModel.shared.forget(removed: done)
+    }
+
+    /// Takes the copies whose path `isGone` out of their groups, drops groups left with one
+    /// copy and returns the space freed.
+    @discardableResult
+    private func drop(_ isGone: (String) -> Bool) -> Int64 {
         var freed: Int64 = 0
         var updated: [Engine.DuplicateGroup] = []
         for var group in groups {
             let before = group.files.count
-            group.files.removeAll { done.contains($0.path) }
+            group.files.removeAll { isGone($0.path) }
             let removed = Int64(before - group.files.count)
             freed += removed * group.size
             group.wasted = max(0, group.wasted - removed * group.size)
@@ -193,7 +224,6 @@ final class DuplicatesModel: ObservableObject {
         }
         groups = updated.sorted { $0.wasted > $1.wasted }
         wastedBytes = max(0, wastedBytes - freed)
-        selected.subtract(done)
-        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
+        return freed
     }
 }

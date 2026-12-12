@@ -7,7 +7,11 @@ final class AppModel: ObservableObject {
 
     @Published var items: [FoundItem] = []
     @Published var selected: Set<String> = []
+    /// True while the quick part of an analysis runs: the cleanup categories.
     @Published var isScanning = false
+    /// True while the review groups of an analysis run, after the quick results
+    /// are on screen. Set by `ReviewScan`.
+    @Published var isReviewing = false
     /// True while items are on their way to the Trash.
     @Published private(set) var isCleaning = false
     @Published var progressText = ""
@@ -50,9 +54,15 @@ final class AppModel: ObservableObject {
     /// True before the first scan finishes. The overview shows a start screen then.
     var neverScanned: Bool { lastScan == nil }
 
+    /// Any part of an analysis is running, so Cancel shows.
+    var isBusy: Bool { isScanning || isReviewing }
+
+    /// Starts an analysis. The quick part runs first and shows its results; the review groups
+    /// run after it, in the background.
     func scan() {
-        guard !isScanning else { return }
-        InsightsModel.shared.cancel()
+        guard !isBusy else { return }
+        let settings = SettingsStore.shared
+        let groups = ReviewGroup.runOrder
         scanGeneration += 1
         let generation = scanGeneration
         let cancel = Engine.ScanCancel()
@@ -61,7 +71,7 @@ final class AppModel: ObservableObject {
         scanFailed = false
         progressText = tr("Começando…", "Starting…", "Empezando…")
         Notifier.prepare()
-        let options = SettingsStore.shared.snapshot()
+        let options = settings.snapshot()
         let running = runningApps
         let started = Date()
         scanStarted = started
@@ -92,11 +102,25 @@ final class AppModel: ObservableObject {
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
                 model.updateDockBadge()
                 NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)
-                model.notifyScanFinished()
-                // The tools' summaries come after the results are on screen, in the background.
-                if !model.scanFailed { InsightsModel.shared.refresh() }
+                // The review groups come after the results are on screen, in the background.
+                // The notice that the analysis ended waits for them.
+                if model.scanFailed || groups.isEmpty {
+                    ReviewScan.shared.start([])
+                    model.notifyScanFinished()
+                } else {
+                    ReviewScan.shared.start(groups)
+                }
             }
         }
+    }
+
+    /// Called by `ReviewScan` when the review groups ran to the end: the analysis is over.
+    func reviewFinished() {
+        if let started = scanStarted {
+            lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
+        }
+        NSLog("AllClean scan review finished in %d s", lastScanSeconds)
+        notifyScanFinished()
     }
 
     private func notifyScanFinished() {
@@ -116,10 +140,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Stops the running scan. Results from the last finished scan stay on screen.
+    /// Stops the running analysis, its quick part or its review groups. Results from the last
+    /// finished scan, and the lists the review groups already brought, stay on screen.
     func cancelScan() {
-        guard isScanning else { return }
-        InsightsModel.shared.cancel()
+        guard isBusy else { return }
+        ReviewScan.shared.cancel()
         scanCancel?.cancel()
         scanCancel = nil
         scanGeneration += 1
@@ -158,8 +183,21 @@ final class AppModel: ObservableObject {
         toast = Self.trashMessage(freed: freed, notMoved: notMoved)
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"),
                       Self.trashMessage(freed: freed, notMoved: notMoved))
-        // App caches and old Downloads may have gone, so the summaries are counted again.
-        if !done.isEmpty && !isScanning { InsightsModel.shared.refresh() }
+        // Old Downloads may also be large files or copies, and app caches count in the app
+        // suggestions, so the review lists drop what went and the apps are measured again.
+        ToolsModel.shared.forgetLargeFiles(removed: done)
+        DuplicatesModel.shared.forget(removed: done)
+        if !done.isEmpty && !isBusy && ToolsModel.shared.appsPhase == .loaded {
+            ToolsModel.shared.loadAppsQuietly(cancel: Engine.ToolCancel())
+        }
+    }
+
+    /// Drops items that were removed from a tool page, so the categories don't offer them again.
+    func forget(removed: Set<String>) {
+        guard !removed.isEmpty else { return }
+        items.removeAll { RemovedPaths.covers(removed, $0.id) }
+        selected = selected.filter { !RemovedPaths.covers(removed, $0) }
+        updateDockBadge()
     }
 
     /// The toast after a cleanup. It follows the "delete for good" setting, which was read
@@ -214,5 +252,19 @@ final class AppModel: ObservableObject {
     func updateDockBadge() {
         let show = SettingsStore.shared.showDockBadge && total > 0
         NSApp?.dockTile.badgeLabel = show ? Fmt.short(total) : nil
+    }
+}
+
+/// Paths removed by one page, checked against another page's list.
+enum RemovedPaths {
+    /// True when `path` is one of the removed paths or sits inside one of them.
+    static func covers(_ removed: Set<String>, _ path: String) -> Bool {
+        if removed.contains(path) { return true }
+        var parent = (path as NSString).deletingLastPathComponent
+        while parent.count > 1 {
+            if removed.contains(parent) { return true }
+            parent = (parent as NSString).deletingLastPathComponent
+        }
+        return false
     }
 }
