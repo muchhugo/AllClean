@@ -288,6 +288,9 @@ impl Root {
             _subscriptions: subscriptions,
         };
         root.refresh_disk();
+        // The sidebar shows what the trash bins hold, so it is read up front: opening
+        // the page then only refreshes a number already there instead of making it pop in.
+        root.load_trashes(cx);
         root.apply_tray(cx);
         root.schedule_update_checks(cx);
         root
@@ -691,6 +694,10 @@ impl Root {
                 if confirm == Confirm::Worktrees {
                     // A branch that was checked out there may be free to delete now.
                     this.load_branches(cx);
+                }
+                if !permanent && !done.is_empty() {
+                    // What went to the Trash now shows in the trash bins' size.
+                    this.load_trashes(cx);
                 }
                 this.after_change(cx);
             },
