@@ -4,6 +4,7 @@
 
 use std::fs::Metadata;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use walkdir::{DirEntry, WalkDir};
@@ -44,13 +45,23 @@ pub fn find_large_files(
     request: &LargeFilesRequest,
     progress: &mut dyn FnMut(&str),
 ) -> LargeFilesResult {
+    find_large_files_cancellable(request, progress, &AtomicBool::new(false))
+}
+
+/// Same as [`find_large_files`], but stops soon after `cancel` becomes true. A stopped
+/// search returns only what it found so far, so a caller that cancels throws it away.
+pub(crate) fn find_large_files_cancellable(
+    request: &LargeFilesRequest,
+    progress: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> LargeFilesResult {
     let home = request
         .home
         .as_deref()
         .map(std::path::PathBuf::from)
         .unwrap_or_else(fsutil::home);
     match scan_root::resolve(request.root.as_deref(), &home) {
-        Some(root) => find_in(request, &root, &home, progress),
+        Some(root) => find_in(request, &root, &home, progress, cancel),
         None => LargeFilesResult::default(),
     }
 }
@@ -61,6 +72,7 @@ pub(crate) fn find_in(
     root: &ScanRoot,
     home: &Path,
     progress: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
 ) -> LargeFilesResult {
     let exclusions = Exclusions::new(&request.rules, home);
     let now = SystemTime::now();
@@ -69,6 +81,9 @@ pub(crate) fn find_in(
     let mut items = Vec::new();
 
     for entry in walk(root) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
         if last_report.elapsed() >= PROGRESS_EVERY {
             progress(&fsutil::tilde(entry.path(), home));
             last_report = Instant::now();
@@ -245,7 +260,7 @@ mod tests {
             path: disk.clone(),
             kind: scan_root::RootKind::Volume,
         };
-        let result = find_in(&request, &root, &home, &mut |_| {});
+        let result = find_in(&request, &root, &home, &mut |_| {}, &AtomicBool::new(false));
         let mut names: Vec<&str> = result.items.iter().map(|i| i.name.as_str()).collect();
         names.sort();
         assert_eq!(names, ["render.mov", "setup.pkg"]);
@@ -308,6 +323,22 @@ mod tests {
         assert_eq!(names, ["old.iso"]);
         assert!(result.items[0].age_days >= 399);
         assert_eq!(result.items[0].kind, FileKind::DiskImage);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_cancelled_search_stops_before_reading_anything() {
+        let home = std::env::temp_dir().join(format!("allclean-large-stop-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write(&home.join("Downloads/movie.mp4"), 2_000_000);
+        let request = LargeFilesRequest {
+            min_size_bytes: 1_000_000,
+            home: Some(home.to_string_lossy().into_owned()),
+            ..LargeFilesRequest::default()
+        };
+        let stopped = find_large_files_cancellable(&request, &mut |_| {}, &AtomicBool::new(true));
+        assert!(stopped.items.is_empty());
+        assert_eq!(find_large_files(&request, &mut |_| {}).items.len(), 1);
         let _ = fs::remove_dir_all(&home);
     }
 

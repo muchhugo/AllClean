@@ -2,16 +2,29 @@
 //! and its leftovers can go to the Trash together. Only matches exact names and
 //! bundle ids: a folder that merely looks related is never offered.
 
+use std::sync::atomic::AtomicBool;
+
 use crate::model::{AppsRequest, AppsResult};
 
 pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsResult {
-    platform::list_apps(request, progress)
+    list_apps_cancellable(request, progress, &AtomicBool::new(false))
+}
+
+/// Same as [`list_apps`], but stops soon after `cancel` becomes true: it is checked before
+/// each app is measured. A stopped listing returns no apps and `cancelled: true`.
+pub fn list_apps_cancellable(
+    request: &AppsRequest,
+    progress: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> AppsResult {
+    platform::list_apps(request, progress, cancel)
 }
 
 #[cfg(target_os = "macos")]
 mod platform {
     use std::collections::{HashMap, HashSet};
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use crate::apps::{normalize, read_info_plist};
     use crate::fsutil;
@@ -36,7 +49,11 @@ mod platform {
         version: Option<String>,
     }
 
-    pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsResult {
+    pub fn list_apps(
+        request: &AppsRequest,
+        progress: &mut dyn FnMut(&str),
+        cancel: &AtomicBool,
+    ) -> AppsResult {
         let home = request
             .home
             .as_deref()
@@ -72,6 +89,12 @@ mod platform {
 
         let mut apps = Vec::new();
         for bundle in bundles {
+            if cancel.load(Ordering::Relaxed) {
+                return AppsResult {
+                    cancelled: true,
+                    ..AppsResult::default()
+                };
+            }
             let id = bundle.bundle_id.to_lowercase();
             if id.is_empty() || id.starts_with("com.apple.") || id == own_id {
                 continue;
@@ -125,6 +148,7 @@ mod platform {
         AppsResult {
             apps,
             supported: true,
+            cancelled: false,
         }
     }
 
@@ -285,9 +309,15 @@ mod platform {
 
 #[cfg(not(target_os = "macos"))]
 mod platform {
+    use std::sync::atomic::AtomicBool;
+
     use crate::model::{AppsRequest, AppsResult};
 
-    pub fn list_apps(_request: &AppsRequest, _progress: &mut dyn FnMut(&str)) -> AppsResult {
+    pub fn list_apps(
+        _request: &AppsRequest,
+        _progress: &mut dyn FnMut(&str),
+        _cancel: &AtomicBool,
+    ) -> AppsResult {
         AppsResult::default()
     }
 }

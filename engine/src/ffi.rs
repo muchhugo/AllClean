@@ -154,6 +154,33 @@ pub unsafe extern "C" fn allclean_list_apps(
     })
 }
 
+/// Same as [`allclean_list_apps`], but stops soon after `token` is cancelled. The result then
+/// has `"cancelled": true` and no apps. A null `token` means the listing can't be stopped.
+///
+/// # Safety
+/// `request_json` must be a valid C string. `context` is passed back to `progress` as is.
+/// `token` must stay alive until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_list_apps_cancellable(
+    request_json: *const c_char,
+    progress: ProgressFn,
+    context: *mut c_void,
+    token: *const CancelToken,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: AppsRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut report = reporter(progress, context);
+        let never = AtomicBool::new(false);
+        let flag = unsafe { token.as_ref() }.map_or(&never, |t| &t.0);
+        Ok(to_c(&crate::uninstaller::list_apps_cancellable(
+            &request,
+            &mut report,
+            flag,
+        )))
+    })
+}
+
 /// Finds big files in the home folder, or on another mounted disk given as `root`.
 /// `request_json` is a LargeFilesRequest. Returns a LargeFilesResult.
 ///

@@ -189,3 +189,36 @@ fn apps_are_not_listed_outside_macos_yet() {
     assert_eq!(value["supported"], false);
     assert_eq!(value["apps"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn a_cancelled_app_listing_returns_nothing() {
+    use allclean_engine::ffi::{
+        allclean_cancel_token_cancel, allclean_cancel_token_free, allclean_cancel_token_new,
+        allclean_list_apps_cancellable,
+    };
+    let base = sandbox("apps-stop");
+    let request = serde_json::json!({
+        "home": base.join("home").to_string_lossy(),
+        "appDirs": [base.join("Applications").to_string_lossy()],
+    });
+    #[cfg(target_os = "macos")]
+    fake_app(
+        &base.join("Applications"),
+        "Sketchpad",
+        "com.example.sketchpad",
+    );
+    let input = CString::new(request.to_string()).unwrap();
+    let value: serde_json::Value = unsafe {
+        let token = allclean_cancel_token_new();
+        allclean_cancel_token_cancel(token);
+        let out = allclean_list_apps_cancellable(input.as_ptr(), None, std::ptr::null_mut(), token);
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        allclean_cancel_token_free(token);
+        serde_json::from_str(&text).unwrap()
+    };
+    assert_eq!(value["apps"].as_array().unwrap().len(), 0, "{value}");
+    #[cfg(target_os = "macos")]
+    assert_eq!(value["cancelled"], true, "{value}");
+    let _ = fs::remove_dir_all(&base);
+}

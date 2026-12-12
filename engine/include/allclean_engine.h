@@ -30,6 +30,11 @@ char *allclean_scan_cancellable(const char *request_json, allclean_progress_fn p
 // returns an AppsResult. Blocks; call it off the main thread.
 char *allclean_list_apps(const char *request_json, allclean_progress_fn progress, void *context);
 
+// Same as allclean_list_apps, but stops soon after token is cancelled. The result then has
+// "cancelled": true and no apps. token may be NULL.
+char *allclean_list_apps_cancellable(const char *request_json, allclean_progress_fn progress, void *context,
+                                     const allclean_cancel_token *token);
+
 // Finds big files in the home folder, or on another mounted disk given as "root".
 // request_json is a LargeFilesRequest; returns a
 // LargeFilesResult. Blocks; call it off the main thread.

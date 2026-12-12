@@ -241,6 +241,9 @@ pub struct AppsResult {
     pub apps: Vec<InstalledApp>,
     /// False on systems where the uninstaller is not available yet.
     pub supported: bool,
+    /// True when the listing was stopped before the end. `apps` is empty then.
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
