@@ -116,21 +116,9 @@ struct ContentView: View {
                 detail
             }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    if model.isScanning {
-                        Button {
-                            model.cancelScan()
-                        } label: {
-                            Label(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"), systemImage: "xmark")
-                        }
-                        .help(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"))
-                    } else {
-                        Button {
-                            model.scan()
-                        } label: {
-                            Label(tr("Analisar", "Scan", "Analizar"), systemImage: "arrow.clockwise")
-                        }
-                        .help(tr("Analisar (⌘R)", "Scan (⌘R)", "Analizar (⌘R)"))
+                if showsScanButton {
+                    ToolbarItem(placement: .primaryAction) {
+                        scanButton
                     }
                 }
             }
@@ -159,6 +147,35 @@ struct ContentView: View {
         }
         .modifier(OnboardingPresenter(settings: SettingsStore.shared))
         .modifier(EntranceCover())
+    }
+
+    /// Scanning fills the overview and the cleanup categories, so the button only shows there.
+    /// On a tool page its arrow read as "reload this page" but scanned the whole Mac instead.
+    /// While a scan runs, Cancel shows on every page.
+    private var showsScanButton: Bool {
+        switch selection ?? .overview {
+        case .overview, .category: return true
+        case .tool, .protection, .settings: return model.isScanning
+        }
+    }
+
+    @ViewBuilder
+    private var scanButton: some View {
+        if model.isScanning {
+            Button {
+                model.cancelScan()
+            } label: {
+                Label(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"), systemImage: "xmark")
+            }
+            .help(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"))
+        } else {
+            Button {
+                model.scan()
+            } label: {
+                Label(tr("Analisar", "Scan", "Analizar"), systemImage: "arrow.clockwise")
+            }
+            .help(tr("Analisar (⌘R)", "Scan (⌘R)", "Analizar (⌘R)"))
+        }
     }
 
     @ViewBuilder
