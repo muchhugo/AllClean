@@ -119,7 +119,8 @@ private struct DiskMapBreadcrumb: View {
             }
             .buttonStyle(.bordered)
             .disabled(nodes.count <= 1)
-            .help(tr("Voltar", "Back", "Atrás"))
+            .keyboardShortcut(.upArrow, modifiers: .command)
+            .help(tr("Voltar (⌘↑)", "Back (⌘↑)", "Atrás (⌘↑)"))
             .accessibilityLabel(Text(tr("Voltar", "Back", "Atrás")))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Space.xs) {
