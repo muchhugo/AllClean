@@ -187,6 +187,22 @@ impl Default for AppsRequest {
 pub struct Leftover {
     pub path: String,
     pub size: u64,
+    #[serde(default)]
+    pub kind: LeftoverKind,
+}
+
+/// What a file an app keeps in the Library holds, so it can be cleared on its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LeftoverKind {
+    /// Rebuilt by the app: caches and saved window state.
+    Cache,
+    /// Logins, documents, databases: what makes the app yours.
+    #[default]
+    Data,
+    /// Preferences.
+    Settings,
+    Logs,
 }
 
 /// An installed app with the files it keeps in the user's Library.
@@ -200,6 +216,12 @@ pub struct InstalledApp {
     pub size: u64,
     pub leftovers: Vec<Leftover>,
     pub leftover_size: u64,
+    /// Caches only, some of them inside the data folders listed in `leftovers`. Clearing
+    /// these keeps the person's logins and settings.
+    #[serde(default)]
+    pub caches: Vec<Leftover>,
+    #[serde(default)]
+    pub cache_size: u64,
     pub running: bool,
 }
 

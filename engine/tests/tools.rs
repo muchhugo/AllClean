@@ -84,6 +84,10 @@ fn apps_with_their_leftovers() {
         30_000,
     );
     write(&lib.join("Caches/Sketchpad/cache.bin"), 30_000);
+    write(
+        &lib.join("Application Support/com.example.sketchpad/Code Cache/js.bin"),
+        30_000,
+    );
     write(&lib.join("Preferences/com.example.sketchpad.plist"), 1_000);
     write(
         &lib.join("Preferences/com.example.sketchpadpro.plist"),
@@ -126,6 +130,38 @@ fn apps_with_their_leftovers() {
             .iter()
             .any(|p| p.contains("sketchpadpro") || p.contains("Other") || p.contains(".beta."))
     );
+    // Each leftover says what it holds, and the caches, nested ones included, are listed apart.
+    let kind_of = |end: &str| {
+        list[0]["leftovers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["path"].as_str().unwrap().ends_with(end))
+            .map(|l| l["kind"].as_str().unwrap().to_string())
+    };
+    assert_eq!(kind_of("Caches/Sketchpad").as_deref(), Some("cache"));
+    assert_eq!(
+        kind_of("com.example.sketchpad.plist").as_deref(),
+        Some("settings")
+    );
+    assert_eq!(
+        kind_of("Application Support/com.example.sketchpad").as_deref(),
+        Some("data")
+    );
+    let caches: Vec<&str> = list[0]["caches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(caches.len(), 2, "{caches:?}");
+    assert!(caches.iter().any(|c| c.ends_with("Caches/Sketchpad")));
+    assert!(
+        caches
+            .iter()
+            .any(|c| c.ends_with("com.example.sketchpad/Code Cache"))
+    );
+    assert!(list[0]["cacheSize"].as_u64().unwrap() >= 60_000);
 
     // A second copy of the app shares its data, so neither copy offers it.
     let copies = base.join("More");

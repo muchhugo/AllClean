@@ -15,8 +15,9 @@ mod platform {
 
     use crate::apps::{normalize, read_info_plist};
     use crate::fsutil;
-    use crate::model::{AppsRequest, AppsResult, InstalledApp, Leftover};
+    use crate::model::{AppsRequest, AppsResult, InstalledApp, Leftover, LeftoverKind};
     use crate::options::Exclusions;
+    use crate::scanner::APP_CACHE_FOLDERS;
 
     /// Vendor folders shared by several apps. Never offered on a name match.
     const SHARED_NAMES: &[&str] = &[
@@ -88,15 +89,25 @@ mod platform {
                     .unwrap_or(0)
                     > 1,
             };
-            let leftovers: Vec<Leftover> = leftover_paths(&home, &bundle, shared)
+            let lib = home.join("Library");
+            let paths: Vec<PathBuf> = leftover_paths(&home, &bundle, shared)
                 .into_iter()
                 .filter(|p| !exclusions.is_excluded(p))
-                .map(|p| Leftover {
-                    size: fsutil::measure(&p).0,
-                    path: p.to_string_lossy().into_owned(),
+                .collect();
+            let caches: Vec<Leftover> = cache_paths(&lib, &paths)
+                .into_iter()
+                .filter(|p| !exclusions.is_excluded(p))
+                .map(|p| measured(p, LeftoverKind::Cache))
+                .collect();
+            let leftovers: Vec<Leftover> = paths
+                .into_iter()
+                .map(|p| {
+                    let kind = kind_of(&lib, &p);
+                    measured(p, kind)
                 })
                 .collect();
             let leftover_size = leftovers.iter().map(|l| l.size).sum();
+            let cache_size = caches.iter().map(|l| l.size).sum();
             apps.push(InstalledApp {
                 path: bundle.path.to_string_lossy().into_owned(),
                 running: running_ids.contains(&id),
@@ -106,6 +117,8 @@ mod platform {
                 size,
                 leftovers,
                 leftover_size,
+                caches,
+                cache_size,
             });
         }
         apps.sort_by_key(|a| std::cmp::Reverse(a.size + a.leftover_size));
@@ -113,6 +126,57 @@ mod platform {
             apps,
             supported: true,
         }
+    }
+
+    fn measured(path: PathBuf, kind: LeftoverKind) -> Leftover {
+        Leftover {
+            size: fsutil::measure(&path).0,
+            path: path.to_string_lossy().into_owned(),
+            kind,
+        }
+    }
+
+    /// Sorts a leftover by the Library folder it sits in.
+    pub(super) fn kind_of(lib: &Path, path: &Path) -> LeftoverKind {
+        let first = path
+            .strip_prefix(lib)
+            .ok()
+            .and_then(|rest| rest.components().next())
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match first.as_str() {
+            "Caches" | "Saved Application State" => LeftoverKind::Cache,
+            "Logs" => LeftoverKind::Logs,
+            "Preferences" => LeftoverKind::Settings,
+            _ => LeftoverKind::Data,
+        }
+    }
+
+    /// The caches among an app's leftovers, and the ones inside its data folders: the
+    /// Chromium cache folders in Application Support and the Caches folder of its container.
+    pub(super) fn cache_paths(lib: &Path, leftovers: &[PathBuf]) -> Vec<PathBuf> {
+        let mut caches = Vec::new();
+        for path in leftovers {
+            match kind_of(lib, path) {
+                LeftoverKind::Cache => caches.push(path.clone()),
+                LeftoverKind::Data if path.starts_with(lib.join("Application Support")) => {
+                    caches.extend(
+                        APP_CACHE_FOLDERS
+                            .iter()
+                            .map(|folder| path.join(folder))
+                            .filter(|p| fsutil::is_real_dir(p)),
+                    );
+                }
+                LeftoverKind::Data if path.starts_with(lib.join("Containers")) => {
+                    let inner = path.join("Data/Library/Caches");
+                    if fsutil::is_real_dir(&inner) {
+                        caches.push(inner);
+                    }
+                }
+                _ => {}
+            }
+        }
+        caches
     }
 
     fn collect_bundles(dir: &Path, depth: u32, out: &mut Vec<Bundle>) {
