@@ -56,6 +56,18 @@ impl Location {
         is_system_wide(self.path)
     }
 
+    /// Needs a look before it goes; see [`Location::review`].
+    fn review(mut self, note: Text) -> Self {
+        self.review = true;
+        self.note = Some(note);
+        self
+    }
+
+    fn noted(mut self, note: Text) -> Self {
+        self.note = Some(note);
+        self
+    }
+
     fn swept(mut self, sweep: Sweep) -> Self {
         self.sweep = Some(sweep);
         self
@@ -204,6 +216,18 @@ const USER_TEMP: Sweep = Sweep {
     mine_only: true,
     ..Sweep::new(24)
 };
+
+const DUMP_NOTE: Text = [
+    "Cópias da memória de quando o Windows travou. Só servem para investigar o erro. Pede administrador.",
+    "Copies of memory from when Windows crashed. Only useful to look into the error. Needs an administrator.",
+    "Copias de la memoria de cuando Windows falló. Solo sirven para investigar el error. Necesita administrador.",
+];
+
+const ADOBE_MEDIA_NOTE: Text = [
+    "O Premiere e o After Effects refazem esse cache, mas projetos grandes demoram mais para abrir na próxima vez.",
+    "Premiere and After Effects rebuild this cache, but big projects take longer to open next time.",
+    "Premiere y After Effects rehacen esta caché, pero los proyectos grandes tardan más en abrir la próxima vez.",
+];
 
 const CHROME: &[&str] = &["com.google.Chrome", "Google Chrome"];
 const CURSOR: &[&str] = &["Cursor", "com.todesktop.230313mzl4w4u92"];
@@ -1207,6 +1231,306 @@ pub fn windows() -> Vec<Location> {
             true,
             &[],
         ),
+        l(
+            "Arquivos temporários do Windows",
+            "Windows temporary files",
+            "Archivos temporales de Windows",
+            "$WINDIR/Temp",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep::new(24)),
+        l(
+            "Prefetch do Windows",
+            "Windows Prefetch",
+            "Prefetch de Windows",
+            "$WINDIR/Prefetch",
+            System,
+            true,
+            &[],
+        )
+        .review([
+            "O Windows recria sozinho, mas apps e a inicialização podem abrir mais devagar por alguns dias. Pede administrador.",
+            "Windows rebuilds it, but apps and startup may open slower for a few days. Needs an administrator.",
+            "Windows lo vuelve a crear, pero las apps y el arranque pueden abrir más lento unos días. Necesita administrador.",
+        ])
+        .swept(Sweep {
+            keep: &["Layout.ini", "ReadyBoot"],
+            ..Sweep::new(0)
+        }),
+        l(
+            "Downloads do Windows Update",
+            "Windows Update downloads",
+            "Descargas de Windows Update",
+            "$WINDIR/SoftwareDistribution/Download",
+            System,
+            true,
+            &[],
+        )
+        .review([
+            "Atualizações já baixadas. O Windows baixa de novo se ainda precisar. Pede administrador.",
+            "Updates already downloaded. Windows downloads them again if still needed. Needs an administrator.",
+            "Actualizaciones ya descargadas. Windows las vuelve a descargar si aún las necesita. Necesita administrador.",
+        ])
+        .swept(Sweep::new(24)),
+        l(
+            "Cache de otimização de entrega",
+            "Delivery Optimization cache",
+            "Caché de optimización de distribución",
+            "$WINDIR/ServiceProfiles/NetworkService/AppData/Local/Microsoft/Windows/DeliveryOptimization/Cache",
+            System,
+            true,
+            &[],
+        )
+        .review([
+            "Pedaços de atualizações que o Windows divide com outros PCs. Ele baixa de novo se precisar. Pede administrador.",
+            "Pieces of updates Windows shares with other PCs. It downloads them again if needed. Needs an administrator.",
+            "Partes de actualizaciones que Windows comparte con otros PC. Las vuelve a descargar si hace falta. Necesita administrador.",
+        ])
+        .swept(Sweep::new(24)),
+        l(
+            "Logs de atualização do Windows",
+            "Windows update logs",
+            "Registros de actualización de Windows",
+            "$WINDIR/Logs/CBS",
+            System,
+            false,
+            &[],
+        )
+        .review([
+            "Registros antigos de instalações de atualizações. Só servem para investigar erros. Pede administrador.",
+            "Old logs of update installs. Only useful to look into errors. Needs an administrator.",
+            "Registros antiguos de instalaciones de actualizaciones. Solo sirven para investigar errores. Necesita administrador.",
+        ])
+        .swept(Sweep {
+            keep: &["CBS.log"],
+            ..Sweep::new(7 * 24)
+        }),
+        l(
+            "Despejos de memória de travamentos",
+            "Crash memory dumps",
+            "Volcados de memoria de fallos",
+            "$WINDIR/Minidump",
+            System,
+            false,
+            &[],
+        )
+        .review(DUMP_NOTE)
+        .swept(Sweep::new(0)),
+        l(
+            "Despejo de memória completo",
+            "Full memory dump",
+            "Volcado de memoria completo",
+            "$WINDIR/MEMORY.DMP",
+            System,
+            false,
+            &[],
+        )
+        .review(DUMP_NOTE),
+        l(
+            "Relatórios do kernel",
+            "Kernel reports",
+            "Informes del kernel",
+            "$WINDIR/LiveKernelReports",
+            System,
+            false,
+            &[],
+        )
+        .review(DUMP_NOTE)
+        .swept(Sweep::new(0)),
+        l(
+            "Relatórios de erro arquivados (todos os usuários)",
+            "Archived error reports (all users)",
+            "Informes de errores archivados (todos los usuarios)",
+            "$PROGRAMDATA/Microsoft/Windows/WER/ReportArchive",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep::new(0)),
+        l(
+            "Relatórios de erro na fila (todos os usuários)",
+            "Queued error reports (all users)",
+            "Informes de errores en cola (todos los usuarios)",
+            "$PROGRAMDATA/Microsoft/Windows/WER/ReportQueue",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep::new(0)),
+        l(
+            "Relatórios de erro na fila",
+            "Queued error reports",
+            "Informes de errores en cola",
+            "~/AppData/Local/Microsoft/Windows/WER/ReportQueue",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep::new(0)),
+        l(
+            "Cache de miniaturas",
+            "Thumbnail cache",
+            "Caché de miniaturas",
+            "~/AppData/Local/Microsoft/Windows/Explorer",
+            System,
+            true,
+            &[],
+        )
+        .noted([
+            "O Explorador refaz as miniaturas quando você abre as pastas. Os arquivos em uso ficam.",
+            "File Explorer makes the thumbnails again as you open folders. Files in use stay.",
+            "El Explorador vuelve a hacer las miniaturas al abrir las carpetas. Los archivos en uso se quedan.",
+        ])
+        .swept(Sweep::new(0)),
+        l(
+            "Cache de shaders da NVIDIA (todos os usuários)",
+            "NVIDIA shader cache (all users)",
+            "Caché de sombreadores de NVIDIA (todos los usuarios)",
+            "$PROGRAMDATA/NVIDIA Corporation/NV_Cache",
+            System,
+            true,
+            &[],
+        )
+        .swept(Sweep::new(0)),
+        l(
+            "Cache de shaders da NVIDIA (DirectX)",
+            "NVIDIA shader cache (DirectX)",
+            "Caché de sombreadores de NVIDIA (DirectX)",
+            "~/AppData/LocalLow/NVIDIA/PerDriverVersion/DXCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de shaders da NVIDIA (antigo)",
+            "NVIDIA shader cache (old)",
+            "Caché de sombreadores de NVIDIA (antiguo)",
+            "~/AppData/Local/NVIDIA Corporation/NV_Cache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache OpenGL da AMD",
+            "AMD OpenGL cache",
+            "Caché de OpenGL de AMD",
+            "~/AppData/Local/AMD/GLCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache Vulkan da AMD",
+            "AMD Vulkan cache",
+            "Caché de Vulkan de AMD",
+            "~/AppData/Local/AMD/VkCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Cache de shaders da Intel",
+            "Intel shader cache",
+            "Caché de sombreadores de Intel",
+            "~/AppData/LocalLow/Intel/ShaderCache",
+            System,
+            true,
+            &[],
+        ),
+        l(
+            "Steam: cache do navegador",
+            "Steam: browser cache",
+            "Steam: caché del navegador",
+            "~/AppData/Local/Steam/htmlcache",
+            System,
+            true,
+            &["Steam"],
+        ),
+        l(
+            "Spotify: dados em cache",
+            "Spotify: cached data",
+            "Spotify: datos en caché",
+            "~/AppData/Local/Spotify/Data",
+            System,
+            true,
+            &["Spotify"],
+        ),
+        l(
+            "Adobe: cache de mídia",
+            "Adobe: media cache",
+            "Adobe: caché de medios",
+            "~/AppData/Roaming/Adobe/Common/Media Cache Files",
+            System,
+            true,
+            &[],
+        )
+        .review(ADOBE_MEDIA_NOTE),
+        l(
+            "Adobe: banco do cache de mídia",
+            "Adobe: media cache database",
+            "Adobe: base de la caché de medios",
+            "~/AppData/Roaming/Adobe/Common/Media Cache",
+            System,
+            true,
+            &[],
+        )
+        .review(ADOBE_MEDIA_NOTE),
+        l(
+            "Cache do node-gyp",
+            "node-gyp cache",
+            "Caché de node-gyp",
+            "~/AppData/Local/node-gyp/Cache",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do IntelliSense de C++",
+            "C++ IntelliSense cache",
+            "Caché de IntelliSense de C++",
+            "~/AppData/Local/Microsoft/vscode-cpptools",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Composer",
+            "Composer cache",
+            "Caché de Composer",
+            "~/AppData/Local/Composer",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cache do Deno",
+            "Deno cache",
+            "Caché de Deno",
+            "~/AppData/Local/deno",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Gradle: versões baixadas",
+            "Gradle: downloaded versions",
+            "Gradle: versiones descargadas",
+            "~/.gradle/wrapper/dists",
+            Developer,
+            true,
+            &[],
+        ),
+        l(
+            "Cargo: código das dependências",
+            "Cargo: dependency sources",
+            "Cargo: código de las dependencias",
+            "~/.cargo/registry/src",
+            Developer,
+            true,
+            &[],
+        ),
     ]
 }
 
@@ -1846,7 +2170,12 @@ mod tests {
                 // Shared places are only ever cleaned from the inside, a file at a time,
                 // or shown.
                 if loc.is_system_wide() {
-                    assert!(loc.sweep.is_some() || loc.show_only, "{}", loc.path);
+                    let one_file = Path::new(loc.path).extension().is_some();
+                    assert!(
+                        loc.sweep.is_some() || loc.show_only || one_file,
+                        "{}",
+                        loc.path
+                    );
                 }
             }
         }
@@ -1929,6 +2258,26 @@ mod tests {
     }
 
     #[test]
+    fn prefetch_is_never_part_of_the_quick_clean() {
+        let prefetch = windows()
+            .into_iter()
+            .find(|l| l.path == "$WINDIR/Prefetch")
+            .expect("prefetch");
+        assert!(prefetch.review && !prefetch.is_safe());
+        assert!(
+            prefetch
+                .note(Lang::Pt)
+                .is_some_and(|n| n.contains("administrador"))
+        );
+        let system_temp = windows()
+            .into_iter()
+            .find(|l| l.path == "$WINDIR/Temp")
+            .expect("system temp");
+        assert!(system_temp.is_safe());
+        assert_eq!(system_temp.sweep.map(|s| s.min_age_hours), Some(24));
+    }
+
+    #[test]
     fn no_place_is_listed_twice() {
         for list in [mac(), windows(), linux()] {
             let mut seen = std::collections::HashSet::new();
@@ -1945,6 +2294,11 @@ mod tests {
             "~/AppData/Local/Microsoft/Windows/INetCache",
             "~/AppData/Local/D3DSCache",
             "~/AppData/Local/NuGet/v3-cache",
+            "$TEMP",
+            "$WINDIR/Temp",
+            "$WINDIR/Prefetch",
+            "$WINDIR/SoftwareDistribution/Download",
+            "~/AppData/Local/Microsoft/Windows/Explorer",
         ] {
             assert!(win.contains(&path), "{path}");
         }

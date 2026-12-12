@@ -386,10 +386,8 @@ impl Scanner<'_, '_> {
                 app_gone: gone,
                 app: owner,
                 read_only,
-                // Only temporary folders wait for their entries to age.
-                custom_tag: loc
-                    .sweep
-                    .is_some_and(|s| s.min_age_hours > 0)
+                // Temporary folders: safe folders whose entries wait to age.
+                custom_tag: (loc.is_safe() && loc.sweep.is_some_and(|s| s.min_age_hours > 0))
                     .then_some(temp_label),
                 ..Add::default()
             };
