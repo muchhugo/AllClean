@@ -1,27 +1,70 @@
 import AppKit
 import SwiftUI
 
-/// Header shared by the tool pages: title, one line of context and the main action.
-private struct ToolHeader<Action: View>: View {
+/// Top of a page: a tinted icon, the title and one line of context, with the page's controls
+/// on a row of their own below. Kept as plain stacks, with no text-baseline alignment between
+/// text and controls, so the layout settles in one pass.
+struct PageHeader<Controls: View>: View {
+    let symbol: String
+    var tint: Color = .brand
     let title: String
     let detail: String
-    @ViewBuilder let action: () -> Action
+    @ViewBuilder let controls: () -> Controls
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(.title2.weight(.semibold))
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.l) {
+            HStack(alignment: .center, spacing: Space.m) {
+                IconTile(symbol: symbol, tint: tint, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.title2.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: Space.l)
-            action()
+            controls()
         }
         .padding(.horizontal, Space.xl)
         .padding(.top, Space.xl)
         .padding(.bottom, Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension PageHeader where Controls == EmptyView {
+    init(symbol: String, tint: Color = .brand, title: String, detail: String) {
+        self.init(symbol: symbol, tint: tint, title: title, detail: detail) { EmptyView() }
+    }
+}
+
+/// A search field that lives in the page, not in the window's toolbar.
+struct InlineSearch: View {
+    @Binding var text: String
+    let prompt: String
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(tr("Limpar busca", "Clear search", "Borrar búsqueda")))
+            }
+        }
+        .padding(.horizontal, Space.m)
+        .frame(height: 30)
+        .frame(maxWidth: 320)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
     }
 }
 
@@ -66,17 +109,27 @@ struct UninstallerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ToolHeader(title: Tool.uninstaller.title,
+            PageHeader(symbol: Tool.uninstaller.symbol, title: Tool.uninstaller.title,
                        detail: tr("O app e os arquivos que ele deixa na Biblioteca vão juntos para a Lixeira. Apps da Apple não aparecem.",
                                   "The app and the files it keeps in your Library go to the Trash together. Apple apps aren't listed.",
                                   "La app y los archivos que deja en tu Biblioteca van juntos a la Papelera. Las apps de Apple no aparecen.")) {
-                Button(tools.appsPhase == .loaded ? tr("Atualizar lista", "Refresh list", "Actualizar lista")
-                                                  : tr("Listar apps", "List apps", "Listar apps")) {
-                    tools.loadApps()
+                HStack(spacing: Space.m) {
+                    InlineSearch(text: $search, prompt: tr("Buscar apps", "Search apps", "Buscar apps"))
+                    Spacer(minLength: 0)
+                    if tools.appsPhase == .loaded {
+                        Text(tr("\(tools.apps.count) apps", "\(tools.apps.count) apps", "\(tools.apps.count) apps"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(tools.appsPhase == .loaded ? tr("Atualizar lista", "Refresh list", "Actualizar lista")
+                                                      : tr("Listar apps", "List apps", "Mostrar apps")) {
+                        tools.loadApps()
+                    }
+                    .secondaryButton()
+                    .disabled(tools.appsPhase == .loading)
                 }
-                .secondaryButton()
-                .disabled(tools.appsPhase == .loading)
             }
+            Divider()
             if !tools.appsSupported {
                 ToolState(phase: .loaded, progress: "", idleText: "",
                           emptyText: tr("Disponível só no macOS por enquanto.", "Only available on macOS for now.",
@@ -99,7 +152,6 @@ struct UninstallerView: View {
                 .listStyle(.inset)
             }
         }
-        .searchable(text: $search, placement: .toolbar, prompt: tr("Buscar apps", "Search apps", "Buscar apps"))
         .navigationTitle(Tool.uninstaller.title)
         .task { if tools.appsPhase == .idle { tools.loadApps() } }
         .confirmationDialog(
@@ -219,24 +271,34 @@ struct LargeFilesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ToolHeader(title: Tool.largeFiles.title,
+            PageHeader(symbol: Tool.largeFiles.symbol, title: Tool.largeFiles.title,
                        detail: tr("Arquivos grandes na sua pasta pessoal, fora da Biblioteca. O que está em Nunca apagar aparece com cadeado e não pode ser movido.",
                                   "Large files in your home folder, outside the Library. Anything in Never delete shows a lock and can't be moved.",
                                   "Archivos grandes en tu carpeta personal, fuera de la Biblioteca. Lo que está en Nunca borrar aparece con un candado y no se puede mover.")) {
-                HStack(spacing: Space.s) {
+                HStack(spacing: Space.m) {
+                    Text(tr("A partir de", "At least", "A partir de"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     Picker(tr("A partir de", "At least", "A partir de"), selection: $tools.minLargeFileSize) {
                         ForEach(Self.sizes, id: \.self) { Text(Fmt.bytes($0)).tag($0) }
                     }
-                    .fixedSize()
-                    Button(tools.largeFilesPhase == .loaded ? tr("Buscar de novo", "Search again", "Buscar de nuevo")
-                                                            : tr("Buscar", "Search", "Buscar")) {
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 360)
+                    Spacer(minLength: 0)
+                    Button {
                         selected = []
                         tools.loadLargeFiles()
+                    } label: {
+                        Label(tools.largeFilesPhase == .loaded ? tr("Buscar de novo", "Search again", "Buscar de nuevo")
+                                                               : tr("Buscar", "Search", "Buscar"),
+                              systemImage: "magnifyingglass")
                     }
-                    .secondaryButton()
+                    .primaryButton()
                     .disabled(tools.largeFilesPhase == .loading)
                 }
             }
+            Divider()
             if tools.largeFiles.isEmpty || tools.largeFilesPhase == .loading {
                 ToolState(phase: tools.largeFilesPhase, progress: tools.progressText,
                           idleText: tr("Escolha o tamanho mínimo e busque.", "Pick the minimum size and search.",
