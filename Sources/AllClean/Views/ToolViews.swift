@@ -183,10 +183,7 @@ private struct AppRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.m) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
-                    .resizable()
-                    .frame(width: 32, height: 32)
-                    .accessibilityHidden(true)
+                FileIcon(path: app.path, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(app.name).font(.body.weight(.medium)).lineLimit(1)
                     Text(details)
@@ -373,10 +370,7 @@ private struct LargeFileRow: View {
                 .labelsHidden()
                 .disabled(file.protected)
                 .accessibilityLabel(Text(file.name))
-            Image(nsImage: NSWorkspace.shared.icon(forFile: file.path))
-                .resizable()
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
+            FileIcon(path: file.path, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Text(Fmt.tildePath(file.path))

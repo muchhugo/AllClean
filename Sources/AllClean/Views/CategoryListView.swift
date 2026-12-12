@@ -178,10 +178,7 @@ struct ItemRow: View {
             .labelsHidden()
             .accessibilityLabel(Text(item.name))
 
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
-                .resizable()
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
+            FileIcon(path: item.url.path, size: 28)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
