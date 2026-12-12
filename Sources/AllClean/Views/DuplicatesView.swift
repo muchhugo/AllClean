@@ -194,6 +194,30 @@ private struct DuplicateRow: View {
                 .disabled(!canToggle)
                 .help(canToggle ? "" : hint)
                 .accessibilityLabel(Text(Fmt.tildePath(file.path)))
+            summary
+                .togglesOnClick(toggle)
+            Button {
+                model.revealInFinder(URL(fileURLWithPath: file.path))
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder"))
+            .accessibilityLabel(Text(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")))
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            Button(tr("Manter só esta", "Keep only this one", "Conservar solo esta"), action: keepOnly)
+            Divider()
+            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
+                model.revealInFinder(URL(fileURLWithPath: file.path))
+            }
+        }
+    }
+
+    /// The path, the date and the marks: a click anywhere here ticks the box too.
+    private var summary: some View {
+        HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Fmt.tildePath(file.path))
                     .font(.callout.monospaced())
@@ -215,22 +239,6 @@ private struct DuplicateRow: View {
                     .foregroundStyle(.secondary)
                     .help(tr("Na lista Nunca apagar", "On the Never delete list", "En la lista Nunca borrar"))
                     .accessibilityLabel(Text(tr("Protegido", "Protected", "Protegido")))
-            }
-            Button {
-                model.revealInFinder(URL(fileURLWithPath: file.path))
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .buttonStyle(.borderless)
-            .help(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder"))
-            .accessibilityLabel(Text(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")))
-        }
-        .padding(.vertical, 2)
-        .contextMenu {
-            Button(tr("Manter só esta", "Keep only this one", "Conservar solo esta"), action: keepOnly)
-            Divider()
-            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
-                model.revealInFinder(URL(fileURLWithPath: file.path))
             }
         }
     }

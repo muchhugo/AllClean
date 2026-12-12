@@ -126,6 +126,20 @@ private struct TrashBinRow: View {
                 .labelsHidden()
                 .disabled(!canToggle && !isOn)
                 .accessibilityLabel(Text(bin.name))
+            summary
+                .togglesOnClick(toggle)
+        }
+        .padding(.vertical, Space.xs)
+        .contextMenu {
+            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
+                model.revealInFinder(URL(fileURLWithPath: bin.path))
+            }
+        }
+    }
+
+    /// The icon, the words and the size: a click anywhere here ticks the box too.
+    private var summary: some View {
+        HStack(spacing: Space.m) {
             Image(systemName: bin.kind == "home" ? "trash" : "externaldrive")
                 .font(.system(size: 20))
                 .foregroundStyle(Color.brand)
@@ -155,12 +169,6 @@ private struct TrashBinRow: View {
                 Text(Fmt.bytes(bin.size))
                     .font(.body.weight(.semibold))
                     .monospacedDigit()
-            }
-        }
-        .padding(.vertical, Space.xs)
-        .contextMenu {
-            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
-                model.revealInFinder(URL(fileURLWithPath: bin.path))
             }
         }
     }

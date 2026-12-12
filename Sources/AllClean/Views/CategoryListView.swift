@@ -183,29 +183,8 @@ struct ItemRow: View {
             .labelsHidden()
             .accessibilityLabel(Text(item.name))
 
-            FileIcon(path: item.appIcon ?? item.url.path, size: 28)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
-                Text(item.displayPath)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: 8)
-
-            Text(item.tag)
-                .font(.caption)
-                .foregroundStyle(item.tagKind.color)
-
-            Text(Fmt.bytes(item.size))
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .frame(width: 86, alignment: .trailing)
+            summary
+                .togglesOnClick { model.setSelected(item, !model.isSelected(item)) }
 
             Button {
                 model.protect(item)
@@ -222,6 +201,35 @@ struct ItemRow: View {
         .contextMenu {
             Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) { model.revealInFinder(item) }
             Button(tr("Nunca apagar", "Never delete", "Nunca borrar")) { model.protect(item) }
+        }
+    }
+
+    /// The icon, the name, the path, the tag and the size: a click anywhere here ticks the box too.
+    private var summary: some View {
+        HStack(spacing: Space.m) {
+            FileIcon(path: item.appIcon ?? item.url.path, size: 28)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text(item.displayPath)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: Space.s)
+
+            Text(item.tag)
+                .font(.caption)
+                .foregroundStyle(item.tagKind.color)
+
+            Text(Fmt.bytes(item.size))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .frame(width: 86, alignment: .trailing)
         }
     }
 }

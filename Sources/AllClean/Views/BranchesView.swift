@@ -326,6 +326,22 @@ private struct WorktreeRow: View {
                 .labelsHidden()
                 .disabled(!canToggle && !isOn)
                 .accessibilityLabel(Text(Fmt.tildePath(worktree.path)))
+            summary
+                .togglesOnClick(toggle)
+        }
+        .padding(.vertical, Space.xs)
+        .contextMenu {
+            if !worktree.prunable {
+                Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
+                    model.revealInFinder(URL(fileURLWithPath: worktree.path))
+                }
+            }
+        }
+    }
+
+    /// The icon, the folder and its details: a click anywhere here ticks the box too.
+    private var summary: some View {
+        HStack(spacing: Space.m) {
             Image(systemName: "folder.badge.gearshape")
                 .font(.system(size: 18))
                 .foregroundStyle(.secondary)
@@ -350,14 +366,6 @@ private struct WorktreeRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: Space.s)
-        }
-        .padding(.vertical, Space.xs)
-        .contextMenu {
-            if !worktree.prunable {
-                Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
-                    model.revealInFinder(URL(fileURLWithPath: worktree.path))
-                }
-            }
         }
     }
 

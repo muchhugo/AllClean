@@ -505,6 +505,34 @@ private struct LargeFileRow: View {
                 .labelsHidden()
                 .disabled(file.protected)
                 .accessibilityLabel(Text(file.name))
+            summary
+                .togglesOnClick {
+                    if !file.protected { isOn.toggle() }
+                }
+            Button {
+                model.revealInFinder(URL(fileURLWithPath: file.path))
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder"))
+            .accessibilityLabel(Text(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")))
+            Text(Fmt.bytes(file.size))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .frame(width: 86, alignment: .trailing)
+        }
+        .padding(.vertical, Space.xs)
+        .contextMenu {
+            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
+                model.revealInFinder(URL(fileURLWithPath: file.path))
+            }
+        }
+    }
+
+    /// The icon, the name, the path and the age: a click anywhere here ticks the box too.
+    private var summary: some View {
+        HStack(spacing: Space.m) {
             FileIcon(path: file.path, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
@@ -524,24 +552,6 @@ private struct LargeFileRow: View {
             Text(when)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Button {
-                model.revealInFinder(URL(fileURLWithPath: file.path))
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .buttonStyle(.borderless)
-            .help(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder"))
-            .accessibilityLabel(Text(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")))
-            Text(Fmt.bytes(file.size))
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .frame(width: 86, alignment: .trailing)
-        }
-        .padding(.vertical, Space.xs)
-        .contextMenu {
-            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
-                model.revealInFinder(URL(fileURLWithPath: file.path))
-            }
         }
     }
 

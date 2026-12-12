@@ -223,6 +223,15 @@ struct SelectionBar: View {
     }
 }
 
+extension View {
+    /// Lets a click anywhere on this part of a row tick the row's box, so the small box isn't the
+    /// only target. Put it on the part with the icon and the words, never on one with a button.
+    func togglesOnClick(_ toggle: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .onTapGesture(perform: toggle)
+    }
+}
+
 /// A one-line note in a panel, with an optional button. Used for hints like Full Disk Access.
 struct ToolNotice: View {
     let symbol: String
