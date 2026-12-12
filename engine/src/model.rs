@@ -137,6 +137,10 @@ pub struct TrashRequest {
     pub home: Option<String>,
     /// Only for tests: a different temporary folder.
     pub temp_dir: Option<String>,
+    /// Roots of other disks (not the system disk) the person chose to clean inside, like
+    /// `/Volumes/Backup` or `D:\`. The engine checks each against its own list of mounted
+    /// disks and ignores any that isn't one. Empty keeps cleaning to the usual places.
+    pub volumes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

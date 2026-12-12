@@ -6,6 +6,7 @@ use crate::git;
 use crate::guard::Guard;
 use crate::model::{TrashRequest, TrashResult};
 use crate::options::Exclusions;
+use crate::volumes;
 
 fn context() -> trash::TrashContext {
     #[allow(unused_mut)]
@@ -32,6 +33,7 @@ fn guard_for(request: &TrashRequest) -> Guard {
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     Guard::new(Exclusions::new(&request.rules, &home), &home, &temp)
+        .with_volumes(volumes::validated(&request.volumes))
 }
 
 /// Deletes a file or a folder for good. A link is removed itself, never what it points to.

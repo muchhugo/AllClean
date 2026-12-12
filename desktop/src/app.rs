@@ -532,6 +532,7 @@ impl Root {
             permanent: false,
             home: None,
             temp_dir: None,
+            volumes: Vec::new(),
         };
         let asked = sizes.len();
         self.trashing = true;

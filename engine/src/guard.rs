@@ -58,10 +58,30 @@ const ALWAYS_KEPT: &[&str] = &[
 /// Folders where installed apps live (macOS). Apps inside can be moved, the folder itself never.
 const APP_FOLDERS: &[&str] = &["/Applications"];
 
+/// Folders at the top of a disk that belong to the system or to the disk itself.
+/// Nothing in them is moved, whatever disk they are on.
+const VOLUME_SYSTEM_FOLDERS: &[&str] = &[
+    ".Trashes",
+    ".Spotlight-V100",
+    ".fseventsd",
+    ".DocumentRevisions-V100",
+    "System Volume Information",
+    "$RECYCLE.BIN",
+    "lost+found",
+    "Windows",
+    "ProgramData",
+    "Users",
+    "Recovery",
+];
+
+/// Same as [`VOLUME_SYSTEM_FOLDERS`], for names that start this way ("Program Files (x86)").
+const VOLUME_SYSTEM_PREFIXES: &[&str] = &["Program Files"];
+
 pub struct Guard {
     exclusions: Exclusions,
     home: Option<PathBuf>,
     temp: Option<PathBuf>,
+    volumes: Vec<PathBuf>,
 }
 
 impl Guard {
@@ -74,7 +94,22 @@ impl Guard {
             exclusions,
             home: usable(home),
             temp: usable(temp),
+            volumes: Vec::new(),
         }
+    }
+
+    /// Also allows paths strictly inside these disks. Pass only roots the engine checked
+    /// against its own listing ([`crate::volumes::validated`]). A root that holds the home
+    /// folder is dropped, so the home folder's own rules can never be skipped this way.
+    pub fn with_volumes(mut self, roots: Vec<PathBuf>) -> Guard {
+        let home = self.home.clone();
+        self.volumes = roots
+            .into_iter()
+            .filter(|root| is_usable_volume_root(root))
+            .map(|root| canonical_or_same(&root))
+            .filter(|root| home.as_deref().is_none_or(|h| !h.starts_with(root)))
+            .collect();
+        self
     }
 
     /// True when `path` may be moved to the Trash.
@@ -117,7 +152,7 @@ impl Guard {
             return fsutil::extension(path) == "app";
         }
         let Some(rest) = self.home.as_deref().and_then(|h| path.strip_prefix(h).ok()) else {
-            return false;
+            return self.inside_volume(path);
         };
         if ALWAYS_KEPT
             .iter()
@@ -136,6 +171,38 @@ impl Guard {
                 .iter()
                 .any(|k| k.eq_ignore_ascii_case(&first)))
     }
+}
+
+impl Guard {
+    /// Strictly inside one of the chosen disks, and not in one of its system folders.
+    fn inside_volume(&self, path: &Path) -> bool {
+        self.volumes.iter().any(|root| {
+            let Ok(rest) = path.strip_prefix(root) else {
+                return false;
+            };
+            rest.components()
+                .next()
+                .is_some_and(|first| !is_volume_system_folder(&first.as_os_str().to_string_lossy()))
+        })
+    }
+}
+
+/// True for a folder at the top of a disk that belongs to the system or the disk itself.
+pub fn is_volume_system_folder(name: &str) -> bool {
+    VOLUME_SYSTEM_FOLDERS
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(name))
+        || VOLUME_SYSTEM_PREFIXES.iter().any(|p| {
+            name.get(..p.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(p))
+        })
+}
+
+/// An absolute path that is not the root of the whole file tree on Unix. On Windows a
+/// drive's root (`D:\`) is fine: the system drive never reaches here, since the engine's
+/// listing marks it as the system disk.
+fn is_usable_volume_root(root: &Path) -> bool {
+    root.is_absolute() && (cfg!(windows) || root.parent().is_some())
 }
 
 fn starts_with_ignoring_case(path: &Path, prefix: &Path) -> bool {
@@ -295,5 +362,163 @@ mod tests {
         assert!(g.allows(&home.join("Downloads/setup.dmg")));
 
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// A fake external disk in the temporary folder, with the guard's own home and temp
+    /// elsewhere, so only the volume rule can allow anything there.
+    struct VolumeSandbox {
+        base: PathBuf,
+        home: PathBuf,
+        temp: PathBuf,
+        disk: PathBuf,
+    }
+
+    impl VolumeSandbox {
+        fn new(name: &str) -> VolumeSandbox {
+            let base = fsutil::real_path(&std::env::temp_dir())
+                .join(format!("allclean-guard-vol-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&base);
+            let sandbox = VolumeSandbox {
+                home: base.join("home"),
+                temp: base.join("tmp"),
+                disk: base.join("disk"),
+                base,
+            };
+            for dir in [&sandbox.home, &sandbox.temp, &sandbox.disk] {
+                std::fs::create_dir_all(dir).unwrap();
+            }
+            sandbox
+        }
+
+        fn guard(&self, protected: &[&str]) -> Guard {
+            guard(&self.home, &self.temp, protected).with_volumes(vec![self.disk.clone()])
+        }
+    }
+
+    impl Drop for VolumeSandbox {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    #[test]
+    fn allows_inside_a_chosen_volume_but_never_its_root() {
+        let s = VolumeSandbox::new("inside");
+        std::fs::create_dir_all(s.disk.join("Projects/old")).unwrap();
+        let g = s.guard(&[]);
+        assert!(g.allows(&s.disk.join("movie.mkv")));
+        assert!(g.allows(&s.disk.join("Projects")));
+        assert!(g.allows(&s.disk.join("Projects/old/build")));
+        assert!(!g.allows(&s.disk));
+
+        // Without the volume, the default rules are unchanged.
+        let plain = guard(&s.home, &s.temp, &[]);
+        assert!(!plain.allows(&s.disk.join("movie.mkv")));
+    }
+
+    #[test]
+    fn keeps_the_system_folders_of_a_volume() {
+        let s = VolumeSandbox::new("system");
+        let g = s.guard(&[]);
+        for kept in [
+            ".Trashes",
+            ".Trashes/501/file",
+            ".Spotlight-V100/Store-V2",
+            ".fseventsd/0001",
+            ".DocumentRevisions-V100/x",
+            "System Volume Information/tracking.log",
+            "$RECYCLE.BIN/S-1-5-21/x",
+            "$Recycle.Bin",
+            "lost+found/#123",
+            "Windows/System32",
+            "WINDOWS",
+            "Program Files/App",
+            "Program Files (x86)/App",
+            "program files",
+            "ProgramData/x",
+            "Users/a/Documents",
+            "Recovery/x",
+        ] {
+            assert!(!g.allows(&s.disk.join(kept)), "{kept}");
+        }
+        // The same names deeper down are ordinary folders.
+        assert!(g.allows(&s.disk.join("Backups/Windows")));
+        assert!(g.allows(&s.disk.join("Backups/Users/a")));
+    }
+
+    #[test]
+    fn volume_paths_cannot_step_or_link_out() {
+        let s = VolumeSandbox::new("escape");
+        let outside = s.base.join("outside");
+        std::fs::create_dir_all(outside.join("keep")).unwrap();
+        let g = s.guard(&[]);
+        assert!(!g.allows(&s.disk.join("..").join("outside/keep")));
+        assert!(!g.allows(&s.disk.join("a/../../outside")));
+        assert!(!g.allows(&s.disk.join("..")));
+        assert!(!g.allows(&s.base.join("disk-other/file")));
+        assert!(!g.allows(Path::new("relative/disk/file")));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let link = s.disk.join("escape");
+            symlink(&outside, &link).unwrap();
+            // Through the link, the real place is outside the volume.
+            assert!(!g.allows(&link.join("keep")));
+            // The link itself sits on the volume, and moving it leaves the target alone.
+            assert!(g.allows(&link));
+
+            // A chosen root that is itself a link counts as where it really points.
+            let alias = s.base.join("alias");
+            symlink(&s.disk, &alias).unwrap();
+            let via_alias = guard(&s.home, &s.temp, &[]).with_volumes(vec![alias.clone()]);
+            assert!(via_alias.allows(&s.disk.join("file")));
+            assert!(!via_alias.allows(&s.disk));
+            assert!(!via_alias.allows(&alias));
+        }
+    }
+
+    #[test]
+    fn never_delete_rules_still_hold_on_a_volume() {
+        let s = VolumeSandbox::new("rules");
+        let keep = s.disk.join("Photos");
+        std::fs::create_dir_all(&keep).unwrap();
+        let keep_text = keep.to_string_lossy().into_owned();
+        let g = s.guard(&[keep_text.as_str()]);
+        assert!(!g.allows(&keep));
+        assert!(!g.allows(&keep.join("2019/a.jpg")));
+        assert!(g.allows(&s.disk.join("Videos/a.mkv")));
+
+        let rules = vec![Rule {
+            kind: RuleKind::Pattern,
+            value: "*.psd".into(),
+            note: String::new(),
+        }];
+        let g = Guard::new(Exclusions::new(&rules, &s.home), &s.home, &s.temp)
+            .with_volumes(vec![s.disk.clone()]);
+        assert!(!g.allows(&s.disk.join("art/cover.PSD")));
+    }
+
+    #[test]
+    fn a_volume_holding_the_home_folder_is_ignored() {
+        let s = VolumeSandbox::new("home");
+        std::fs::create_dir_all(s.home.join(".ssh")).unwrap();
+        let g = guard(&s.home, &s.temp, &[]).with_volumes(vec![s.base.clone()]);
+        assert!(!g.allows(&s.home.join(".ssh/id_ed25519")));
+        assert!(!g.allows(&s.home.join("Documents")));
+        assert!(!g.allows(&s.base.join("outside/file")));
+        // A home folder that is itself the volume's root: the volume is dropped too.
+        let g = guard(&s.home, &s.temp, &[]).with_volumes(vec![s.home.clone()]);
+        assert!(!g.allows(&s.home.join("Documents")));
+    }
+
+    #[test]
+    fn bad_volume_roots_are_dropped() {
+        let s = VolumeSandbox::new("bad");
+        for bad in ["", "relative", "/"] {
+            let g = guard(&s.home, &s.temp, &[]).with_volumes(vec![PathBuf::from(bad)]);
+            assert!(!g.allows(Path::new("/etc/passwd")), "{bad:?}");
+            assert!(!g.allows(&s.disk.join("file")), "{bad:?}");
+        }
     }
 }
