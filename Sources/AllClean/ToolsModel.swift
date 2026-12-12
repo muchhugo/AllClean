@@ -55,6 +55,8 @@ final class ToolsModel: ObservableObject {
     }
 
     private var readingApps = false
+    /// A background listing asked for while another listing ran. It starts when that one ends.
+    private var queuedQuietRead: Engine.ToolCancel?
     /// Bumped on every read of the last-opened dates, so only the newest one is kept.
     private var usageGeneration = 0
 
@@ -72,10 +74,15 @@ final class ToolsModel: ObservableObject {
         readApps(quietly: false, cancel: Engine.ToolCancel())
     }
 
-    /// Lists the apps in the background after a scan: the list on screen, if any, stays until
-    /// the new one is ready, and no progress is shown. Stops soon after `cancel`, and a stopped
-    /// listing changes nothing.
+    /// Lists the apps in the background after a scan or a cleanup: the list on screen, if any,
+    /// stays until the new one is ready, and no progress is shown. Stops soon after `cancel`,
+    /// and a stopped listing changes nothing. Asked while another listing runs, it starts
+    /// when that one ends.
     func loadAppsQuietly(cancel: Engine.ToolCancel) {
+        guard !readingApps else {
+            queuedQuietRead = cancel
+            return
+        }
         readApps(quietly: true, cancel: cancel)
     }
 
@@ -97,6 +104,7 @@ final class ToolsModel: ObservableObject {
 
     private func finishReadingApps(_ result: Engine.AppsResult?, quietly: Bool) {
         readingApps = false
+        defer { startQueuedRead() }
         if !quietly { progressText = "" }
         let keepsShownList = quietly && result == nil && !apps.isEmpty
         if result?.cancelled == true || keepsShownList {
@@ -107,6 +115,12 @@ final class ToolsModel: ObservableObject {
         appsSupported = result?.supported ?? true
         appsPhase = result == nil ? .failed : .loaded
         if result != nil { readLastOpened() }
+    }
+
+    private func startQueuedRead() {
+        guard let next = queuedQuietRead else { return }
+        queuedQuietRead = nil
+        readApps(quietly: true, cancel: next)
     }
 
     /// Asks Spotlight when each app was last opened, off the main thread.
