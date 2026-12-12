@@ -123,7 +123,8 @@ struct BranchesView: View {
         if git.branches.isEmpty {
             StatusView(kind: .empty, title: tr("Nenhuma branch local nas pastas de projetos.",
                                                "No local branches in the project folders.",
-                                               "No hay ramas locales en las carpetas de proyectos."))
+                                               "No hay ramas locales en las carpetas de proyectos."),
+                       detail: Self.projectFoldersHint)
         } else {
             List {
                 ForEach(git.repos, id: \.self) { repo in
@@ -149,7 +150,8 @@ struct BranchesView: View {
         if git.worktrees.isEmpty {
             StatusView(kind: .empty, title: tr("Nenhuma worktree ligada aos seus repositórios.",
                                                "No linked worktrees in your repositories.",
-                                               "No hay worktrees enlazados a tus repositorios."))
+                                               "No hay worktrees enlazados a tus repositorios."),
+                       detail: Self.projectFoldersHint)
         } else {
             List(git.worktrees) { worktree in
                 WorktreeRow(worktree: worktree, isOn: git.selectedWorktrees.contains(worktree.path),
@@ -163,6 +165,13 @@ struct BranchesView: View {
     }
 
     // MARK: Words
+
+    /// Where the page looks, and where to change it.
+    private static var projectFoldersHint: String {
+        tr("O AllClean procura nas pastas de projetos. Dá para adicionar outras em Nunca apagar.",
+           "AllClean looks in your project folders. You can add more in Never delete.",
+           "AllClean busca en las carpetas de proyectos. Puedes añadir otras en Nunca borrar.")
+    }
 
     private var branchConfirmTitle: String {
         let count = git.selectedBranches.count
