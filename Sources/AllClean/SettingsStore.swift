@@ -77,6 +77,8 @@ final class SettingsStore: ObservableObject {
     @Published var devRoots: [String] { didSet { save() } }
     @Published var showInNotch: Bool { didSet { save(); NotchController.shared.refresh() } }
     @Published var checkForUpdates: Bool { didSet { save() } }
+    /// A system notification when a scan, a search or a cleanup ends while AllClean is in the background.
+    @Published var notifyWhenDone: Bool { didSet { save() } }
 
     /// Starting "never delete" list and project folders. They come from the engine,
     /// so every interface (Mac now, maybe Windows later) starts from the same list.
@@ -112,6 +114,7 @@ final class SettingsStore: ObservableObject {
         devRoots = defaults.stringArray(forKey: "devRoots") ?? Self.defaultDevRoots
         showInNotch = defaults.object(forKey: "showInNotch") as? Bool ?? NotchController.mainScreenHasNotch
         checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
+        notifyWhenDone = defaults.object(forKey: "notifyWhenDone") as? Bool ?? true
         translateDefaultNotes()
     }
 
@@ -127,6 +130,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(devRoots, forKey: "devRoots")
         defaults.set(showInNotch, forKey: "showInNotch")
         defaults.set(checkForUpdates, forKey: "checkForUpdates")
+        defaults.set(notifyWhenDone, forKey: "notifyWhenDone")
     }
 
     func snapshot() -> ScanOptions {

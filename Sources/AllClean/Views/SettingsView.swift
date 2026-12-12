@@ -50,6 +50,18 @@ struct GeneralSettings: View {
                         "Los elementos ya encontrados cambian de idioma en el próximo análisis."))
             }
             Section {
+                Toggle(tr("Avisar quando uma análise ou limpeza terminar",
+                          "Notify me when a scan or cleanup finishes",
+                          "Avisarme cuando termine un análisis o una limpieza"),
+                       isOn: $settings.notifyWhenDone)
+            } header: {
+                Text(tr("Avisos", "Notifications", "Avisos"))
+            } footer: {
+                Text(tr("O aviso aparece só quando o AllClean está em segundo plano.",
+                        "The notification only shows when AllClean is in the background.",
+                        "El aviso solo aparece cuando AllClean está en segundo plano."))
+            }
+            Section {
                 Toggle(tr("Mostrar na barra de menus", "Show in the menu bar", "Mostrar en la barra de menús"),
                        isOn: $settings.showMenuBar)
                 Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon",

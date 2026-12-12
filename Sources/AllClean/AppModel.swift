@@ -55,6 +55,7 @@ final class AppModel: ObservableObject {
         isScanning = true
         scanFailed = false
         progressText = tr("Começando…", "Starting…", "Empezando…")
+        Notifier.prepare()
         let options = SettingsStore.shared.snapshot()
         let running = runningApps
         let started = Date()
@@ -85,7 +86,25 @@ final class AppModel: ObservableObject {
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
                 model.updateDockBadge()
                 NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)
+                model.notifyScanFinished()
             }
+        }
+    }
+
+    private func notifyScanFinished() {
+        if scanFailed {
+            Notifier.post(tr("A análise não terminou", "The scan didn't finish", "El análisis no terminó"),
+                          tr("Abra o AllClean para tentar de novo.", "Open AllClean to try again.",
+                             "Abre AllClean para intentarlo de nuevo."))
+        } else if items.isEmpty {
+            Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
+                          tr("Não há nada para limpar agora.", "There's nothing to clean right now.",
+                             "No hay nada que limpiar ahora."))
+        } else {
+            Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
+                          tr("Dá para liberar \(Fmt.bytes(total)) em \(items.count) itens.",
+                             "You can free \(Fmt.bytes(total)) in \(items.count) items.",
+                             "Puedes liberar \(Fmt.bytes(total)) en \(items.count) elementos."))
         }
     }
 
@@ -115,6 +134,8 @@ final class AppModel: ObservableObject {
         updateDockBadge()
 
         toast = Self.trashMessage(freed: freed, notMoved: notMoved)
+        Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"),
+                      Self.trashMessage(freed: freed, notMoved: notMoved))
     }
 
     static func trashMessage(freed: Int64, notMoved: Int) -> String {

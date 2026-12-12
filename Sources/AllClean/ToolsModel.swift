@@ -40,6 +40,7 @@ final class ToolsModel: ObservableObject {
     func loadLargeFiles() {
         guard largeFilesPhase != .loading else { return }
         largeFilesPhase = .loading
+        Notifier.prepare()
         let rules = SettingsStore.shared.rules
         let minSize = minLargeFileSize
         Task.detached(priority: .userInitiated) {
@@ -51,6 +52,11 @@ final class ToolsModel: ObservableObject {
                 model.largeFiles = items ?? []
                 model.largeFilesPhase = items == nil ? .failed : .loaded
                 model.progressText = ""
+                if let items {
+                    Notifier.post(tr("Busca concluída", "Search finished", "Búsqueda terminada"),
+                                  tr("\(items.count) arquivos grandes encontrados.", "\(items.count) large files found.",
+                                     "\(items.count) archivos grandes encontrados."))
+                }
             }
         }
     }
