@@ -172,14 +172,20 @@ jobs:
           ls -l build/AllClean-*-setup.exe
           [[ "$(head -c 2 build/AllClean-*-setup.exe)" == "MZ" ]] || { echo "not a Windows program"; exit 1; }
 
-      # Installs for this user, opens the app, checks it stays open, then uninstalls.
+      # Installs for this user with "Start with Windows", checks the Start menu entry and the
+      # Run value, opens the app, checks it stays open, then uninstalls and checks the value went.
       - name: Smoke test
         shell: pwsh
         run: |
           $setup = Get-ChildItem build\AllClean-*-setup.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART' -Wait
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART','/TASKS=autostart' -Wait
           $app = Join-Path $env:LOCALAPPDATA 'Programs\AllClean\allclean.exe'
           if (-not (Test-Path $app)) { throw "allclean.exe was not installed at $app" }
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\AllClean.lnk'
+          if (-not (Test-Path $shortcut)) { throw "no Start menu entry at $shortcut" }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $run = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).AllClean
+          if ($run -ne "`"$app`" --background") { throw "unexpected Run value: $run" }
           Get-ChildItem (Split-Path $app) | Select-Object Name, Length | Format-Table | Out-String | Write-Host
           $process = Start-Process $app -PassThru
           Start-Sleep -Seconds 10
@@ -187,6 +193,10 @@ jobs:
           Stop-Process -Id $process.Id
           $uninstaller = Join-Path $env:LOCALAPPDATA 'Programs\AllClean\unins000.exe'
           Start-Process $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          # The uninstaller hands over to a copy of itself, so wait for that copy to finish.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Get-ItemProperty $runKey -ErrorAction SilentlyContinue).AllClean -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if ((Get-ItemProperty $runKey -ErrorAction SilentlyContinue).AllClean) { throw "the Run value is still there after uninstalling" }
 
       - name: Checksums
         working-directory: build

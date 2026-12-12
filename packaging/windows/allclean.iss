@@ -1,4 +1,4 @@
-; Inno Setup script for AllClean on Windows.
+﻿; Inno Setup script for AllClean on Windows. Saved as UTF-8 with a BOM for the accented messages.
 ; Build: iscc /DAppVersion=1.2.3 /DBinDir=<folder with allclean.exe> /DOutDir=<out> allclean.iss
 
 #ifndef AppVersion
@@ -42,13 +42,29 @@ Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
+; The Run value below is per user on purpose: it is the same value the app's own
+; "Start with Windows" switch reads and writes, for whoever runs AllClean.
+UsedUserAreasWarning=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
+[CustomMessages]
+en.ShortcutsGroup=Shortcuts:
+ptbr.ShortcutsGroup=Atalhos:
+en.DesktopShortcut=Create a desktop shortcut
+ptbr.DesktopShortcut=Criar atalho na área de trabalho
+en.StartupGroup=Startup:
+ptbr.StartupGroup=Inicialização:
+en.StartWithWindows=Start AllClean with Windows
+ptbr.StartWithWindows=Iniciar o AllClean com o Windows
+en.RemoveSettings=Also remove AllClean's settings, including your Never delete list?
+ptbr.RemoveSettings=Apagar também os ajustes do AllClean, incluindo a sua lista Nunca apagar?
+
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:ShortcutsGroup}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:StartupGroup}"; Flags: unchecked
 
 [Files]
 Source: "{#BinDir}\allclean.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -57,8 +73,36 @@ Source: "..\..\desktop\LICENSE-APACHE-gpui"; DestDir: "{app}"; DestName: "LICENS
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
+; {autoprograms} and {autodesktop} follow the install mode: this user's Start menu and
+; desktop by default, everyone's when installed for all users. The Start menu entry is
+; how people pin AllClean to the taskbar.
 Name: "{autoprograms}\AllClean"; Filename: "{app}\allclean.exe"; AppUserModelID: "AllClean.AllClean"
 Name: "{autodesktop}\AllClean"; Filename: "{app}\allclean.exe"; Tasks: desktopicon
 
+[Registry]
+; The same value the app writes from Settings > General > Start with Windows.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AllClean"; ValueData: """{app}\allclean.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
+
 [Run]
 Filename: "{app}\allclean.exe"; Description: "{cm:LaunchProgram,AllClean}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+{ Removes what AllClean made outside its folder. Settings hold the user's own
+  Never delete list, so they go only when the user says so. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    { The app may have turned this on by itself, so it goes even without the task. }
+    RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'AllClean');
+  if CurUninstallStep = usPostUninstall then
+  begin
+    DelTree(ExpandConstant('{localappdata}\AllClean\logs'), True, True, True);
+    RemoveDir(ExpandConstant('{localappdata}\AllClean'));
+    if (not UninstallSilent) and
+       (MsgBox(CustomMessage('RemoveSettings'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+      DelTree(ExpandConstant('{userappdata}\AllClean'), True, True, True);
+  end;
+end;
