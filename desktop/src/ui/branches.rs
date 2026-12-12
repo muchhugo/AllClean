@@ -291,6 +291,14 @@ impl Root {
         ) + " · "
             + &worktree.path;
         row_shell(format!("worktree:{}", worktree.path), theme)
+            .when(enabled, |row| {
+                let path = path.clone();
+                row.cursor_pointer().on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_worktree_chosen(&path, !checked, cx)
+                    }),
+                )
+            })
             .child(
                 kit::checkbox(
                     SharedString::from(format!("worktree-check:{}", worktree.path)),
@@ -301,6 +309,7 @@ impl Root {
                 )
                 .when(enabled, |c| {
                     c.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         this.set_worktree_chosen(&path, !checked, cx)
                     }))
                 }),
@@ -385,6 +394,13 @@ impl Root {
             format!("{} · {}", folder_name(&branch.repo), branch.subject)
         };
         row_shell(format!("branch:{}:{}", branch.repo, branch.name), theme)
+            .when(enabled, |row| {
+                let (repo, name) = (repo.clone(), name.clone());
+                row.cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_branch_chosen(&repo, &name, !checked, cx)
+                    }))
+            })
             .child(
                 kit::checkbox(
                     SharedString::from(format!("branch-check:{}:{}", branch.repo, branch.name)),
@@ -395,6 +411,7 @@ impl Root {
                 )
                 .when(enabled, |c| {
                     c.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         this.set_branch_chosen(&repo, &name, !checked, cx)
                     }))
                 }),

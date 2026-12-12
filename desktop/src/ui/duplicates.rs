@@ -430,6 +430,10 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(space::M))
+            .when(enabled, |row| {
+                row.cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_dupe(g, f, cx)))
+            })
             .child(
                 kit::checkbox(
                     SharedString::from(format!("copy-check:{}", file.path)),
@@ -439,7 +443,10 @@ impl Root {
                     theme,
                 )
                 .when(enabled, |c| {
-                    c.on_click(cx.listener(move |this, _, _, cx| this.toggle_dupe(g, f, cx)))
+                    c.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_dupe(g, f, cx)
+                    }))
                 }),
             )
             .child(kit::name_and_path(file.name.clone(), shown, theme))

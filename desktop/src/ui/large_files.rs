@@ -347,6 +347,7 @@ impl Root {
     ) -> impl IntoElement {
         let checked = self.large.selected.contains(&file.path) && !file.protected;
         let path = file.path.clone();
+        let row_path = file.path.clone();
         let shown = crate::settings::tilde(std::path::Path::new(&file.path));
         let (glyph, _, tint) = kind_style(file.kind, theme);
         let hover = theme.text.opacity(0.035);
@@ -359,6 +360,12 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(space::M))
+            .when(!file.protected, |row| {
+                row.cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_large_selected(&row_path, !checked, cx)
+                    }))
+            })
             .child(
                 kit::checkbox(
                     SharedString::from(format!("large-check:{}", file.path)),
@@ -369,6 +376,7 @@ impl Root {
                 )
                 .when(!file.protected, |c| {
                     c.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
                         this.set_large_selected(&path, !checked, cx)
                     }))
                 }),

@@ -262,6 +262,13 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(space::M))
+            // The whole row ticks the box, not only the small square.
+            .when(choosable, |row| {
+                row.cursor_pointer().on_click(cx.listener({
+                    let path = path.clone();
+                    move |this, _, _, cx| this.set_selected(&path, !checked, cx)
+                }))
+            })
             .child(
                 kit::checkbox(
                     SharedString::from(format!("check:{}", item.path)),
@@ -273,7 +280,10 @@ impl Root {
                 .when(choosable, |c| {
                     c.on_click(cx.listener({
                         let path = path.clone();
-                        move |this, _, _, cx| this.set_selected(&path, !checked, cx)
+                        move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_selected(&path, !checked, cx)
+                        }
                     }))
                 }),
             )
@@ -332,7 +342,10 @@ impl Root {
                     ),
                     theme,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.protect(&path, &name, cx))),
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.protect(&path, &name, cx)
+                })),
             )
     }
 
@@ -375,7 +388,11 @@ impl Root {
             ),
             theme,
         )
-        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(std::path::Path::new(&target))))
+        .on_click(cx.listener(move |_, _, _, cx| {
+            // Rows that tick on click must not tick when this button is pressed.
+            cx.stop_propagation();
+            cx.reveal_path(std::path::Path::new(&target))
+        }))
     }
 
     /// One line under the selection count on where cleaned items end up.

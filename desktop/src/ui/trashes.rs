@@ -201,6 +201,12 @@ impl Root {
             .flex()
             .items_center()
             .gap(px(space::M))
+            .when(has_items, |row| {
+                let id = bin.id.clone();
+                row.cursor_pointer().on_click(
+                    cx.listener(move |this, _, _, cx| this.set_trash_selected(&id, !checked, cx)),
+                )
+            })
             .child(
                 kit::checkbox(
                     SharedString::from(format!("trash-check:{}", bin.id)),
@@ -210,11 +216,10 @@ impl Root {
                     theme,
                 )
                 .when(has_items, |c| {
-                    c.on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.set_trash_selected(&id, !checked, cx)
-                        }),
-                    )
+                    c.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.set_trash_selected(&id, !checked, cx)
+                    }))
                 }),
             )
             .child(kit::icon_tile(
