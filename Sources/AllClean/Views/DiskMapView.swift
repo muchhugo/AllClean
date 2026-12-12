@@ -78,9 +78,11 @@ struct DiskMapView: View {
                     }
                     HoverLine(node: hoveredNode(in: current), folder: current)
                 }
-                .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                // Both sides give way down to 240 points, so the page fits next to the widest
+                // sidebar at the window's smallest size instead of pushing the sidebar.
                 DiskItemList(folder: current, hovered: $hovered)
-                    .frame(width: 320)
+                    .frame(minWidth: 240, maxWidth: 320)
                     .frame(maxHeight: .infinity)
             }
         }
