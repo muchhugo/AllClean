@@ -8,17 +8,35 @@ enum SidebarItem: Hashable {
 }
 
 /// For the build's smoke test: opens the pages named in ALLCLEAN_TEST_PAGES one after
-/// another, a few seconds apart, the way clicks in the sidebar would.
+/// another, a few seconds apart, the way clicks in the sidebar would. When
+/// ALLCLEAN_TEST_SHOTS names a folder, it also saves a picture of the window for each page,
+/// which scripts/check-window-shots.swift reads to make sure no part of the window is blank.
 @MainActor
 enum SmokeTour {
     static func walk(_ open: (SidebarItem) -> Void) async {
-        guard let list = ProcessInfo.processInfo.environment["ALLCLEAN_TEST_PAGES"] else { return }
-        for name in list.split(separator: ",").map(String.init) {
+        let env = ProcessInfo.processInfo.environment
+        guard let list = env["ALLCLEAN_TEST_PAGES"] else { return }
+        for (index, name) in list.split(separator: ",").map(String.init).enumerated() {
             guard let page = page(named: name) else { continue }
             try? await Task.sleep(for: .seconds(3))
             open(page)
             NSLog("AllClean opened page %@", name)
+            if let folder = env["ALLCLEAN_TEST_SHOTS"] {
+                try? await Task.sleep(for: .seconds(2))
+                capture(to: "\(folder)/\(index)-\(name).png")
+            }
         }
+    }
+
+    /// Saves the main window, without its shadow, through the system's screencapture tool.
+    private static func capture(to path: String) {
+        guard let window = NSApp.windows.filter({ $0.isVisible }).max(by: { $0.frame.width < $1.frame.width })
+        else { return }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "-o", "-l\(window.windowNumber)", path]
+        try? task.run()
+        task.waitUntilExit()
     }
 
     private static func page(named name: String) -> SidebarItem? {

@@ -65,7 +65,12 @@ run welcome 4
 # Pretends the free space takes 5 s to read, as it can on a Mac with local snapshots.
 run slow-disk 8 ALLCLEAN_TEST_SLOW_DISK=5
 # Clicks through the pages, the tools included, as a person would.
-run pages 24 ALLCLEAN_TEST_PAGES=largeFiles,overview,uninstaller,system,protection,largeFiles,developer
+# Each page is saved as a picture, and a page whose sidebar or header drew nothing fails.
+mkdir -p "$OUT/pages"
+run pages 40 ALLCLEAN_TEST_PAGES=largeFiles,overview,uninstaller,system,protection,largeFiles,developer,settings \
+  ALLCLEAN_TEST_SHOTS="$OUT/pages"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+swift "$HERE/check-window-shots.swift" "$OUT"/pages/*.png || failed=1
 run scan 60 ALLCLEAN_SCAN_ON_LAUNCH=1
 defaults write "$DOMAIN" appearance dark
 run dark 30 ALLCLEAN_SCAN_ON_LAUNCH=1
