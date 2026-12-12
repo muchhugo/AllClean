@@ -158,6 +158,8 @@ final class AppModel: ObservableObject {
         toast = Self.trashMessage(freed: freed, notMoved: notMoved)
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"),
                       Self.trashMessage(freed: freed, notMoved: notMoved))
+        // App caches and old Downloads may have gone, so the summaries are counted again.
+        if !done.isEmpty && !isScanning { InsightsModel.shared.refresh() }
     }
 
     /// The toast after a cleanup. It follows the "delete for good" setting, which was read
