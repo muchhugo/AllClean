@@ -315,6 +315,17 @@ fn finds_firefox_profile_and_flatpak_caches() {
 #[test]
 fn finds_app_and_container_caches_but_not_their_data() {
     let (home, temp) = sandbox("app-caches");
+    // Both apps are installed, so their folders aren't offered whole as leftovers.
+    let apps = home.join("Applications");
+    fs::create_dir_all(apps.join("Slack.app")).unwrap();
+    let notes = apps.join("Notes Example.app/Contents");
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(
+        notes.join("Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.Notes</string></dict></plist>"#,
+    )
+    .unwrap();
     let support = home.join("Library/Application Support");
     big_file(&support.join("Slack/Cache/Cache_Data/a"), 2_000_000);
     big_file(
