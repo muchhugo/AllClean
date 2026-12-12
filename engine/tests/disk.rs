@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use allclean_engine::ffi::{
     CancelToken, ProgressFn, allclean_cancel_token_cancel, allclean_cancel_token_free,
-    allclean_cancel_token_new, allclean_disk_map, allclean_find_large_files, allclean_free_string,
-    allclean_list_volumes, allclean_move_to_trash,
+    allclean_cancel_token_new, allclean_disk_map, allclean_find_duplicates,
+    allclean_find_large_files, allclean_free_string, allclean_list_volumes, allclean_move_to_trash,
 };
 
 fn sandbox(name: &str) -> PathBuf {
@@ -166,6 +166,46 @@ fn disk_map_through_ffi() {
     assert!(stopped["root"].is_null());
 
     let bad = call_cancellable(allclean_disk_map, "{not json", false);
+    assert!(bad["error"].is_string());
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn duplicates_through_ffi() {
+    let home = sandbox("dups");
+    let data = vec![7u8; 1_500_000];
+    for rel in ["Downloads/song.flac", "Music/song.flac"] {
+        let path = home.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &data).unwrap();
+    }
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "tempDir": home.join("tmp").to_string_lossy(),
+    })
+    .to_string();
+    let value = call_cancellable(allclean_find_duplicates, &request, false);
+    let group = &value["groups"][0];
+    assert_eq!(group["size"], 1_500_000);
+    assert_eq!(group["wasted"], 1_500_000);
+    assert_eq!(group["files"][0]["keep"], true);
+    assert!(
+        group["files"][0]["path"]
+            .as_str()
+            .unwrap()
+            .contains("Music")
+    );
+    assert_eq!(group["files"][1]["keep"], false);
+    assert_eq!(group["files"][1]["protected"], false);
+    assert!(group["files"][1]["modified"].is_number());
+    assert_eq!(value["wastedBytes"], 1_500_000);
+    assert_eq!(value["truncated"], false);
+
+    let stopped = call_cancellable(allclean_find_duplicates, &request, true);
+    assert_eq!(stopped["cancelled"], true);
+    assert_eq!(stopped["groups"].as_array().unwrap().len(), 0);
+
+    let bad = call_cancellable(allclean_find_duplicates, "{not json", false);
     assert!(bad["error"].is_string());
     let _ = fs::remove_dir_all(&home);
 }

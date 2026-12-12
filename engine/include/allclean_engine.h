@@ -68,6 +68,13 @@ char *allclean_list_volumes(const char *request_json);
 char *allclean_disk_map(const char *request_json, allclean_progress_fn progress, void *context,
                         const allclean_cancel_token *token);
 
+// Finds files with exactly the same contents under the home folder or another mounted disk.
+// request_json is a DuplicatesRequest; returns a DuplicatesResult. Stops soon after token is
+// cancelled (the result then has "cancelled": true). token may be NULL. Blocks; call it off
+// the main thread. Only reads: it suggests a copy to keep but never picks any for removal.
+char *allclean_find_duplicates(const char *request_json, allclean_progress_fn progress, void *context,
+                               const allclean_cancel_token *token);
+
 #ifdef __cplusplus
 }
 #endif

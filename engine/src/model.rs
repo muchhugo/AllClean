@@ -390,3 +390,72 @@ pub struct DiskMapResult {
     pub skipped_folders: u64,
     pub cancelled: bool,
 }
+
+/// Asks for files with exactly the same contents.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DuplicatesRequest {
+    pub rules: Vec<Rule>,
+    /// The home folder (the default) or the root of another mounted disk from the volume
+    /// list. Any other folder is refused with an empty result.
+    pub root: Option<String>,
+    pub min_size_bytes: u64,
+    /// Groups returned at most, the ones that waste the most space first.
+    pub limit: usize,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+    /// Only for tests: a different temporary folder.
+    pub temp_dir: Option<String>,
+}
+
+impl Default for DuplicatesRequest {
+    fn default() -> Self {
+        DuplicatesRequest {
+            rules: Vec::new(),
+            root: None,
+            min_size_bytes: 1000 * 1000,
+            limit: 500,
+            home: None,
+            temp_dir: None,
+        }
+    }
+}
+
+/// One copy in a group of identical files.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateFile {
+    pub path: String,
+    pub name: String,
+    /// Last change, in seconds since 1970.
+    pub modified: Option<f64>,
+    /// The engine would refuse to move this copy.
+    pub protected: bool,
+    /// The copy the engine suggests keeping: exactly one per group. Nothing is chosen for
+    /// removal here; the interface decides.
+    pub keep: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    /// Bytes of one copy.
+    pub size: u64,
+    /// Space the extra copies take: size × (copies − 1).
+    pub wasted: u64,
+    /// Every copy found, the suggested one to keep first. Very large groups are cut short,
+    /// but `wasted` still counts every copy.
+    pub files: Vec<DuplicateFile>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicatesResult {
+    pub groups: Vec<DuplicateGroup>,
+    /// Space all extra copies take, groups left out by the limit included.
+    pub wasted_bytes: u64,
+    /// More groups were found than the limit allowed.
+    pub truncated: bool,
+    /// True when the search was stopped before the end. `groups` is empty then.
+    pub cancelled: bool,
+}

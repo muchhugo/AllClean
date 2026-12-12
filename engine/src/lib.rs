@@ -12,6 +12,7 @@
 pub mod apps;
 pub mod catalog;
 pub mod disk_map;
+pub mod duplicates;
 pub mod ffi;
 pub mod file_id;
 pub mod fsutil;
@@ -28,6 +29,7 @@ pub mod uninstaller;
 pub mod volumes;
 
 pub use disk_map::{disk_map, disk_map_cancellable};
+pub use duplicates::{find_duplicates, find_duplicates_cancellable};
 pub use l10n::Lang;
 pub use large_files::find_large_files;
 pub use model::*;
