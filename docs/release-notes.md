@@ -5,6 +5,11 @@ New in 0.1.0:
 - Known places for each system: browsers, AI tools, developer caches, shader caches and forgotten installers in Downloads.
 - App uninstaller on the Mac that also takes the files an app leaves in `~/Library`.
 - Large file finder for your home folder.
+- In English, Spanish and Portuguese. It follows your system, and you can pick one in Settings.
+- A new home screen with a scan animation, a chart by kind and cards for each one.
+- More places: caches of Electron apps and of App Store apps, and old Mail attachments.
+- Notifications when a scan, a search or a cleanup ends while AllClean is in the background.
+- Settings and Never delete in the sidebar, and the light or dark theme applied everywhere.
 - Tabbed Settings and an About screen.
 - Total and shortcuts next to the notch, on Macs that have one.
 - A heads-up when a new version is out, with a link to this page. Nothing downloads on its own.
@@ -32,6 +37,11 @@ Novidades da 0.1.0:
 - Lugares conhecidos de cada sistema: navegadores, ferramentas de IA, caches de desenvolvimento, caches de shader e instaladores esquecidos em Downloads.
 - Desinstalador de apps no Mac, que leva junto os arquivos que o app deixa em `~/Library`.
 - Busca de arquivos grandes na sua pasta pessoal.
+- Em inglês, espanhol e português. Segue o idioma do sistema, e dá para escolher nos Ajustes.
+- Tela inicial nova, com animação de análise, gráfico por tipo e um cartão para cada um.
+- Mais lugares: caches de apps Electron e de apps da App Store, e anexos antigos do Mail.
+- Avisos quando a análise, a busca ou a limpeza terminam com o AllClean em segundo plano.
+- Ajustes e Nunca apagar na barra lateral, e tema claro ou escuro aplicado em tudo.
 - Ajustes com abas, tela Sobre e total ao lado do notch.
 - Aviso quando sai uma versão nova. Nada é baixado sozinho.
 - O app abre sem analisar nada. A análise começa no botão **Analisar** e pode ser cancelada.
