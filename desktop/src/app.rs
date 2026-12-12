@@ -24,6 +24,7 @@ use crate::input::{InputEvent, TextInput};
 use crate::settings::{Appearance, CleanupMode, Language, Settings};
 use crate::system;
 use crate::theme::Theme;
+use crate::tools::branches::{self, Branches};
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
@@ -54,6 +55,7 @@ pub enum Page {
     Duplicates,
     Trashes,
     Startup,
+    Branches,
     Protection,
     Settings,
 }
@@ -88,6 +90,8 @@ pub enum Confirm {
     DiskMap,
     Duplicates,
     EmptyTrashes,
+    Worktrees,
+    DeleteBranches,
     PermanentMode,
 }
 
@@ -154,6 +158,7 @@ pub struct Root {
     pub dupes: Duplicates,
     pub trashes: Trashes,
     pub startup: Startup,
+    pub branches: Branches,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -261,6 +266,7 @@ impl Root {
             dupes: Duplicates::default(),
             trashes: Trashes::default(),
             startup: Startup::default(),
+            branches: Branches::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -401,6 +407,7 @@ impl Root {
             }
             Page::Trashes => self.load_trashes(cx),
             Page::Startup => self.load_startup(cx),
+            Page::Branches => self.load_branches(cx),
             _ => {}
         }
     }
@@ -561,6 +568,7 @@ impl Root {
         let count = match confirm {
             Confirm::PermanentMode => 1,
             Confirm::EmptyTrashes => self.trashes.chosen_total().0,
+            Confirm::DeleteBranches => self.branches.chosen_branches().count(),
             _ => self.clean_plan(confirm).count(),
         };
         if count > 0 && !self.trashing {
@@ -586,9 +594,12 @@ impl Root {
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
             Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
-            Confirm::Items | Confirm::LargeFiles | Confirm::DiskMap | Confirm::Duplicates => {
-                self.clean(confirm, cx)
-            }
+            Confirm::DeleteBranches => self.delete_chosen_branches(cx),
+            Confirm::Items
+            | Confirm::LargeFiles
+            | Confirm::DiskMap
+            | Confirm::Duplicates
+            | Confirm::Worktrees => self.clean(confirm, cx),
         }
     }
 
@@ -602,7 +613,10 @@ impl Root {
             Confirm::LargeFiles => self.large.plan(),
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
-            Confirm::EmptyTrashes | Confirm::PermanentMode => CleanPlan::default(),
+            Confirm::Worktrees => self.branches.plan(),
+            Confirm::EmptyTrashes | Confirm::DeleteBranches | Confirm::PermanentMode => {
+                CleanPlan::default()
+            }
         }
     }
 
@@ -664,7 +678,16 @@ impl Root {
                     .sum();
                 this.forget_cleaned(&done);
                 let not_moved = result.failed.len() + result.refused.len();
-                this.show_toast(clean_message(freed, not_moved, permanent), cx);
+                let message = if confirm == Confirm::Worktrees {
+                    branches::worktrees_message(done.len(), not_moved, permanent)
+                } else {
+                    clean_message(freed, not_moved, permanent)
+                };
+                this.show_toast(message, cx);
+                if confirm == Confirm::Worktrees {
+                    // A branch that was checked out there may be free to delete now.
+                    this.load_branches(cx);
+                }
                 this.after_change(cx);
             },
         );
@@ -678,6 +701,7 @@ impl Root {
         self.large.forget(done);
         self.disk_map.forget(done);
         self.dupes.forget(done);
+        self.branches.forget(done);
     }
 
     // Never delete

@@ -105,6 +105,8 @@ impl Root {
         let question = match self.confirm? {
             Confirm::PermanentMode => permanent_mode_question(),
             Confirm::EmptyTrashes => self.empty_trashes_question(),
+            Confirm::Worktrees => self.worktrees_question(),
+            Confirm::DeleteBranches => self.delete_branches_question(),
             confirm => self.clean_question(confirm),
         };
         Some(self.dialog(question, theme, cx))
@@ -389,12 +391,12 @@ impl Root {
 }
 
 /// What a confirmation asks, says and offers.
-struct Question {
-    title: String,
-    message: String,
-    action: String,
+pub(super) struct Question {
+    pub title: String,
+    pub message: String,
+    pub action: String,
     /// Nothing can be undone: the dialog wears the warning color.
-    permanent: bool,
+    pub permanent: bool,
 }
 
 /// Asked once each time "Delete forever" is chosen in Settings.

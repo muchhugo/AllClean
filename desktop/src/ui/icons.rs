@@ -15,6 +15,7 @@ pub enum Icon {
     FileText,
     Folder,
     Gauge,
+    GitBranch,
     Globe,
     Hammer,
     HardDrive,
@@ -45,7 +46,7 @@ pub enum Icon {
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 40] = [
+pub const ALL: [Icon; 41] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::Archive,
@@ -59,6 +60,7 @@ pub const ALL: [Icon; 40] = [
     Icon::FileText,
     Icon::Folder,
     Icon::Gauge,
+    Icon::GitBranch,
     Icon::Globe,
     Icon::Hammer,
     Icon::HardDrive,
@@ -104,6 +106,7 @@ impl Icon {
             Icon::FileText => "icons/file-text.svg",
             Icon::Folder => "icons/folder.svg",
             Icon::Gauge => "icons/gauge.svg",
+            Icon::GitBranch => "icons/git-branch.svg",
             Icon::Globe => "icons/globe.svg",
             Icon::Hammer => "icons/hammer.svg",
             Icon::HardDrive => "icons/hard-drive.svg",

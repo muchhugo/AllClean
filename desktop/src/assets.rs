@@ -28,6 +28,7 @@ static FILES: &[(&str, &[u8])] = files![
     "icons/file.svg",
     "icons/folder.svg",
     "icons/gauge.svg",
+    "icons/git-branch.svg",
     "icons/globe.svg",
     "icons/hammer.svg",
     "icons/hard-drive.svg",

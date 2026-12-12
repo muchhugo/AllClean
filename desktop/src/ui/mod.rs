@@ -1,6 +1,7 @@
 //! The window: sidebar on the left, the open page on the right, and the
 //! toast, confirmation and update banner drawn over them.
 
+mod branches;
 mod category;
 mod chart;
 mod disk_map;
@@ -63,6 +64,7 @@ impl Render for Root {
             Page::Duplicates => self.duplicates_page(&theme, cx).into_any_element(),
             Page::Trashes => self.trashes_page(&theme, cx).into_any_element(),
             Page::Startup => self.startup_page(&theme, cx).into_any_element(),
+            Page::Branches => self.branches_page(&theme, cx).into_any_element(),
             Page::Protection => self.protection_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
@@ -241,6 +243,19 @@ impl Root {
                 Page::Startup,
                 Icon::Power,
                 tr("Itens de login", "Login items", "Elementos de inicio"),
+                0,
+                theme,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-branches",
+                Page::Branches,
+                Icon::GitBranch,
+                tr(
+                    "Branches e worktrees",
+                    "Branches and worktrees",
+                    "Ramas y worktrees",
+                ),
                 0,
                 theme,
                 cx,
