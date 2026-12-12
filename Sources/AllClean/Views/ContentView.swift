@@ -152,10 +152,9 @@ struct ContentView: View {
         case .category(let category):
             CategoryListView(category: category)
                 .id(category)
-        case .tool(.uninstaller):
-            UninstallerView()
-        case .tool(.largeFiles):
-            LargeFilesView()
+        case .tool(let tool):
+            ToolPage(tool: tool)
+                .id(tool)
         case .protection:
             ProtectionPage()
         case .settings:

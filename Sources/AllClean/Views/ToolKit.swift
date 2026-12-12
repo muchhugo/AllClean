@@ -10,6 +10,7 @@ struct ToolPage: View {
         switch tool {
         case .uninstaller: UninstallerView()
         case .largeFiles: LargeFilesView()
+        case .diskMap: DiskMapView()
         }
     }
 }

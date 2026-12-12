@@ -474,7 +474,7 @@ private struct KindChip: View {
                 Image(systemName: symbol)
                     .accessibilityHidden(true)
                 Text(title)
-                Text("\(count)")
+                Text(verbatim: "\(count)")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
