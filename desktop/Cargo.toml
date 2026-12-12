@@ -6,7 +6,6 @@ description = "Finds caches and leftovers and moves only what you choose to the 
 authors = ["Hugo Masuk"]
 license = "MIT"
 repository = "https://github.com/muchhugo/AllClean"
-homepage = "https://github.com/muchhugo/AllClean"
 publish = false
 build = "build.rs"
 
