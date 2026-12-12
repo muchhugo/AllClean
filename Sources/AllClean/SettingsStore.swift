@@ -7,9 +7,9 @@ enum Appearance: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .system: return tr("Automático", "Automatic")
-        case .light: return tr("Claro", "Light")
-        case .dark: return tr("Escuro", "Dark")
+        case .system: return tr("Automático", "Automatic", "Automático")
+        case .light: return tr("Claro", "Light", "Claro")
+        case .dark: return tr("Escuro", "Dark", "Oscuro")
         }
     }
 
@@ -55,6 +55,15 @@ final class SettingsStore: ObservableObject {
     @Published var skipDirtyWorktrees: Bool { didSet { save() } }
     @Published var skipRunningApps: Bool { didSet { save() } }
     @Published var appearance: Appearance { didSet { save() } }
+    /// The app's language. Changing it switches every `tr` call at once; the windows and the
+    /// notch rebuild because their root views carry `.id(settings.language)` (see `LanguageChoice`).
+    @Published var language: AppLanguage {
+        didSet {
+            L10n.apply(language)
+            save()
+            translateDefaultNotes()
+        }
+    }
     @Published var showMenuBar: Bool { didSet { save() } }
     @Published var showDockBadge: Bool { didSet { save(); AppModel.shared.updateDockBadge() } }
     @Published var devRoots: [String] { didSet { save() } }
@@ -63,16 +72,23 @@ final class SettingsStore: ObservableObject {
 
     /// Starting "never delete" list and project folders. They come from the engine,
     /// so every interface (Mac now, maybe Windows later) starts from the same list.
-    static let engineDefaults = Engine.defaults()
+    /// Read each time, so the notes come in the language the app speaks now.
+    static var engineDefaults: Engine.Defaults { Engine.defaults() }
 
-    static let defaultRules: [ExclusionRule] = engineDefaults.rules.map {
-        ExclusionRule(kind: ExclusionRule.Kind(rawValue: $0.kind) ?? .path, value: $0.value,
-                      note: $0.note ?? "", isDefault: true)
+    static var defaultRules: [ExclusionRule] {
+        engineDefaults.rules.map {
+            ExclusionRule(kind: ExclusionRule.Kind(rawValue: $0.kind) ?? .path, value: $0.value,
+                          note: $0.note ?? "", isDefault: true)
+        }
     }
 
-    static let defaultDevRoots = engineDefaults.devRoots
+    static var defaultDevRoots: [String] { engineDefaults.devRoots }
 
     private init() {
+        // The language goes first: everything below, and every view after it, reads it through `tr`.
+        let savedLanguage = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
+        L10n.apply(savedLanguage)
+        language = savedLanguage
         if let data = defaults.data(forKey: "rules"),
            let saved = try? JSONDecoder().decode([ExclusionRule].self, from: data) {
             rules = saved
@@ -88,6 +104,7 @@ final class SettingsStore: ObservableObject {
         devRoots = defaults.stringArray(forKey: "devRoots") ?? Self.defaultDevRoots
         showInNotch = defaults.object(forKey: "showInNotch") as? Bool ?? NotchController.mainScreenHasNotch
         checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
+        translateDefaultNotes()
     }
 
     private func save() {
@@ -96,6 +113,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(skipDirtyWorktrees, forKey: "skipDirtyWorktrees")
         defaults.set(skipRunningApps, forKey: "skipRunningApps")
         defaults.set(appearance.rawValue, forKey: "appearance")
+        defaults.set(language.rawValue, forKey: "language")
         defaults.set(showMenuBar, forKey: "showMenuBar")
         defaults.set(showDockBadge, forKey: "showDockBadge")
         defaults.set(devRoots, forKey: "devRoots")
@@ -121,7 +139,22 @@ final class SettingsStore: ObservableObject {
         let value = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !rules.contains(where: { $0.kind == .pattern && $0.value == value }) else { return }
         rules.append(ExclusionRule(kind: .pattern, value: value,
-                                   note: tr("Padrão de nome, vale em qualquer pasta", "Name pattern, applies anywhere")))
+                                   note: tr("Padrão de nome, vale em qualquer pasta", "Name pattern, applies anywhere",
+                                            "Patrón de nombre, vale en cualquier carpeta")))
+    }
+
+    /// The notes of the starting rules come from the engine in one language and are saved with
+    /// the list. This rewrites them in the language the app speaks now.
+    private func translateDefaultNotes() {
+        var notes: [String: String] = [:]
+        for rule in Self.defaultRules where notes[rule.value] == nil { notes[rule.value] = rule.note }
+        let updated = rules.map { rule -> ExclusionRule in
+            guard rule.isDefault, let note = notes[rule.value], note != rule.note else { return rule }
+            var copy = rule
+            copy.note = note
+            return copy
+        }
+        if updated != rules { rules = updated }
     }
 
     func restoreDefaultRules() {

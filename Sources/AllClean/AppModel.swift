@@ -54,7 +54,7 @@ final class AppModel: ObservableObject {
         scanCancel = cancel
         isScanning = true
         scanFailed = false
-        progressText = tr("Começando…", "Starting…")
+        progressText = tr("Começando…", "Starting…", "Empezando…")
         let options = SettingsStore.shared.snapshot()
         let running = runningApps
         let started = Date()
@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
         scanGeneration += 1
         isScanning = false
         progressText = ""
-        toast = tr("Análise cancelada.", "Scan cancelled.")
+        toast = tr("Análise cancelada.", "Scan cancelled.", "Análisis cancelado.")
     }
 
     // MARK: - Clean
@@ -118,21 +118,25 @@ final class AppModel: ObservableObject {
     }
 
     static func trashMessage(freed: Int64, notMoved: Int) -> String {
-        var message = tr("\(Fmt.bytes(freed)) foram para a Lixeira.", "\(Fmt.bytes(freed)) moved to the Trash.")
+        var message = tr("\(Fmt.bytes(freed)) foram para a Lixeira.", "\(Fmt.bytes(freed)) moved to the Trash.",
+                         "\(Fmt.bytes(freed)) se movieron a la Papelera.")
         if notMoved > 0 {
-            message += " " + tr("\(notMoved) itens não puderam ser movidos.", "\(notMoved) items couldn't be moved.")
+            message += " " + tr("\(notMoved) itens não puderam ser movidos.", "\(notMoved) items couldn't be moved.",
+                                "\(notMoved) elementos no se pudieron mover.")
         }
         return message
     }
 
     func protect(_ item: FoundItem) {
-        let date = Date().formatted(date: .abbreviated, time: .omitted)
+        let date = Fmt.day(Date())
         SettingsStore.shared.protect(path: item.url.path,
-                                     note: tr("Adicionado por você em \(date)", "Added by you on \(date)"))
+                                     note: tr("Adicionado por você em \(date)", "Added by you on \(date)",
+                                              "Añadido por ti el \(date)"))
         items.removeAll { $0.id == item.id }
         selected.remove(item.id)
         updateDockBadge()
-        toast = tr("\(item.name) não vai mais aparecer.", "\(item.name) won't show up again.")
+        toast = tr("\(item.name) não vai mais aparecer.", "\(item.name) won't show up again.",
+                   "\(item.name) ya no volverá a aparecer.")
     }
 
     func revealInFinder(_ item: FoundItem) {

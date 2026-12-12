@@ -41,14 +41,15 @@ struct MenuBarView: View {
 
             HStack(spacing: Space.m) {
                 if model.isScanning {
-                    Button(tr("Cancelar análise", "Cancel scan")) { model.cancelScan() }
+                    Button(tr("Cancelar análise", "Cancel scan", "Cancelar análisis")) { model.cancelScan() }
                 } else {
-                    Button(model.neverScanned ? tr("Analisar", "Scan") : tr("Analisar de novo", "Scan again")) {
+                    Button(model.neverScanned ? tr("Analisar", "Scan", "Analizar")
+                                              : tr("Analisar de novo", "Scan again", "Analizar de nuevo")) {
                         model.scan()
                     }
                 }
                 Spacer()
-                Button(tr("Sair", "Quit")) { NSApp.terminate(nil) }
+                Button(tr("Sair", "Quit", "Salir")) { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
             }
             .buttonStyle(.link)

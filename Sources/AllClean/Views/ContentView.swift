@@ -71,16 +71,16 @@ struct ContentView: View {
                         Button {
                             model.cancelScan()
                         } label: {
-                            Label(tr("Cancelar análise", "Cancel scan"), systemImage: "xmark")
+                            Label(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"), systemImage: "xmark")
                         }
-                        .help(tr("Cancelar análise", "Cancel scan"))
+                        .help(tr("Cancelar análise", "Cancel scan", "Cancelar análisis"))
                     } else {
                         Button {
                             model.scan()
                         } label: {
-                            Label(tr("Analisar", "Scan"), systemImage: "arrow.clockwise")
+                            Label(tr("Analisar", "Scan", "Analizar"), systemImage: "arrow.clockwise")
                         }
-                        .help(tr("Analisar (⌘R)", "Scan (⌘R)"))
+                        .help(tr("Analisar (⌘R)", "Scan (⌘R)", "Analizar (⌘R)"))
                     }
                 }
             }
@@ -123,7 +123,7 @@ struct ContentView: View {
             LargeFilesView()
         case .protection:
             ProtectionSettings()
-                .navigationTitle(tr("Nunca apagar", "Never delete"))
+                .navigationTitle(tr("Nunca apagar", "Never delete", "Nunca borrar"))
         }
     }
 }
@@ -134,21 +134,21 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: $selection) {
-            row(.overview, title: tr("Visão geral", "Overview"), symbol: "gauge.with.dots.needle.33percent",
-                size: model.total)
-            Section(tr("Limpeza", "Cleanup")) {
+            row(.overview, title: tr("Visão geral", "Overview", "Visión general"),
+                symbol: "gauge.with.dots.needle.33percent", size: model.total)
+            Section(tr("Limpeza", "Cleanup", "Limpieza")) {
                 ForEach(CleanCategory.allCases) { category in
                     row(.category(category), title: category.title, symbol: category.symbol,
                         size: model.total(in: category))
                 }
             }
-            Section(tr("Ferramentas", "Tools")) {
+            Section(tr("Ferramentas", "Tools", "Herramientas")) {
                 ForEach(Tool.allCases) { tool in
                     Label(tool.title, systemImage: tool.symbol).tag(SidebarItem.tool(tool))
                 }
             }
-            Section(tr("Proteção", "Protection")) {
-                Label(tr("Nunca apagar", "Never delete"), systemImage: "lock.shield")
+            Section(tr("Proteção", "Protection", "Protección")) {
+                Label(tr("Nunca apagar", "Never delete", "Nunca borrar"), systemImage: "lock.shield")
                     .tag(SidebarItem.protection)
             }
         }
@@ -196,14 +196,15 @@ struct DiskUsage: View {
                 let used = usage.total - usage.free
                 let fraction = Double(used) / Double(max(usage.total, 1))
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(tr("Disco", "Disk")).font(.caption).foregroundStyle(.secondary)
+                    Text(tr("Disco", "Disk", "Disco")).font(.caption).foregroundStyle(.secondary)
                     Text(tr("\(Fmt.bytes(usage.free)) livres de \(Fmt.bytes(usage.total))",
-                            "\(Fmt.bytes(usage.free)) free of \(Fmt.bytes(usage.total))"))
+                            "\(Fmt.bytes(usage.free)) free of \(Fmt.bytes(usage.total))",
+                            "\(Fmt.bytes(usage.free)) libres de \(Fmt.bytes(usage.total))"))
                         .font(.callout)
                         .monospacedDigit()
                     ProgressView(value: fraction)
                         .tint(fraction > 0.9 ? .orange : .brand)
-                        .accessibilityLabel(Text(tr("Espaço usado", "Space used")))
+                        .accessibilityLabel(Text(tr("Espaço usado", "Space used", "Espacio usado")))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

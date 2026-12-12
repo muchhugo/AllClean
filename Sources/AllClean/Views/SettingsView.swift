@@ -10,16 +10,16 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings()
-                .tabItem { Label(tr("Geral", "General"), systemImage: "gearshape") }
+                .tabItem { Label(tr("Geral", "General", "General"), systemImage: "gearshape") }
                 .tag(Tab.general)
             ProtectionSettings()
-                .tabItem { Label(tr("Nunca apagar", "Never delete"), systemImage: "lock.shield") }
+                .tabItem { Label(tr("Nunca apagar", "Never delete", "Nunca borrar"), systemImage: "lock.shield") }
                 .tag(Tab.protection)
             UpdateSettings()
-                .tabItem { Label(tr("Atualizações", "Updates"), systemImage: "arrow.down.circle") }
+                .tabItem { Label(tr("Atualizações", "Updates", "Actualizaciones"), systemImage: "arrow.down.circle") }
                 .tag(Tab.updates)
             AboutView()
-                .tabItem { Label(tr("Sobre", "About"), systemImage: "info.circle") }
+                .tabItem { Label(tr("Sobre", "About", "Acerca de"), systemImage: "info.circle") }
                 .tag(Tab.about)
         }
         .frame(width: 640, height: 560)
@@ -31,25 +31,40 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Section(tr("Aparência", "Appearance")) {
-                Picker(tr("Tema", "Theme"), selection: $settings.appearance) {
+            Section(tr("Aparência", "Appearance", "Apariencia")) {
+                Picker(tr("Tema", "Theme", "Tema"), selection: $settings.appearance) {
                     ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
             }
             Section {
-                Toggle(tr("Mostrar na barra de menus", "Show in the menu bar"), isOn: $settings.showMenuBar)
-                Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon"),
+                Picker(tr("Idioma do app", "App language", "Idioma de la app"), selection: $settings.language) {
+                    ForEach(AppLanguage.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text(tr("Idioma", "Language", "Idioma"))
+            } footer: {
+                Text(tr("Os itens já encontrados trocam de idioma na próxima análise.",
+                        "Items already found switch language on the next scan.",
+                        "Los elementos ya encontrados cambian de idioma en el próximo análisis."))
+            }
+            Section {
+                Toggle(tr("Mostrar na barra de menus", "Show in the menu bar", "Mostrar en la barra de menús"),
+                       isOn: $settings.showMenuBar)
+                Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon",
+                          "Mostrar el total en el icono del Dock"),
                        isOn: $settings.showDockBadge)
-                Toggle(tr("Mostrar no notch", "Show in the notch"), isOn: $settings.showInNotch)
+                Toggle(tr("Mostrar no notch", "Show in the notch", "Mostrar en el notch"), isOn: $settings.showInNotch)
                     .disabled(!NotchController.anyScreenHasNotch)
             } header: {
-                Text(tr("Onde o AllClean aparece", "Where AllClean shows up"))
+                Text(tr("Onde o AllClean aparece", "Where AllClean shows up", "Dónde aparece AllClean"))
             } footer: {
                 Text(NotchController.anyScreenHasNotch
                      ? tr("No notch, passe o mouse sobre o total para ver os atalhos.",
-                          "In the notch, hover over the total to see shortcuts.")
-                     : tr("Esta tela não tem notch.", "This screen has no notch."))
+                          "In the notch, hover over the total to see shortcuts.",
+                          "En el notch, pasa el puntero sobre el total para ver los atajos.")
+                     : tr("Esta tela não tem notch.", "This screen has no notch.", "Esta pantalla no tiene notch."))
             }
         }
         .formStyle(.grouped)
@@ -79,8 +94,9 @@ struct ProtectionSettings: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(rule.isDefault ? tr("Padrão", "Default")
-                                            : (rule.kind == .path ? tr("Pasta", "Folder") : tr("Padrão de nome", "Name pattern")))
+                        Text(rule.isDefault ? tr("Padrão", "Default", "Predeterminado")
+                                            : (rule.kind == .path ? tr("Pasta", "Folder", "Carpeta")
+                                                                  : tr("Padrão de nome", "Name pattern", "Patrón de nombre")))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Button {
@@ -89,40 +105,50 @@ struct ProtectionSettings: View {
                             Image(systemName: "xmark")
                         }
                         .buttonStyle(.borderless)
-                        .help(tr("Tirar da lista", "Remove from list"))
-                        .accessibilityLabel(Text(tr("Tirar \(rule.value) da lista", "Remove \(rule.value) from list")))
+                        .help(tr("Tirar da lista", "Remove from list", "Quitar de la lista"))
+                        .accessibilityLabel(Text(tr("Tirar \(rule.value) da lista", "Remove \(rule.value) from list",
+                                                    "Quitar \(rule.value) de la lista")))
                     }
                 }
                 HStack {
-                    Button(tr("Adicionar pasta ou arquivo…", "Add folder or file…")) { addPaths() }
+                    Button(tr("Adicionar pasta ou arquivo…", "Add folder or file…", "Añadir carpeta o archivo…")) {
+                        addPaths()
+                    }
                     Spacer()
-                    Button(tr("Restaurar padrões", "Restore defaults")) { settings.restoreDefaultRules() }
+                    Button(tr("Restaurar padrões", "Restore defaults", "Restaurar predeterminados")) {
+                        settings.restoreDefaultRules()
+                    }
                         .buttonStyle(.link)
                 }
                 HStack {
-                    TextField(tr("Padrão de nome, ex.: *.fcpbundle", "Name pattern, e.g. *.fcpbundle"), text: $newPattern)
+                    TextField(tr("Padrão de nome, ex.: *.fcpbundle", "Name pattern, e.g. *.fcpbundle",
+                                 "Patrón de nombre, p. ej.: *.fcpbundle"), text: $newPattern)
                         .onSubmit(addPattern)
-                    Button(tr("Adicionar", "Add"), action: addPattern)
+                    Button(tr("Adicionar", "Add", "Añadir"), action: addPattern)
                         .disabled(newPattern.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } header: {
-                Text(tr("Nunca apagar", "Never delete"))
+                Text(tr("Nunca apagar", "Never delete", "Nunca borrar"))
             } footer: {
                 Text(tr("O AllClean pula tudo que estiver aqui e também se recusa a mover esses itens para a Lixeira.",
-                        "AllClean skips everything listed here and also refuses to move these items to the Trash."))
+                        "AllClean skips everything listed here and also refuses to move these items to the Trash.",
+                        "AllClean omite todo lo que esté aquí y también se niega a mover estos elementos a la Papelera."))
             }
 
-            Section(tr("Proteções automáticas", "Automatic protections")) {
+            Section(tr("Proteções automáticas", "Automatic protections", "Protecciones automáticas")) {
                 Stepper(value: $settings.skipRecentDays, in: 0...90) {
                     Text(tr("Pular o que mudou nos últimos \(settings.skipRecentDays) dias",
-                            "Skip anything changed in the last \(settings.skipRecentDays) days"))
+                            "Skip anything changed in the last \(settings.skipRecentDays) days",
+                            "Omitir lo que cambió en los últimos \(settings.skipRecentDays) días"))
                 }
                 Toggle(tr("Pular worktrees com mudanças não salvas no git",
-                          "Skip worktrees with uncommitted git changes"), isOn: $settings.skipDirtyWorktrees)
-                Toggle(tr("Pular caches de apps abertos agora", "Skip caches of apps that are open"),
+                          "Skip worktrees with uncommitted git changes",
+                          "Omitir worktrees con cambios sin confirmar en git"), isOn: $settings.skipDirtyWorktrees)
+                Toggle(tr("Pular caches de apps abertos agora", "Skip caches of apps that are open",
+                          "Omitir cachés de apps abiertas ahora"),
                        isOn: $settings.skipRunningApps)
-                LabeledContent(tr("Ao limpar", "When cleaning")) {
-                    Text(tr("Sempre vai para a Lixeira", "Always goes to the Trash"))
+                LabeledContent(tr("Ao limpar", "When cleaning", "Al limpiar")) {
+                    Text(tr("Sempre vai para a Lixeira", "Always goes to the Trash", "Siempre va a la Papelera"))
                 }
             }
 
@@ -137,15 +163,18 @@ struct ProtectionSettings: View {
                             Image(systemName: "xmark")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel(Text(tr("Tirar \(root)", "Remove \(root)")))
+                        .accessibilityLabel(Text(tr("Tirar \(root)", "Remove \(root)", "Quitar \(root)")))
                     }
                 }
-                Button(tr("Adicionar pasta de projetos…", "Add projects folder…")) { addDevRoot() }
+                Button(tr("Adicionar pasta de projetos…", "Add projects folder…", "Añadir carpeta de proyectos…")) {
+                    addDevRoot()
+                }
             } header: {
-                Text(tr("Pastas de projetos", "Project folders"))
+                Text(tr("Pastas de projetos", "Project folders", "Carpetas de proyectos"))
             } footer: {
                 Text(tr("Onde procurar worktrees velhas e node_modules parados. Pastas que não existem são ignoradas.",
-                        "Where to look for stale worktrees and idle node_modules. Missing folders are ignored."))
+                        "Where to look for stale worktrees and idle node_modules. Missing folders are ignored.",
+                        "Dónde buscar worktrees viejos y node_modules sin uso. Las carpetas que no existen se omiten."))
             }
         }
         .formStyle(.grouped)
@@ -156,11 +185,12 @@ struct ProtectionSettings: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
-        panel.prompt = tr("Proteger", "Protect")
+        panel.prompt = tr("Proteger", "Protect", "Proteger")
         guard panel.runModal() == .OK else { return }
-        let date = Date().formatted(date: .abbreviated, time: .omitted)
+        let date = Fmt.day(Date())
         for url in panel.urls {
-            settings.protect(path: url.path, note: tr("Adicionado por você em \(date)", "Added by you on \(date)"))
+            settings.protect(path: url.path, note: tr("Adicionado por você em \(date)", "Added by you on \(date)",
+                                                      "Añadido por ti el \(date)"))
         }
     }
 

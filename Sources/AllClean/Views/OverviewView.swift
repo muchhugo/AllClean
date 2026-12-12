@@ -21,7 +21,7 @@ struct OverviewView: View {
                     .frame(maxWidth: .infinity, minHeight: showsWelcome ? window.size.height : nil)
             }
         }
-        .navigationTitle(tr("Visão geral", "Overview"))
+        .navigationTitle(tr("Visão geral", "Overview", "Visión general"))
     }
 
     private var content: some View {
@@ -30,14 +30,18 @@ struct OverviewView: View {
             if model.scanFailed && !model.isScanning {
                 Notice(symbol: "exclamationmark.triangle",
                        text: tr("A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
-                                "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub."),
-                       action: tr("Analisar de novo", "Scan again")) { model.scan() }
+                                "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.",
+                                "El análisis no terminó. Inténtalo de nuevo; si sigue pasando, abre un issue en el GitHub del proyecto."),
+                       action: tr("Analisar de novo", "Scan again", "Analizar de nuevo")) { model.scan() }
             }
             if !model.hasFullDiskAccess && !model.isScanning {
                 Notice(symbol: "lock",
                        text: tr("Sem Acesso Total ao Disco, o AllClean não vê os caches do Safari, do Mail e de alguns apps.",
-                                "Without Full Disk Access, AllClean can't see Safari, Mail and some app caches."),
-                       action: tr("Abrir Ajustes", "Open Settings")) { model.openFullDiskAccessSettings() }
+                                "Without Full Disk Access, AllClean can't see Safari, Mail and some app caches.",
+                                "Sin acceso total al disco, AllClean no ve las cachés de Safari, de Mail ni de algunas apps."),
+                       action: tr("Abrir Ajustes", "Open Settings", "Abrir Ajustes")) {
+                    model.openFullDiskAccessSettings()
+                }
             }
             if !showsWelcome {
                 categories
@@ -59,11 +63,13 @@ struct OverviewView: View {
         HStack(alignment: .center, spacing: Space.xl) {
             BrandTile(size: 88)
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(tr("Encontre o que você pode mover à Lixeira", "Find what you can move to the Trash"))
+                Text(tr("Encontre o que você pode mover à Lixeira", "Find what you can move to the Trash",
+                        "Encuentra lo que puedes mover a la Papelera"))
                     .font(.title2.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(tr("O AllClean olha caches, restos de apps, pastas de projetos e Downloads. Nada é removido sem a sua confirmação.",
-                        "AllClean looks at caches, app leftovers, project folders and Downloads. Nothing is removed without your confirmation."))
+                        "AllClean looks at caches, app leftovers, project folders and Downloads. Nothing is removed without your confirmation.",
+                        "AllClean revisa cachés, restos de apps, carpetas de proyectos y Descargas. No se elimina nada sin tu confirmación."))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -78,13 +84,14 @@ struct OverviewView: View {
 
     private var results: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text(model.isScanning ? tr("Analisando", "Scanning") : tr("Espaço que dá para liberar", "Space you can free"))
+            Text(model.isScanning ? tr("Analisando", "Scanning", "Analizando")
+                                  : tr("Espaço que dá para liberar", "Space you can free", "Espacio que puedes liberar"))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             if model.isScanning {
                 HStack(spacing: Space.m) {
                     ProgressView().controlSize(.small)
-                    Text(model.progressText.isEmpty ? tr("Começando…", "Starting…") : model.progressText)
+                    Text(model.progressText.isEmpty ? tr("Começando…", "Starting…", "Empezando…") : model.progressText)
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -99,11 +106,12 @@ struct OverviewView: View {
                     .foregroundStyle(Color.brand)
                     .contentTransition(.numericText())
                     .accessibilityLabel(Text(tr("\(Fmt.bytes(model.total)) para liberar",
-                                                "\(Fmt.bytes(model.total)) can be freed")))
+                                                "\(Fmt.bytes(model.total)) can be freed",
+                                                "\(Fmt.bytes(model.total)) para liberar")))
             }
             HStack(spacing: Space.m) {
                 if model.isScanning {
-                    Button(tr("Cancelar", "Cancel"), role: .cancel) { model.cancelScan() }
+                    Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) { model.cancelScan() }
                         .secondaryButton()
                         .controlSize(.large)
                         .keyboardShortcut(.cancelAction)
@@ -112,14 +120,16 @@ struct OverviewView: View {
                 }
                 if let last = model.lastScan, !model.isScanning {
                     Text(tr("Última análise \(Fmt.relative(last)), em \(model.lastScanSeconds) s.",
-                            "Last scan \(Fmt.relative(last)), took \(model.lastScanSeconds) s."))
+                            "Last scan \(Fmt.relative(last)), took \(model.lastScanSeconds) s.",
+                            "Último análisis \(Fmt.relative(last)), en \(model.lastScanSeconds) s."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
             .padding(.top, Space.xs)
             Text(tr("Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
-                    "Nothing leaves unless you choose it. What you check goes to the Trash."))
+                    "Nothing leaves unless you choose it. What you check goes to the Trash.",
+                    "No se va nada sin que lo elijas. Lo que marques va a la Papelera."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -132,7 +142,8 @@ struct OverviewView: View {
         Button {
             model.scan()
         } label: {
-            Label(model.neverScanned ? tr("Analisar o Mac", "Scan this Mac") : tr("Analisar de novo", "Scan again"),
+            Label(model.neverScanned ? tr("Analisar o Mac", "Scan this Mac", "Analizar este Mac")
+                                     : tr("Analisar de novo", "Scan again", "Analizar de nuevo"),
                   systemImage: "magnifyingglass")
                 .padding(.horizontal, Space.xs)
         }
@@ -199,14 +210,15 @@ private struct CategoryRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text(tr("Abre a lista de itens", "Opens the item list")))
+        .accessibilityHint(Text(tr("Abre a lista de itens", "Opens the item list", "Abre la lista de elementos")))
     }
 
     private var trailing: String {
         if scanning && size == 0 { return "…" }
-        if count == 0 { return tr("Nada encontrado", "Nothing found") }
+        if count == 0 { return tr("Nada encontrado", "Nothing found", "No se encontró nada") }
         return tr("\(Fmt.bytes(size)) · \(count) \(count == 1 ? "item" : "itens")",
-                  "\(Fmt.bytes(size)) · \(count) \(count == 1 ? "item" : "items")")
+                  "\(Fmt.bytes(size)) · \(count) \(count == 1 ? "item" : "items")",
+                  "\(Fmt.bytes(size)) · \(count) \(count == 1 ? "elemento" : "elementos")")
     }
 }
 

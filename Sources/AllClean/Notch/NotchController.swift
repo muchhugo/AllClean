@@ -68,6 +68,7 @@ final class NotchController {
         let content = NotchView(state: state)
             .environmentObject(AppModel.shared)
             .environmentObject(SettingsStore.shared)
+            .modifier(LanguageChoice(settings: SettingsStore.shared))
         let hover = HoverView { [weak self] inside in self?.hoverChanged(inside) }
         let host = NSHostingView(rootView: content)
         // The panel's frame is set by hand below. Without this the hosting view also tries to

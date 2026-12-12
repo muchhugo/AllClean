@@ -29,15 +29,16 @@ struct QuickActions: View {
         VStack(alignment: .leading, spacing: Space.m) {
             if confirming {
                 Text(tr("Mover \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) para a Lixeira? Os apps criam de novo quando precisarem.",
-                        "Move \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) to the Trash? Apps recreate them when needed."))
+                        "Move \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) to the Trash? Apps recreate them when needed.",
+                        "¿Mover \(model.safeCaches.count) cachés (\(Fmt.bytes(safeSize))) a la Papelera? Las apps las vuelven a crear cuando las necesitan."))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button(tr("Cancelar", "Cancel")) { confirming = false }
+                    Button(tr("Cancelar", "Cancel", "Cancelar")) { confirming = false }
                         .secondaryButton()
                         .keyboardShortcut(.cancelAction)
                     Spacer()
-                    Button(tr("Mover para a Lixeira", "Move to Trash")) {
+                    Button(tr("Mover para a Lixeira", "Move to Trash", "Mover a la Papelera")) {
                         model.moveToTrash(model.safeCaches)
                         confirming = false
                     }
@@ -48,9 +49,11 @@ struct QuickActions: View {
                     confirming = true
                 } label: {
                     Text(model.safeCaches.isEmpty
-                         ? tr("Nenhum cache seguro para limpar", "No safe caches to clean")
+                         ? tr("Nenhum cache seguro para limpar", "No safe caches to clean",
+                              "No hay cachés seguras para limpiar")
                          : tr("Limpar os caches seguros (\(Fmt.bytes(safeSize)))…",
-                              "Clean safe caches (\(Fmt.bytes(safeSize)))…"))
+                              "Clean safe caches (\(Fmt.bytes(safeSize)))…",
+                              "Limpiar las cachés seguras (\(Fmt.bytes(safeSize)))…"))
                         .frame(maxWidth: .infinity)
                 }
                 .primaryButton()
@@ -59,7 +62,7 @@ struct QuickActions: View {
                 Button {
                     MainWindow.show()
                 } label: {
-                    Text(tr("Abrir o AllClean", "Open AllClean")).frame(maxWidth: .infinity)
+                    Text(tr("Abrir o AllClean", "Open AllClean", "Abrir AllClean")).frame(maxWidth: .infinity)
                 }
                 .secondaryButton()
             }
@@ -74,7 +77,7 @@ struct QuickSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(tr("Dá pra liberar", "Can be freed"))
+            Text(tr("Dá pra liberar", "Can be freed", "Puedes liberar"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(model.neverScanned || (model.isScanning && model.items.isEmpty) ? "…" : Fmt.bytes(model.total))
@@ -83,15 +86,17 @@ struct QuickSummary: View {
                 .foregroundStyle(Color.brand)
             Group {
                 if model.isScanning {
-                    Text(model.progressText.isEmpty ? tr("Procurando…", "Looking…") : model.progressText)
+                    Text(model.progressText.isEmpty ? tr("Procurando…", "Looking…", "Buscando…") : model.progressText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 } else if model.scanFailed {
-                    Text(tr("A última análise falhou. Tente de novo.", "The last scan failed. Try again."))
+                    Text(tr("A última análise falhou. Tente de novo.", "The last scan failed. Try again.",
+                            "El último análisis falló. Inténtalo de nuevo."))
                 } else if let last = model.lastScan {
-                    Text(tr("Última análise \(Fmt.relative(last))", "Last scan \(Fmt.relative(last))"))
+                    Text(tr("Última análise \(Fmt.relative(last))", "Last scan \(Fmt.relative(last))",
+                            "Último análisis \(Fmt.relative(last))"))
                 } else {
-                    Text(tr("Ainda sem análise.", "Not scanned yet."))
+                    Text(tr("Ainda sem análise.", "Not scanned yet.", "Aún sin analizar."))
                 }
             }
             .font(.caption)

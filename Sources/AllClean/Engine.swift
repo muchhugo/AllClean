@@ -144,7 +144,7 @@ enum Engine {
         var error: String
     }
 
-    static var language: String { L10n.isPortuguese ? "pt" : "en" }
+    static var language: String { L10n.engineCode }
 
     // MARK: - Calls
 

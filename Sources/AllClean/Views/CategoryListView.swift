@@ -48,21 +48,24 @@ struct CategoryListView: View {
             }
         }
         .overlay(alignment: .bottom) { actionBar }
-        .searchable(text: $search, placement: .toolbar, prompt: tr("Buscar", "Search"))
+        .searchable(text: $search, placement: .toolbar, prompt: tr("Buscar", "Search", "Buscar"))
         .navigationTitle(category.title)
         .confirmationDialog(
-            tr("Mover \(chosen.count) itens à Lixeira?", "Move \(chosen.count) items to the Trash?"),
+            tr("Mover \(chosen.count) itens à Lixeira?", "Move \(chosen.count) items to the Trash?",
+               "¿Mover \(chosen.count) elementos a la Papelera?"),
             isPresented: $confirming,
             titleVisibility: .visible
         ) {
-            Button(tr("Mover \(Fmt.bytes(chosenSize)) à Lixeira", "Move \(Fmt.bytes(chosenSize)) to the Trash"),
+            Button(tr("Mover \(Fmt.bytes(chosenSize)) à Lixeira", "Move \(Fmt.bytes(chosenSize)) to the Trash",
+                      "Mover \(Fmt.bytes(chosenSize)) a la Papelera"),
                    role: .destructive) {
                 model.moveToTrash(chosen)
             }
-            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
+            Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
             Text(tr("Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder. O espaço em disco será liberado quando a Lixeira for esvaziada.",
-                    "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied."))
+                    "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied.",
+                    "Los elementos seleccionados se moverán a la Papelera. Puedes restaurarlos desde el Finder. El espacio en disco se libera cuando se vacía la Papelera."))
         }
     }
 
@@ -82,7 +85,8 @@ struct CategoryListView: View {
             Spacer()
             if !visible.isEmpty {
                 let allOn = visible.allSatisfy { model.isSelected($0) }
-                Button(allOn ? tr("Desmarcar todos", "Deselect all") : tr("Marcar todos", "Select all")) {
+                Button(allOn ? tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
+                             : tr("Marcar todos", "Select all", "Marcar todo")) {
                     for item in visible { model.setSelected(item, !allOn) }
                 }
                 .secondaryButton()
@@ -94,13 +98,13 @@ struct CategoryListView: View {
     }
 
     private var chips: some View {
-        Picker(tr("Mostrar", "Show"), selection: $filter) {
-            Text(tr("Todos (\(all.count))", "All (\(all.count))")).tag(Filter.all)
+        Picker(tr("Mostrar", "Show", "Mostrar"), selection: $filter) {
+            Text(tr("Todos (\(all.count))", "All (\(all.count))", "Todos (\(all.count))")).tag(Filter.all)
             if all.contains(where: { $0.tagKind == .old }) {
-                Text(tr("Sem uso há tempo", "Unused for a while")).tag(Filter.unused)
+                Text(tr("Sem uso há tempo", "Unused for a while", "Sin usar desde hace tiempo")).tag(Filter.unused)
             }
             if all.contains(where: { $0.tagKind == .gone }) {
-                Text(tr("De apps removidos", "From removed apps")).tag(Filter.removed)
+                Text(tr("De apps removidos", "From removed apps", "De apps eliminadas")).tag(Filter.removed)
             }
         }
         .pickerStyle(.segmented)
@@ -113,17 +117,20 @@ struct CategoryListView: View {
     @ViewBuilder
     private var emptyState: some View {
         if model.isScanning {
-            StatusView(kind: .loading, title: tr("Analisando…", "Scanning…"),
+            StatusView(kind: .loading, title: tr("Analisando…", "Scanning…", "Analizando…"),
                        detail: model.progressText.isEmpty ? nil : model.progressText)
         } else if model.neverScanned {
-            StatusView(kind: .empty, title: tr("Ainda sem análise", "Not scanned yet"),
+            StatusView(kind: .empty, title: tr("Ainda sem análise", "Not scanned yet", "Aún sin analizar"),
                        detail: tr("Analise o Mac para ver o que esta categoria encontra.",
-                                  "Scan this Mac to see what this category finds."),
-                       action: (tr("Analisar o Mac", "Scan this Mac"), { model.scan() }))
+                                  "Scan this Mac to see what this category finds.",
+                                  "Analiza este Mac para ver lo que encuentra esta categoría."),
+                       action: (tr("Analisar o Mac", "Scan this Mac", "Analizar este Mac"), { model.scan() }))
         } else if !search.isEmpty {
-            StatusView(kind: .empty, title: tr("Nenhum item com “\(search)”.", "No items match “\(search)”."))
+            StatusView(kind: .empty, title: tr("Nenhum item com “\(search)”.", "No items match “\(search)”.",
+                                               "Ningún elemento coincide con “\(search)”."))
         } else {
-            StatusView(kind: .empty, title: tr("Nenhum item encontrado nesta categoria.", "No items found in this category."))
+            StatusView(kind: .empty, title: tr("Nenhum item encontrado nesta categoria.", "No items found in this category.",
+                                               "No se encontraron elementos en esta categoría."))
         }
     }
 
@@ -135,12 +142,14 @@ struct CategoryListView: View {
                     HStack(spacing: Space.xs) {
                         Text(Fmt.bytes(chosenSize))
                             .foregroundStyle(chosen.isEmpty ? Color.secondary : Color.brand)
-                        Text(tr("· \(chosen.count) selecionados", "· \(chosen.count) selected"))
+                        Text(tr("· \(chosen.count) selecionados", "· \(chosen.count) selected",
+                                "· \(chosen.count) seleccionados"))
                     }
                     .font(.headline)
                     .monospacedDigit()
                     Text(tr("Vai para a Lixeira. Dá para restaurar pelo Finder.",
-                            "Goes to the Trash. You can restore it from the Finder."))
+                            "Goes to the Trash. You can restore it from the Finder.",
+                            "Va a la Papelera. Puedes restaurarlo desde el Finder."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -148,7 +157,8 @@ struct CategoryListView: View {
                 Button {
                     confirming = true
                 } label: {
-                    Text(tr("Mover à Lixeira…", "Move to Trash…")).padding(.horizontal, Space.xs)
+                    Text(tr("Mover à Lixeira…", "Move to Trash…", "Mover a la Papelera…"))
+                        .padding(.horizontal, Space.xs)
                 }
                 .primaryButton()
                 .controlSize(.large)
@@ -213,13 +223,14 @@ struct ItemRow: View {
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.borderless)
-            .help(tr("Nunca apagar", "Never delete"))
-            .accessibilityLabel(Text(tr("Nunca apagar \(item.name)", "Never delete \(item.name)")))
+            .help(tr("Nunca apagar", "Never delete", "Nunca borrar"))
+            .accessibilityLabel(Text(tr("Nunca apagar \(item.name)", "Never delete \(item.name)",
+                                        "Nunca borrar \(item.name)")))
         }
         .padding(.vertical, Space.xs)
         .contextMenu {
-            Button(tr("Mostrar no Finder", "Show in Finder")) { model.revealInFinder(item) }
-            Button(tr("Nunca apagar", "Never delete")) { model.protect(item) }
+            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) { model.revealInFinder(item) }
+            Button(tr("Nunca apagar", "Never delete", "Nunca borrar")) { model.protect(item) }
         }
     }
 }

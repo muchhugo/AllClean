@@ -24,7 +24,8 @@ struct NotchView: View {
             .frame(height: state.notchSize.height)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(tr("AllClean, \(Fmt.bytes(model.total)) para liberar",
-                                   "AllClean, \(Fmt.bytes(model.total)) to free"))
+                                   "AllClean, \(Fmt.bytes(model.total)) to free",
+                                   "AllClean, \(Fmt.bytes(model.total)) para liberar"))
 
             if state.expanded {
                 VStack(alignment: .leading, spacing: Space.l) {

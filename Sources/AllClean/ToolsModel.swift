@@ -59,7 +59,8 @@ final class ToolsModel: ObservableObject {
     func uninstall(_ app: Engine.InstalledApp) {
         guard !isRunning(app) else {
             AppModel.shared.toast = tr("Feche o \(app.name) antes de desinstalar.",
-                                       "Quit \(app.name) before uninstalling it.")
+                                       "Quit \(app.name) before uninstalling it.",
+                                       "Cierra \(app.name) antes de desinstalar.")
             return
         }
         // The app goes first. Its data follows only once the app itself is in the Trash,
@@ -83,7 +84,8 @@ final class ToolsModel: ObservableObject {
         } else {
             AppModel.shared.toast = tr(
                 "O \(app.name) não pôde ir para a Lixeira. Apps instalados pelo sistema ou por outro usuário pedem que você use o Finder.",
-                "\(app.name) couldn't be moved to the Trash. Apps installed by the system or another user need the Finder.")
+                "\(app.name) couldn't be moved to the Trash. Apps installed by the system or another user need the Finder.",
+                "No se pudo mover \(app.name) a la Papelera. Para las apps instaladas por el sistema o por otro usuario, usa el Finder.")
             loadApps()
         }
     }

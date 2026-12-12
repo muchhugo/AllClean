@@ -28,9 +28,9 @@ struct AllCleanApp: App {
                 .frame(minWidth: 900, minHeight: 600)
         }
         .defaultSize(width: 1120, height: 740)
-        .commands { AppCommands(model: model) }
+        .commands { AppCommands(model: model, language: settings.language) }
 
-        Window(tr("Sobre o AllClean", "About AllClean"), id: "about") {
+        Window(tr("Sobre o AllClean", "About AllClean", "Acerca de AllClean"), id: "about") {
             AboutView()
                 .shared(model, settings, tools, updater)
                 .frame(width: 440, height: 460)
@@ -54,14 +54,16 @@ struct AllCleanApp: App {
 
 struct AppCommands: Commands {
     let model: AppModel
+    /// Not read in the body: a new value makes SwiftUI build the menu items again, in the new language.
+    let language: AppLanguage
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button(tr("Sobre o AllClean", "About AllClean")) { openWindow(id: "about") }
+            Button(tr("Sobre o AllClean", "About AllClean", "Acerca de AllClean")) { openWindow(id: "about") }
         }
         CommandGroup(after: .newItem) {
-            Button(tr("Analisar", "Scan")) { model.scan() }
+            Button(tr("Analisar", "Scan", "Analizar")) { model.scan() }
                 .keyboardShortcut("r")
         }
     }
@@ -77,6 +79,17 @@ private struct MenuBarLabel: View {
     }
 }
 
+/// Rebuilds a window's whole content when the app's language changes, so every `tr` call in it
+/// runs again. Each window's root view and the notch get it. View state inside is reset, like
+/// the page open in the main window; the shared models keep their data.
+struct LanguageChoice: ViewModifier {
+    @ObservedObject var settings: SettingsStore
+
+    func body(content: Content) -> some View {
+        content.id(settings.language)
+    }
+}
+
 /// Applies the chosen theme inside each window.
 private struct ThemeChoice: ViewModifier {
     @ObservedObject var settings: SettingsStore
@@ -87,7 +100,8 @@ private struct ThemeChoice: ViewModifier {
 }
 
 private extension View {
-    /// Every window gets the same shared objects, the chosen theme and the brand tint.
+    /// Every window gets the same shared objects, the chosen theme, the brand tint and a rebuild
+    /// when the language changes.
     func shared(_ model: AppModel, _ settings: SettingsStore, _ tools: ToolsModel, _ updater: Updater) -> some View {
         environmentObject(model)
             .environmentObject(settings)
@@ -95,6 +109,7 @@ private extension View {
             .environmentObject(updater)
             .modifier(ThemeChoice(settings: settings))
             .tint(.brand)
+            .modifier(LanguageChoice(settings: settings))
     }
 }
 

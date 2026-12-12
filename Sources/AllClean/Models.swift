@@ -7,12 +7,12 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
 
     var title: String {
         switch self {
-        case .system: return tr("Lixo do sistema", "System junk")
-        case .browsers: return tr("Navegadores", "Browsers")
-        case .ai: return tr("Ferramentas de IA", "AI tools")
-        case .orphans: return tr("Apps removidos", "Removed apps")
-        case .developer: return tr("Desenvolvimento", "Developer")
-        case .oldFiles: return tr("Arquivos antigos", "Old files")
+        case .system: return tr("Lixo do sistema", "System junk", "Basura del sistema")
+        case .browsers: return tr("Navegadores", "Browsers", "Navegadores")
+        case .ai: return tr("Ferramentas de IA", "AI tools", "Herramientas de IA")
+        case .orphans: return tr("Apps removidos", "Removed apps", "Apps eliminadas")
+        case .developer: return tr("Desenvolvimento", "Developer", "Desarrollo")
+        case .oldFiles: return tr("Arquivos antigos", "Old files", "Archivos antiguos")
         }
     }
 
@@ -20,22 +20,28 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
         switch self {
         case .system:
             return tr("Caches de apps, logs e arquivos temporários.",
-                      "App caches, logs and temporary files.")
+                      "App caches, logs and temporary files.",
+                      "Cachés de apps, registros y archivos temporales.")
         case .browsers:
             return tr("Cache dos navegadores. Favoritos, senhas e histórico ficam.",
-                      "Browser caches. Bookmarks, passwords and history stay.")
+                      "Browser caches. Bookmarks, passwords and history stay.",
+                      "Cachés de los navegadores. Los marcadores, las contraseñas y el historial se quedan.")
         case .ai:
             return tr("Modelos, caches e pastas de ferramentas de IA que ficaram para trás.",
-                      "Models, caches and folders left behind by AI tools.")
+                      "Models, caches and folders left behind by AI tools.",
+                      "Modelos, cachés y carpetas que dejaron atrás las herramientas de IA.")
         case .orphans:
             return tr("Pastas de apps que não estão mais instalados.",
-                      "Folders from apps that are no longer installed.")
+                      "Folders from apps that are no longer installed.",
+                      "Carpetas de apps que ya no están instaladas.")
         case .developer:
             return tr("Worktrees velhas, node_modules parados, Xcode e caches de pacotes.",
-                      "Stale worktrees, idle node_modules, Xcode and package caches.")
+                      "Stale worktrees, idle node_modules, Xcode and package caches.",
+                      "Worktrees viejos, node_modules sin uso, Xcode y cachés de paquetes.")
         case .oldFiles:
             return tr("Instaladores e arquivos grandes esquecidos em Downloads.",
-                      "Installers and big forgotten files in Downloads.")
+                      "Installers and big forgotten files in Downloads.",
+                      "Instaladores y archivos grandes olvidados en Descargas.")
         }
     }
 
@@ -88,8 +94,8 @@ enum Tool: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .uninstaller: return tr("Desinstalar apps", "Uninstall apps")
-        case .largeFiles: return tr("Arquivos grandes", "Large files")
+        case .uninstaller: return tr("Desinstalar apps", "Uninstall apps", "Desinstalar apps")
+        case .largeFiles: return tr("Arquivos grandes", "Large files", "Archivos grandes")
         }
     }
 
