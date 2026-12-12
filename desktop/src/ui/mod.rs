@@ -27,7 +27,8 @@ use gpui::{
 };
 
 use crate::app::{
-    CATEGORIES, Page, Root, SettingsTab, category_icon, category_title, group_icon, group_page,
+    CATEGORIES, Page, Phase, Root, SettingsTab, category_icon, category_title, group_icon,
+    group_page,
 };
 use crate::i18n::{self, tr};
 use crate::settings::ScanGroup;
@@ -91,10 +92,11 @@ impl Render for Root {
                     this.dismiss_confirm(window, cx);
                 } else if this.tour.is_some() {
                     this.finish_tour(window, cx);
+                } else if this.page == Page::DiskMap && this.disk_map.phase == Phase::Loading {
+                    // The map on screen comes first; a scan running behind it waits.
+                    this.cancel_map(cx);
                 } else if this.scan_busy() {
                     this.cancel_scan(cx);
-                } else if this.page == Page::DiskMap {
-                    this.cancel_map(cx);
                 } else if this.page == Page::Duplicates {
                     this.cancel_dupes(cx);
                 }
