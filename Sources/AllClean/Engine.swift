@@ -93,6 +93,8 @@ enum Engine {
     struct Leftover: Codable, Hashable {
         var path: String
         var size: Int64
+        /// "cache", "data", "settings" or "logs".
+        var kind: String?
     }
 
     struct InstalledApp: Codable, Hashable, Identifiable {
@@ -104,9 +106,14 @@ enum Engine {
         var leftovers: [Leftover]
         var leftoverSize: Int64
         var running: Bool
+        /// The caches among the leftovers, and the cache folders inside its data folders.
+        var caches: [Leftover]?
+        var cacheSize: Int64?
 
         var id: String { path }
         var total: Int64 { size + leftoverSize }
+        /// Everything it keeps besides its caches: its data, settings and logs.
+        var dataSize: Int64 { max(0, leftoverSize - (cacheSize ?? 0)) }
     }
 
     struct AppsResult: Codable {

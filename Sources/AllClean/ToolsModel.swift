@@ -15,6 +15,8 @@ final class ToolsModel: ObservableObject {
     @Published private(set) var largeFilesPhase: Phase = .idle
     @Published var progressText = ""
     @Published var minLargeFileSize: Int64 = 500_000_000
+    /// The app whose own screen is open on the uninstaller page.
+    @Published var openedApp: Engine.InstalledApp?
 
     private init() {}
 
@@ -93,6 +95,49 @@ final class ToolsModel: ObservableObject {
                 "\(app.name) couldn't be moved to the Trash. Apps installed by the system or another user need the Finder.",
                 "No se pudo mover \(app.name) a la Papelera. Para las apps instaladas por el sistema o por otro usuario, usa el Finder.")
             loadApps()
+        }
+    }
+
+    /// What clearing an app's storage takes away, like Android's "Clear cache" and "Clear storage".
+    enum ClearKind {
+        /// Only its caches. Logins and settings stay.
+        case cache
+        /// Everything it keeps in the Library: the app goes back to how it was when first installed.
+        case data
+    }
+
+    /// The app whose storage is being moved to the Trash, so its screen can show it.
+    @Published private(set) var clearing: String?
+
+    /// Moves an app's caches, or all of its data, to the Trash. The app itself stays,
+    /// and nothing is touched while it is open.
+    func clear(_ kind: ClearKind, of app: Engine.InstalledApp) {
+        guard clearing == nil else { return }
+        guard !isRunning(app) else {
+            AppModel.shared.toast = tr("Feche o \(app.name) antes de limpar.", "Quit \(app.name) before clearing it.",
+                                       "Cierra \(app.name) antes de limpiarla.")
+            return
+        }
+        let chosen: [Engine.Leftover]
+        switch kind {
+        case .cache: chosen = app.caches ?? []
+        case .data: chosen = app.leftovers
+        }
+        guard !chosen.isEmpty else { return }
+        clearing = app.id
+        let rules = SettingsStore.shared.rules
+        Task.detached(priority: .userInitiated) {
+            let result = Engine.moveToTrash(chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
+                                            rules: rules)
+            await MainActor.run {
+                let model = ToolsModel.shared
+                let done = Set(result.done)
+                let freed = chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
+                AppModel.shared.toast = AppModel.trashMessage(
+                    freed: freed, notMoved: result.failed.count + (result.refused?.count ?? 0))
+                model.clearing = nil
+                model.loadApps()
+            }
         }
     }
 

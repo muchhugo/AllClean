@@ -99,6 +99,8 @@ struct UninstallerView: View {
     @EnvironmentObject private var tools: ToolsModel
     @State private var search = ""
     @State private var pending: Engine.InstalledApp?
+    /// An uninstall asked for on an app's own screen, confirmed once that screen is closed.
+    @State private var uninstallAfterSheet: Engine.InstalledApp?
 
     private var visible: [Engine.InstalledApp] {
         guard !search.isEmpty else { return tools.apps }
@@ -110,9 +112,9 @@ struct UninstallerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(symbol: Tool.uninstaller.symbol, title: Tool.uninstaller.title,
-                       detail: tr("O app e os arquivos que ele deixa na Biblioteca vão juntos para a Lixeira. Apps da Apple não aparecem.",
-                                  "The app and the files it keeps in your Library go to the Trash together. Apple apps aren't listed.",
-                                  "La app y los archivos que deja en tu Biblioteca van juntos a la Papelera. Las apps de Apple no aparecen.")) {
+                       detail: tr("Clique num app para limpar só o cache, apagar os dados ou desinstalar. Apps da Apple não aparecem.",
+                                  "Click an app to clear just its cache, clear its data or uninstall it. Apple apps aren't listed.",
+                                  "Haz clic en una app para borrar solo su caché, borrar sus datos o desinstalarla. Las apps de Apple no aparecen.")) {
                 HStack(spacing: Space.m) {
                     InlineSearch(text: $search, prompt: tr("Buscar apps", "Search apps", "Buscar apps"))
                     Spacer(minLength: 0)
@@ -147,13 +149,21 @@ struct UninstallerView: View {
                           retry: tools.loadApps)
             } else {
                 List(visible) { app in
-                    AppRow(app: app) { pending = app }
+                    AppRow(app: app, open: { tools.openedApp = app }, uninstall: { pending = app })
                 }
                 .listStyle(.inset)
             }
         }
         .navigationTitle(Tool.uninstaller.title)
         .task { if tools.appsPhase == .idle { tools.loadApps() } }
+        .sheet(item: $tools.openedApp, onDismiss: {
+            pending = uninstallAfterSheet
+            uninstallAfterSheet = nil
+        }) { app in
+            AppDetailView(appID: app.id) { uninstallAfterSheet = $0 }
+                .environmentObject(tools)
+                .environmentObject(AppModel.shared)
+        }
         .confirmationDialog(
             pending.map { tr("Desinstalar o \($0.name)?", "Uninstall \($0.name)?", "¿Desinstalar \($0.name)?") } ?? "",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -176,80 +186,63 @@ struct UninstallerView: View {
 
 private struct AppRow: View {
     let app: Engine.InstalledApp
+    let open: () -> Void
     let uninstall: () -> Void
     @EnvironmentObject private var model: AppModel
-    @State private var expanded = false
+    @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.m) {
-                FileIcon(path: app.path, size: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(app.name).font(.body.weight(.medium)).lineLimit(1)
-                    Text(details)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: Space.s)
-                Text(Fmt.bytes(app.total))
-                    .font(.body.weight(.semibold))
-                    .monospacedDigit()
-                if app.running {
-                    Text(tr("Aberto", "Open", "Abierta"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .help(tr("Feche o app para desinstalar.", "Quit the app to uninstall it.",
-                                 "Cierra la app para desinstalarla."))
-                }
-                Button(tr("Desinstalar…", "Uninstall…", "Desinstalar…"), action: uninstall)
-                    .secondaryButton()
-                    .disabled(app.running)
+        HStack(spacing: Space.m) {
+            FileIcon(path: app.path, size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(details)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            if !app.leftovers.isEmpty {
-                DisclosureGroup(isExpanded: $expanded) {
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        ForEach(app.leftovers, id: \.path) { leftover in
-                            HStack {
-                                Text(Fmt.tildePath(leftover.path))
-                                    .font(.caption.monospaced())
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Text(Fmt.bytes(leftover.size))
-                                    .font(.caption)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                            .contextMenu {
-                                Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
-                                    model.revealInFinder(URL(fileURLWithPath: leftover.path))
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, Space.xs)
-                } label: {
-                    Text(tr("\(app.leftovers.count) itens na Biblioteca · \(Fmt.bytes(app.leftoverSize))",
-                            "\(app.leftovers.count) Library items · \(Fmt.bytes(app.leftoverSize))",
-                            "\(app.leftovers.count) elementos en la Biblioteca · \(Fmt.bytes(app.leftoverSize))"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.leading, 44)
+            Spacer(minLength: Space.s)
+            if app.running {
+                Text(tr("Aberto", "Open", "Abierta"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
+            Text(Fmt.bytes(app.total))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .opacity(hovering ? 1 : 0.6)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, Space.xs)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: tr("Abrir", "Open", "Abrir"), open)
         .contextMenu {
+            Button(tr("Abrir", "Open", "Abrir"), action: open)
             Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
                 model.revealInFinder(URL(fileURLWithPath: app.path))
             }
+            Divider()
+            Button(tr("Desinstalar…", "Uninstall…", "Desinstalar…"), action: uninstall)
+                .disabled(app.running)
         }
     }
 
+    /// Version, then how the space splits between cache and data, so the list says at a
+    /// glance which apps keep the most.
     private var details: String {
-        let version = app.version.map { tr("versão \($0)", "version \($0)", "versión \($0)") } ?? ""
-        return [version, Fmt.tildePath(app.path)].filter { !$0.isEmpty }.joined(separator: " · ")
+        let version = app.version.map { tr("versão \($0)", "version \($0)", "versión \($0)") }
+        let cache = (app.cacheSize ?? 0) > 0
+            ? tr("cache \(Fmt.bytes(app.cacheSize ?? 0))", "cache \(Fmt.bytes(app.cacheSize ?? 0))",
+                 "caché \(Fmt.bytes(app.cacheSize ?? 0))")
+            : nil
+        return [version, cache].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
