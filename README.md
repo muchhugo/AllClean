@@ -130,12 +130,14 @@ Each system has its own list of known places. The main ones:
 
 | Category | Mac | Windows | Linux |
 |---|---|---|---|
-| **System junk** | App caches, logs and temp files left untouched for days | Internet cache, shader caches (DirectX, NVIDIA, AMD), archived error reports and Discord, Slack and Spotify caches | Thumbnails, shader caches (Mesa, NVIDIA) and Discord, Slack and Spotify caches |
-| **Browsers** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi and Dia | Chrome, Edge, Brave, Opera and Vivaldi | Chrome, Chromium, Firefox, Brave, Edge, Opera and Vivaldi |
+| **System junk** | App caches, shared caches, logs, Quick Look thumbnails and temp files untouched for a day | Temp folders (yours and Windows'), thumbnail and internet caches, shader caches (DirectX, NVIDIA, AMD, Intel), error reports and caches of Electron apps, Steam and Spotify. To review: Prefetch, Windows Update downloads, crash dumps and update logs | Everything in `~/.cache`, your files in `/tmp` untouched for a day, thumbnails, shader caches (Mesa, NVIDIA) and caches of Electron apps and Steam. To review: `/var/tmp`, APT, DNF and pacman packages and crash reports |
+| **Browsers** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi and Dia, every profile | Chrome, Edge, Brave, Opera, Vivaldi and Firefox, every profile | Chrome, Chromium, Firefox, Brave, Edge, Opera and Vivaldi, every profile |
 | **AI tools** | Ollama, LM Studio, Hugging Face, PyTorch, Whisper, Cursor, Windsurf, Claude, ChatGPT, Claude Code and Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code and Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code and Codex |
 | **Removed apps** | Folders in `~/Library` from apps that are no longer installed | | |
 | **Developer** | Git worktrees, idle `node_modules`, Xcode DerivedData and caches for npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo and Go | Git worktrees, idle `node_modules` and caches for VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron and Playwright | Git worktrees, idle `node_modules` and caches for VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron and Playwright |
 | **Old files** | Forgotten `.dmg` and `.pkg` files in Downloads | Forgotten `.exe`, `.msi` and `.iso` files in Downloads | Forgotten `.deb`, `.rpm`, `.AppImage` and `.iso` files in Downloads |
+
+Places marked to review (like Windows Prefetch, which makes apps open slower for a few days) say why on the list, are never pre-checked and never join the one-click clean. Places only an administrator can change show a lock. Temp folders lose only what nothing touched for a day, and files in use are skipped.
 
 Browser bookmarks, passwords and history stay. So do worktrees with uncommitted changes and `node_modules` folders used in the last 60 days.
 

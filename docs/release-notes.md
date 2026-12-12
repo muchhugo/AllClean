@@ -34,6 +34,9 @@ New in 0.1.0:
 - Hover the chart to see what each part is, how much it takes and how many items it has.
 - App caches show the app's own icon, on Mac, Windows and Linux.
 - More places: caches of Electron apps and of App Store apps, and old Mail attachments.
+- Many more caches and temp files on every system, like CCleaner and BleachBit. Windows: your Temp folder and Windows' own, thumbnail cache, error reports, more shader caches and every browser profile; Prefetch, Windows Update downloads and crash dumps to review. Mac: shared caches, Quick Look thumbnails and the temp folder. Linux: everything in `~/.cache`, your old files in `/tmp`, and `/var/tmp` and APT, DNF and pacman packages to review.
+- Temp folders lose only what nothing touched for a day. Files in use or locked are skipped without an error, and the space shown is what cleaning really frees.
+- Places worth a look say why on the list and are never pre-checked or part of the one-click clean. Places that need an administrator show a lock on Windows and Linux.
 - Notifications when a scan, a search or a cleanup ends while AllClean is in the background.
 - Settings and Never delete in the sidebar, and the light or dark theme applied everywhere.
 - Tabbed Settings and an About screen.
@@ -92,6 +95,9 @@ Novidades da 0.1.0:
 - Passe o mouse no gráfico para ver o que é cada parte, quanto ocupa e quantos itens tem.
 - Os caches de apps aparecem com o ícone do próprio app, no Mac, no Windows e no Linux.
 - Mais lugares: caches de apps Electron e de apps da App Store, e anexos antigos do Mail.
+- Muito mais caches e temporários em todos os sistemas, como no CCleaner e no BleachBit. Windows: a sua pasta Temp e a do Windows, cache de miniaturas, relatórios de erro, mais caches de shader e todos os perfis dos navegadores; Prefetch, downloads do Windows Update e despejos de memória para revisar. Mac: caches compartilhados, miniaturas do Quick Look e a pasta temporária. Linux: tudo do `~/.cache`, seus arquivos antigos no `/tmp`, e `/var/tmp` e pacotes do APT, DNF e pacman para revisar.
+- Das pastas temporárias só sai o que ninguém mexeu há um dia. Arquivos em uso ou travados ficam, sem erro, e o espaço mostrado é o que a limpeza libera de verdade.
+- Lugares para revisar dizem o porquê na lista e nunca vêm marcados nem entram na limpeza de um clique. Lugares que pedem administrador aparecem com um cadeado no Windows e no Linux.
 - Avisos quando a análise, a busca ou a limpeza terminam com o AllClean em segundo plano.
 - Ajustes e Nunca apagar na barra lateral, e tema claro ou escuro aplicado em tudo.
 - Ajustes com abas, tela Sobre e total ao lado do notch.

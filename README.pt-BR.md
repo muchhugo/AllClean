@@ -130,12 +130,14 @@ Cada sistema tem a sua lista de lugares conhecidos. Os principais:
 
 | Categoria | Mac | Windows | Linux |
 |---|---|---|---|
-| **Lixo do sistema** | Caches de apps, logs e temporários parados há dias | Cache de internet, caches de shader (DirectX, NVIDIA, AMD), relatórios de erro arquivados e caches do Discord, Slack e Spotify | Miniaturas, caches de shader (Mesa, NVIDIA) e caches do Discord, Slack e Spotify |
-| **Navegadores** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi e Dia | Chrome, Edge, Brave, Opera e Vivaldi | Chrome, Chromium, Firefox, Brave, Edge, Opera e Vivaldi |
+| **Lixo do sistema** | Caches de apps, caches compartilhados, logs, miniaturas do Quick Look e temporários parados há um dia | Pastas Temp (a sua e a do Windows), caches de miniaturas e de internet, caches de shader (DirectX, NVIDIA, AMD, Intel), relatórios de erro e caches de apps Electron, Steam e Spotify. Para revisar: Prefetch, downloads do Windows Update, despejos de memória e logs de atualização | Tudo do `~/.cache`, seus arquivos no `/tmp` parados há um dia, miniaturas, caches de shader (Mesa, NVIDIA) e caches de apps Electron e Steam. Para revisar: `/var/tmp`, pacotes do APT, DNF e pacman e relatórios de falhas |
+| **Navegadores** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi e Dia, em todos os perfis | Chrome, Edge, Brave, Opera, Vivaldi e Firefox, em todos os perfis | Chrome, Chromium, Firefox, Brave, Edge, Opera e Vivaldi, em todos os perfis |
 | **Ferramentas de IA** | Ollama, LM Studio, Hugging Face, PyTorch, Whisper, Cursor, Windsurf, Claude, ChatGPT, Claude Code e Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code e Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code e Codex |
 | **Apps removidos** | Pastas em `~/Library` de apps que não estão mais instalados | | |
 | **Desenvolvimento** | Worktrees do git, `node_modules` parados, DerivedData do Xcode e caches de npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo e Go | Worktrees do git, `node_modules` parados e caches de VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron e Playwright | Worktrees do git, `node_modules` parados e caches de VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron e Playwright |
 | **Arquivos antigos** | `.dmg` e `.pkg` esquecidos em Downloads | `.exe`, `.msi` e `.iso` esquecidos em Downloads | `.deb`, `.rpm`, `.AppImage` e `.iso` esquecidos em Downloads |
+
+Os lugares para revisar (como o Prefetch do Windows, que deixa os apps mais lentos para abrir por alguns dias) dizem o porquê na lista, nunca vêm marcados e nunca entram na limpeza de um clique. Lugares que só um administrador pode mexer aparecem com um cadeado. Das pastas temporárias só sai o que ninguém mexeu há um dia, e arquivos em uso ficam.
 
 Favoritos, senhas e histórico dos navegadores ficam. Worktrees com mudanças não salvas e `node_modules` usados nos últimos 60 dias também.
 
