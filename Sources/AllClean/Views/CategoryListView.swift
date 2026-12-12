@@ -127,7 +127,7 @@ struct CategoryListView: View {
     @ViewBuilder
     private var actionBar: some View {
         if !all.isEmpty {
-            HStack(spacing: 16) {
+            HStack(spacing: Space.l) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Space.xs) {
                         Text(Fmt.bytes(chosenSize))
@@ -174,7 +174,7 @@ struct ItemRow: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.m) {
             Toggle("", isOn: Binding(
                 get: { model.isSelected(item) },
                 set: { model.setSelected(item, $0) }
