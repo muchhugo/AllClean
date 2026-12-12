@@ -93,13 +93,36 @@ If it doesn't open and mentions FUSE, install `libfuse2` (on Ubuntu 24.04 the pa
 
 The tray icon needs the AppIndicator library (`libayatana-appindicator3-1`) and, on GNOME, the AppIndicator extension. Without them the app works normally, just without the icon. Works on Linux x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
 
-### Check the download
+### First launch
 
-Each release comes with a `SHA256SUMS.txt`. Compare against it with:
+AllClean isn't signed with a paid Apple Developer ID or a Windows code signing certificate. Those cost money every year, and this is a free project. So the first time, your system warns that it doesn't know the developer. That warning is about the missing paid certificate, not about anything found in the file. To make sure the file is the one built here, see [Verify your download](#verify-your-download).
 
-- macOS: `shasum -a 256 AllClean-x.y.z-apple-silicon.dmg`
-- Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe`
-- Linux: `sha256sum AllClean-x.y.z-linux-amd64.deb`
+- **macOS:** on macOS 14, right-click **AllClean** in Applications and choose **Open**, then **Open** again. On macOS 15 and later, try to open it once and close the warning, then go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. The app has an ad-hoc signature with the hardened runtime on, so macOS still protects it from other programs injecting code.
+- **Windows:** if the blue SmartScreen window shows up, click **More info**, then **Run anyway**. SmartScreen warns about programs it hasn't seen many times yet.
+
+You do this once for each version you download.
+
+### Verify your download
+
+Each release comes with `SHA256SUMS.txt`, a list of the files and their SHA-256 checksums.
+
+1. **Checksum.** Compare the file you downloaded with the list:
+   - macOS: `grep apple-silicon SHA256SUMS.txt | shasum -a 256 -c` (or `intel` for an Intel Mac)
+   - Linux: `sha256sum -c SHA256SUMS.txt --ignore-missing`
+   - Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe` and compare the hash with the line in `SHA256SUMS.txt`.
+2. **Signature.** When the release has `.minisig` files, they are [minisign](https://jedisct1.github.io/minisign/) signatures made with the project's key. Checking `SHA256SUMS.txt` is enough, because it holds the checksum of every file. Install minisign (`brew install minisign`, `sudo apt install minisign`, or the Windows build from its site) and run:
+
+   ```bash
+   minisign -Vm SHA256SUMS.txt -P RWQ_TODO_PUBLIC_KEY
+   ```
+
+   The key above is AllClean's public key. <!-- TODO(Hugo): replace RWQ_TODO_PUBLIC_KEY here and in README.pt-BR.md with the second line of minisign.pub (see docs/signing.md). -->
+   It must say `Signature and comment signature verified`. You can also check one file directly, for example `minisign -Vm AllClean-x.y.z-linux-amd64.deb -P <key>`.
+3. **Provenance.** Once the repository is public, each release file also has a GitHub build attestation, which shows that it was built by this repository's workflow. With the [GitHub CLI](https://cli.github.com):
+
+   ```bash
+   gh attestation verify AllClean-x.y.z-linux-amd64.deb --repo muchhugo/AllClean
+   ```
 
 ## What it cleans
 

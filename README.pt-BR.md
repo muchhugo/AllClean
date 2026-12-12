@@ -93,13 +93,36 @@ Se ele não abrir e falar de FUSE, instale o `libfuse2` (no Ubuntu 24.04 o pacot
 
 O ícone na bandeja precisa da biblioteca AppIndicator (`libayatana-appindicator3-1`) e, no GNOME, da extensão AppIndicator. Sem elas, o app funciona normalmente, só sem o ícone. Funciona em Linux x86_64 com glibc 2.35 ou mais nova (Ubuntu 22.04, Debian 12, Fedora 36 e mais novos).
 
+### Primeira vez que abre
+
+O AllClean não é assinado com um Apple Developer ID pago nem com um certificado de assinatura de código do Windows. Os dois custam dinheiro todo ano, e este é um projeto gratuito. Por isso, na primeira vez, o sistema avisa que não conhece o desenvolvedor. O aviso é pela falta do certificado pago, não por algo que acharam no arquivo. Para ter certeza de que o arquivo é o que foi gerado aqui, veja [Conferir o download](#conferir-o-download).
+
+- **macOS:** no macOS 14, clique com o botão direito no **AllClean** em Aplicativos, escolha **Abrir** e depois **Abrir** de novo. No macOS 15 e mais novos, tente abrir uma vez, feche o aviso, vá em **Ajustes do Sistema › Privacidade e Segurança**, role até o fim e clique em **Abrir Mesmo Assim**. O app tem assinatura ad-hoc com o hardened runtime ligado, então o macOS continua protegendo ele contra programas que tentem injetar código.
+- **Windows:** se a tela azul do SmartScreen aparecer, clique em **Mais informações** e depois em **Executar assim mesmo**. O SmartScreen avisa de programas que ele ainda não viu muitas vezes.
+
+Isso é feito uma vez para cada versão baixada.
+
 ### Conferir o download
 
-Cada release traz um `SHA256SUMS.txt`. Compare com:
+Cada release traz um `SHA256SUMS.txt`, uma lista dos arquivos com o checksum SHA-256 de cada um.
 
-- macOS: `shasum -a 256 AllClean-x.y.z-apple-silicon.dmg`
-- Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe`
-- Linux: `sha256sum AllClean-x.y.z-linux-amd64.deb`
+1. **Checksum.** Compare o arquivo baixado com a lista:
+   - macOS: `grep apple-silicon SHA256SUMS.txt | shasum -a 256 -c` (ou `intel` para Mac com Intel)
+   - Linux: `sha256sum -c SHA256SUMS.txt --ignore-missing`
+   - Windows (PowerShell): `Get-FileHash AllClean-x.y.z-windows-x64-setup.exe` e compare o hash com a linha do `SHA256SUMS.txt`.
+2. **Assinatura.** Quando o release tem arquivos `.minisig`, eles são assinaturas do [minisign](https://jedisct1.github.io/minisign/) feitas com a chave do projeto. Basta conferir o `SHA256SUMS.txt`, porque ele tem o checksum de todos os arquivos. Instale o minisign (`brew install minisign`, `sudo apt install minisign` ou a versão de Windows do site dele) e rode:
+
+   ```bash
+   minisign -Vm SHA256SUMS.txt -P RWQ_TODO_PUBLIC_KEY
+   ```
+
+   A chave acima é a chave pública do AllClean. <!-- TODO(Hugo): trocar RWQ_TODO_PUBLIC_KEY aqui e no README.md pela segunda linha do minisign.pub (veja docs/signing.pt-BR.md). -->
+   Tem que aparecer `Signature and comment signature verified`. Dá pra conferir um arquivo direto também, por exemplo `minisign -Vm AllClean-x.y.z-linux-amd64.deb -P <chave>`.
+3. **Origem.** Quando o repositório for público, cada arquivo do release também terá uma atestação de build do GitHub, que mostra que ele foi gerado pelo workflow deste repositório. Com o [GitHub CLI](https://cli.github.com):
+
+   ```bash
+   gh attestation verify AllClean-x.y.z-linux-amd64.deb --repo muchhugo/AllClean
+   ```
 
 ## O que ele limpa
 
