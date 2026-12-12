@@ -90,7 +90,7 @@ struct FoundItem: Identifiable, Hashable {
 }
 
 enum Tool: String, CaseIterable, Identifiable, Hashable {
-    case uninstaller, largeFiles, diskMap, duplicates, trashes, loginItems
+    case uninstaller, largeFiles, diskMap, duplicates, trashes, loginItems, branches
 
     var id: String { rawValue }
 
@@ -102,6 +102,7 @@ enum Tool: String, CaseIterable, Identifiable, Hashable {
         case .duplicates: return tr("Duplicados", "Duplicates", "Duplicados")
         case .trashes: return tr("Lixeiras", "Trash bins", "Papeleras")
         case .loginItems: return tr("Itens de login", "Login items", "Elementos de inicio")
+        case .branches: return tr("Branches e worktrees", "Branches and worktrees", "Ramas y worktrees")
         }
     }
 
@@ -113,6 +114,7 @@ enum Tool: String, CaseIterable, Identifiable, Hashable {
         case .duplicates: return "doc.on.doc"
         case .trashes: return "xmark.bin"
         case .loginItems: return "power"
+        case .branches: return "arrow.triangle.branch"
         }
     }
 }

@@ -14,6 +14,7 @@ struct ToolPage: View {
         case .duplicates: DuplicatesView()
         case .trashes: TrashesView()
         case .loginItems: LoginItemsView()
+        case .branches: BranchesView()
         }
     }
 }
