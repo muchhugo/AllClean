@@ -104,6 +104,7 @@ impl Root {
     pub(super) fn confirm_view(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let question = match self.confirm? {
             Confirm::PermanentMode => permanent_mode_question(),
+            Confirm::EmptyTrashes => self.empty_trashes_question(),
             confirm => self.clean_question(confirm),
         };
         Some(self.dialog(question, theme, cx))
@@ -239,6 +240,67 @@ impl Root {
                 &format!("Mover {size} a la {}", trash_name()),
             ),
             permanent: false,
+        }
+    }
+
+    /// Emptying deletes for good, so the question says so plainly and wears the warning color.
+    fn empty_trashes_question(&self) -> Question {
+        let (bins, items, size) = self.trashes.chosen_total();
+        let size = i18n::bytes(size);
+        let things = i18n::count(
+            items as usize,
+            ("item", "itens"),
+            ("item", "items"),
+            ("elemento", "elementos"),
+        );
+        let one = bins == 1;
+        let name = self
+            .trashes
+            .chosen()
+            .next()
+            .map(|b| b.name.clone())
+            .unwrap_or_default();
+        Question {
+            title: if one {
+                tr(
+                    &format!("Esvaziar {name}?"),
+                    &format!("Empty {name}?"),
+                    &format!("¿Vaciar {name}?"),
+                )
+            } else {
+                tr(
+                    &format!("Esvaziar {bins} lixeiras?"),
+                    &format!("Empty {bins} trash bins?"),
+                    &format!("¿Vaciar {bins} papeleras?"),
+                )
+            },
+            message: tr(
+                &format!(
+                    "{things} {} para sempre. Depois de esvaziar, não dá para recuperar nada.",
+                    if items == 1 {
+                        "será apagado"
+                    } else {
+                        "serão apagados"
+                    }
+                ),
+                &format!(
+                    "{things} will be deleted forever. Once emptied, nothing can be recovered."
+                ),
+                &format!(
+                    "{things} {} para siempre. Después de vaciar, no se puede recuperar nada.",
+                    if items == 1 {
+                        "se borrará"
+                    } else {
+                        "se borrarán"
+                    }
+                ),
+            ),
+            action: tr(
+                &format!("Apagar {size} para sempre"),
+                &format!("Delete {size} forever"),
+                &format!("Borrar {size} para siempre"),
+            ),
+            permanent: true,
         }
     }
 

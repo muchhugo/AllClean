@@ -405,89 +405,103 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let permanent = self.settings.cleanup_mode.is_permanent();
-        div()
-            .absolute()
-            .bottom(px(space::L))
-            .left(px(space::XL))
-            .right(px(space::XL))
-            .child(
-                kit::floating(theme)
-                    .occlude()
-                    .pl(px(space::L))
-                    .pr(px(space::S))
-                    .py(px(space::S))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::L))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .id("selection-summary")
-                                    .role(Role::Status)
-                                    .aria_label(SharedString::from(summary.clone()))
-                                    .text_size(px(text_size::SECTION))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(summary),
-                            )
-                            .when_some(detail, |d, detail| {
-                                d.child(
-                                    div()
-                                        .text_size(px(text_size::CAPTION))
-                                        .text_color(theme.text_secondary)
-                                        .child(detail),
-                                )
-                            }),
-                    )
-                    .child(if self.trashing {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(space::S))
-                            .px(px(space::M))
-                            .child(crate::ui::orb::sweeping_brush("trash-brush", 22.0, theme))
-                            .child(if permanent {
-                                tr("Apagando…", "Deleting…", "Borrando…")
-                            } else {
-                                tr("Movendo…", "Moving…", "Moviendo…")
-                            })
-                            .into_any_element()
-                    } else {
-                        kit::button(
-                            "move-to-trash",
-                            if permanent {
-                                tr(
-                                    "Apagar para sempre…",
-                                    "Delete forever…",
-                                    "Borrar para siempre…",
-                                )
-                            } else {
-                                tr(
-                                    "Mover à Lixeira…",
-                                    &format!("Move to {}…", trash_name()),
-                                    &format!("Mover a la {}…", trash_name()),
-                                )
-                            },
-                            if permanent {
-                                Kind::Danger
-                            } else {
-                                Kind::Primary
-                            },
-                            enabled,
-                            theme,
-                        )
-                        .when(enabled, |b| {
-                            b.on_click(cx.listener(move |this, _, window, cx| {
-                                this.ask_confirm(confirm, window, cx)
-                            }))
-                        })
-                        .into_any_element()
-                    }),
+        let busy = self.trashing.then(|| {
+            if permanent {
+                tr("Apagando…", "Deleting…", "Borrando…")
+            } else {
+                tr("Movendo…", "Moving…", "Moviendo…")
+            }
+        });
+        let button = kit::button(
+            "move-to-trash",
+            if permanent {
+                tr(
+                    "Apagar para sempre…",
+                    "Delete forever…",
+                    "Borrar para siempre…",
+                )
+            } else {
+                tr(
+                    "Mover à Lixeira…",
+                    &format!("Move to {}…", trash_name()),
+                    &format!("Mover a la {}…", trash_name()),
+                )
+            },
+            if permanent {
+                Kind::Danger
+            } else {
+                Kind::Primary
+            },
+            enabled,
+            theme,
+        )
+        .when(enabled, |b| {
+            b.on_click(
+                cx.listener(move |this, _, window, cx| this.ask_confirm(confirm, window, cx)),
             )
+        });
+        floating_bar(summary, detail, busy, button.into_any_element(), theme)
     }
+}
+
+/// A bar floating at the bottom of a page: a count, a line under it and one action.
+/// While `busy` says what is happening, the brush sweeps in place of the action.
+pub(super) fn floating_bar(
+    summary: String,
+    detail: Option<String>,
+    busy: Option<String>,
+    action: AnyElement,
+    theme: &Theme,
+) -> impl IntoElement {
+    div()
+        .absolute()
+        .bottom(px(space::L))
+        .left(px(space::XL))
+        .right(px(space::XL))
+        .child(
+            kit::floating(theme)
+                .occlude()
+                .pl(px(space::L))
+                .pr(px(space::S))
+                .py(px(space::S))
+                .flex()
+                .items_center()
+                .gap(px(space::L))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .id("selection-summary")
+                                .role(Role::Status)
+                                .aria_label(SharedString::from(summary.clone()))
+                                .text_size(px(text_size::SECTION))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(summary),
+                        )
+                        .when_some(detail, |d, detail| {
+                            d.child(
+                                div()
+                                    .text_size(px(text_size::CAPTION))
+                                    .text_color(theme.text_secondary)
+                                    .child(detail),
+                            )
+                        }),
+                )
+                .child(match busy {
+                    Some(busy) => div()
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S))
+                        .px(px(space::M))
+                        .child(crate::ui::orb::sweeping_brush("trash-brush", 22.0, theme))
+                        .child(busy)
+                        .into_any_element(),
+                    None => action,
+                }),
+        )
 }

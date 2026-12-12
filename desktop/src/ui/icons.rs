@@ -28,6 +28,8 @@ pub enum Icon {
     Music,
     Package,
     Plus,
+    Recycle,
+    RotateCw,
     Search,
     Settings,
     Shield,
@@ -40,7 +42,7 @@ pub enum Icon {
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 35] = [
+pub const ALL: [Icon; 37] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::Archive,
@@ -67,6 +69,8 @@ pub const ALL: [Icon; 35] = [
     Icon::Music,
     Icon::Package,
     Icon::Plus,
+    Icon::Recycle,
+    Icon::RotateCw,
     Icon::Search,
     Icon::Settings,
     Icon::Shield,
@@ -107,6 +111,8 @@ impl Icon {
             Icon::Music => "icons/music.svg",
             Icon::Package => "icons/package.svg",
             Icon::Plus => "icons/plus.svg",
+            Icon::Recycle => "icons/recycle.svg",
+            Icon::RotateCw => "icons/rotate-cw.svg",
             Icon::Search => "icons/search.svg",
             Icon::Settings => "icons/settings.svg",
             Icon::Shield => "icons/shield.svg",

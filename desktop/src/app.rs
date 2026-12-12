@@ -27,6 +27,7 @@ use crate::theme::Theme;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
+use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
 use crate::update::{self, Outcome, Release};
 
@@ -50,6 +51,7 @@ pub enum Page {
     LargeFiles,
     DiskMap,
     Duplicates,
+    Trashes,
     Protection,
     Settings,
 }
@@ -83,11 +85,13 @@ pub enum Confirm {
     LargeFiles,
     DiskMap,
     Duplicates,
+    EmptyTrashes,
     PermanentMode,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Phase {
+    #[default]
     Idle,
     Loading,
     Loaded,
@@ -146,6 +150,7 @@ pub struct Root {
     pub large: LargeFiles,
     pub disk_map: DiskMap,
     pub dupes: Duplicates,
+    pub trashes: Trashes,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -251,6 +256,7 @@ impl Root {
             large: LargeFiles::default(),
             disk_map: DiskMap::default(),
             dupes: Duplicates::default(),
+            trashes: Trashes::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -384,9 +390,13 @@ impl Root {
 
     /// Reads what a tool page shows each time it opens, off the UI thread.
     fn load_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if matches!(page, Page::LargeFiles | Page::DiskMap | Page::Duplicates) {
-            self.refresh_disk();
-            self.refresh_volumes(cx);
+        match page {
+            Page::LargeFiles | Page::DiskMap | Page::Duplicates => {
+                self.refresh_disk();
+                self.refresh_volumes(cx);
+            }
+            Page::Trashes => self.load_trashes(cx),
+            _ => {}
         }
     }
 
@@ -545,6 +555,7 @@ impl Root {
     pub fn ask_confirm(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let count = match confirm {
             Confirm::PermanentMode => 1,
+            Confirm::EmptyTrashes => self.trashes.chosen_total().0,
             _ => self.clean_plan(confirm).count(),
         };
         if count > 0 && !self.trashing {
@@ -569,6 +580,7 @@ impl Root {
         window.focus(&self.focus, cx);
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
+            Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
             Confirm::Items | Confirm::LargeFiles | Confirm::DiskMap | Confirm::Duplicates => {
                 self.clean(confirm, cx)
             }
@@ -585,7 +597,7 @@ impl Root {
             Confirm::LargeFiles => self.large.plan(),
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
-            Confirm::PermanentMode => CleanPlan::default(),
+            Confirm::EmptyTrashes | Confirm::PermanentMode => CleanPlan::default(),
         }
     }
 
