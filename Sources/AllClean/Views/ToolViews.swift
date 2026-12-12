@@ -206,19 +206,31 @@ struct UninstallerView: View {
             titleVisibility: .visible,
             presenting: pending
         ) { app in
-            Button(Removal.confirmButton(size: app.total), role: .destructive) {
+            Button(Removal.confirmButton(size: app.size + tools.chosenLeftoverSize(of: app)), role: .destructive) {
                 tools.uninstall(app)
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: { app in
-            Text(Removal.isPermanent
-                 ? tr("O app e \(app.leftovers.count) itens da Biblioteca são apagados na hora, sem passar pela Lixeira. Não dá para desfazer.",
-                      "The app and \(app.leftovers.count) Library items are deleted right away, skipping the Trash. This can't be undone.",
-                      "La app y \(app.leftovers.count) elementos de la Biblioteca se borran al momento, sin pasar por la Papelera. No se puede deshacer.")
-                 : tr("O app e \(app.leftovers.count) itens da Biblioteca vão para a Lixeira. Você pode restaurá-los pelo Finder.",
-                      "The app and \(app.leftovers.count) Library items go to the Trash. You can restore them from the Finder.",
-                      "La app y \(app.leftovers.count) elementos de la Biblioteca van a la Papelera. Puedes restaurarlos desde el Finder."))
+            Text(uninstallMessage(app))
         }
+    }
+
+    /// What an uninstall takes: the app and its ticked items. Items found only by the app's
+    /// name stay unless they were ticked on its screen.
+    private func uninstallMessage(_ app: Engine.InstalledApp) -> String {
+        let count = tools.chosenLeftovers(of: app).count
+        let kept = app.leftovers.count - count
+        let main = Removal.isPermanent
+            ? tr("O app e \(count) itens que ele guarda são apagados na hora, sem passar pela Lixeira. Não dá para desfazer.",
+                 "The app and \(count) items it keeps are deleted right away, skipping the Trash. This can't be undone.",
+                 "La app y \(count) elementos que guarda se borran al momento, sin pasar por la Papelera. No se puede deshacer.")
+            : tr("O app e \(count) itens que ele guarda vão para a Lixeira. Você pode restaurá-los pelo Finder.",
+                 "The app and \(count) items it keeps go to the Trash. You can restore them from the Finder.",
+                 "La app y \(count) elementos que guarda van a la Papelera. Puedes restaurarlos desde el Finder.")
+        guard kept > 0 else { return main }
+        return main + " " + tr("\(kept) itens desmarcados ficam. Abra o app na lista para conferir.",
+                               "\(kept) unticked items stay. Open the app in the list to check them.",
+                               "\(kept) elementos sin marcar se quedan. Abre la app en la lista para revisarlos.")
     }
 }
 

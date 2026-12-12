@@ -99,6 +99,12 @@ enum Engine {
         var size: Int64
         /// "cache", "data", "settings" or "logs".
         var kind: String?
+        /// "bundleId" when it is named after the app's bundle id, "name" when it is only named
+        /// like the app. Missing from older engines, which matched by bundle id first.
+        var matchedBy: String?
+
+        /// Found only by the app's name, so it waits for the person to tick it.
+        var foundByName: Bool { matchedBy == "name" }
     }
 
     struct InstalledApp: Codable, Hashable, Identifiable {

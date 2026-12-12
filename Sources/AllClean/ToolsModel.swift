@@ -32,6 +32,11 @@ final class ToolsModel: ObservableObject {
     @Published var appFilter = AppFilter.all
     /// When each app was last opened, by path, for the apps Spotlight knows.
     @Published private(set) var lastOpened: [String: Date] = [:]
+    /// Leftovers found only by an app's name that the person ticked, by app path. They start
+    /// unticked, so nothing goes that the person hasn't looked at.
+    @Published private(set) var tickedByName: [String: Set<String>] = [:]
+    /// Leftovers named after the bundle id that the person unticked, by app path. They start ticked.
+    @Published private(set) var untickedByID: [String: Set<String>] = [:]
 
     enum AppFilter: Hashable { case all, suggested }
 
@@ -166,7 +171,7 @@ final class ToolsModel: ObservableObject {
         }
     }
 
-    /// Moves the app and its leftovers to the Trash. An open app is never moved.
+    /// Moves the app and its ticked leftovers to the Trash. An open app is never moved.
     func uninstall(_ app: Engine.InstalledApp) {
         guard !isRunning(app) else {
             AppModel.shared.toast = tr("Feche o \(app.name) antes de desinstalar.",
@@ -184,15 +189,19 @@ final class ToolsModel: ObservableObject {
         var freed: Int64 = appGone ? app.size : 0
         var notMoved = 0
         if appGone {
-            let rest = Engine.moveToTrash(app.leftovers.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
-                                          rules: rules, permanent: permanent)
-            let done = Set(rest.done)
-            freed += app.leftovers.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-            notMoved = rest.failed.count + (rest.refused?.count ?? 0)
+            let chosen = chosenLeftovers(of: app)
+            if !chosen.isEmpty {
+                let rest = Engine.moveToTrash(chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
+                                              rules: rules, permanent: permanent)
+                let done = Set(rest.done)
+                freed += chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
+                notMoved = rest.failed.count + (rest.refused?.count ?? 0)
+            }
         }
 
         if appGone {
             apps.removeAll { $0.id == app.id }
+            forgetChoices(of: app)
             AppModel.shared.toast = AppModel.trashMessage(freed: freed, notMoved: notMoved)
         } else {
             AppModel.shared.toast = tr(
@@ -225,8 +234,8 @@ final class ToolsModel: ObservableObject {
         }
         let chosen: [Engine.Leftover]
         switch kind {
-        case .cache: chosen = app.caches ?? []
-        case .data: chosen = app.leftovers
+        case .cache: chosen = chosenCaches(of: app)
+        case .data: chosen = chosenLeftovers(of: app)
         }
         guard !chosen.isEmpty else { return }
         clearing = app.id
@@ -245,6 +254,56 @@ final class ToolsModel: ObservableObject {
                 model.loadApps()
             }
         }
+    }
+
+    // MARK: - Which leftovers go
+
+    /// Whether a leftover goes with the app. Those named after its bundle id start ticked,
+    /// those found only by its name start unticked.
+    func isChosen(_ leftover: Engine.Leftover, of app: Engine.InstalledApp) -> Bool {
+        leftover.foundByName
+            ? tickedByName[app.id, default: []].contains(leftover.path)
+            : !untickedByID[app.id, default: []].contains(leftover.path)
+    }
+
+    func setChosen(_ chosen: Bool, _ leftover: Engine.Leftover, of app: Engine.InstalledApp) {
+        if leftover.foundByName {
+            Self.mark(leftover.path, in: &tickedByName, for: app.id, to: chosen)
+        } else {
+            Self.mark(leftover.path, in: &untickedByID, for: app.id, to: !chosen)
+        }
+    }
+
+    /// The leftovers that go when the app is uninstalled or its data is cleared.
+    func chosenLeftovers(of app: Engine.InstalledApp) -> [Engine.Leftover] {
+        app.leftovers.filter { isChosen($0, of: app) }
+    }
+
+    func chosenLeftoverSize(of app: Engine.InstalledApp) -> Int64 {
+        chosenLeftovers(of: app).reduce(Int64(0)) { $0 + $1.size }
+    }
+
+    /// The caches that go with "Clear cache": the ones whose leftover is ticked.
+    func chosenCaches(of app: Engine.InstalledApp) -> [Engine.Leftover] {
+        (app.caches ?? []).filter { cache in
+            let holder = app.leftovers.first { cache.path == $0.path || cache.path.hasPrefix($0.path + "/") }
+            return holder.map { isChosen($0, of: app) } ?? !cache.foundByName
+        }
+    }
+
+    func chosenCacheSize(of app: Engine.InstalledApp) -> Int64 {
+        chosenCaches(of: app).reduce(Int64(0)) { $0 + $1.size }
+    }
+
+    private func forgetChoices(of app: Engine.InstalledApp) {
+        tickedByName[app.id] = nil
+        untickedByID[app.id] = nil
+    }
+
+    private static func mark(_ path: String, in map: inout [String: Set<String>], for appID: String, to member: Bool) {
+        var paths = map[appID, default: []]
+        if member { paths.insert(path) } else { paths.remove(path) }
+        map[appID] = paths.isEmpty ? nil : paths
     }
 
     /// Removes the chosen large files, to the Trash or for good as Settings say, off the main thread.

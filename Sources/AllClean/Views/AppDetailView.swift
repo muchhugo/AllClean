@@ -4,6 +4,8 @@ import SwiftUI
 /// the app, its cache and its data, with a way to clear each one apart.
 /// Clearing the cache is the light step. Clearing the data is the strong one, so it says what
 /// goes and asks first. Everything goes to the Trash and the Protection rules still apply.
+/// Each file the app keeps has a tick. Files found only by the app's name start unticked and
+/// say so, so nothing goes that the person hasn't looked at.
 struct AppDetailView: View {
     let appID: String
     /// Asks the page to confirm an uninstall once this sheet is closed.
@@ -97,6 +99,9 @@ struct AppDetailView: View {
         let busy = tools.clearing == app.id
         let blocked = app.running || tools.clearing != nil
         let cache = app.cacheSize ?? 0
+        let chosenCache = tools.chosenCacheSize(of: app)
+        let chosenData = tools.chosenLeftovers(of: app)
+        let hasNameMatches = app.leftovers.contains(where: \.foundByName)
         return VStack(alignment: .leading, spacing: Space.m) {
             if app.running {
                 Label(tr("Feche o \(app.name) para limpar ou desinstalar.",
@@ -110,24 +115,32 @@ struct AppDetailView: View {
                       detail: tr("Arquivos temporários. O app cria de novo quando precisar. Logins e ajustes ficam.",
                                  "Temporary files. The app makes them again when it needs them. Logins and settings stay.",
                                  "Archivos temporales. La app los vuelve a crear cuando los necesite. Las sesiones y los ajustes se quedan."),
-                      button: cache > 0 ? Fmt.bytes(cache) : tr("Vazio", "Empty", "Vacío")) {
+                      button: Self.cacheButton(total: cache, chosen: chosenCache)) {
                 asking = .cache
             }
-            .disabled(blocked || cache == 0)
+            .disabled(blocked || chosenCache == 0)
 
             ActionRow(title: tr("Apagar dados", "Clear data", "Borrar datos"),
-                      detail: tr("Logins, ajustes e tudo o que ele guarda. O app volta a ser como recém-instalado.",
-                                 "Logins, settings and everything it keeps. The app goes back to how it was when first installed.",
-                                 "Sesiones, ajustes y todo lo que guarda. La app vuelve a estar como recién instalada."),
+                      detail: hasNameMatches
+                          ? tr("Logins, ajustes e os itens marcados na lista abaixo.",
+                               "Logins, settings and the items ticked in the list below.",
+                               "Sesiones, ajustes y los elementos marcados en la lista de abajo.")
+                          : tr("Logins, ajustes e tudo o que ele guarda. O app volta a ser como recém-instalado.",
+                               "Logins, settings and everything it keeps. The app goes back to how it was when first installed.",
+                               "Sesiones, ajustes y todo lo que guarda. La app vuelve a estar como recién instalada."),
                       button: tr("Apagar…", "Clear…", "Borrar…"), destructive: true) {
                 asking = .data
             }
-            .disabled(blocked || app.leftovers.isEmpty)
+            .disabled(blocked || chosenData.isEmpty)
 
             ActionRow(title: tr("Desinstalar", "Uninstall", "Desinstalar"),
-                      detail: tr("O app e tudo o que ele deixa na Biblioteca.",
-                                 "The app and everything it leaves in your Library.",
-                                 "La app y todo lo que deja en tu Biblioteca."),
+                      detail: hasNameMatches
+                          ? tr("O app e os itens marcados na lista abaixo.",
+                               "The app and the items ticked in the list below.",
+                               "La app y los elementos marcados en la lista de abajo.")
+                          : tr("O app e tudo o que ele deixa na Biblioteca.",
+                               "The app and everything it leaves in your Library.",
+                               "La app y todo lo que deja en tu Biblioteca."),
                       button: tr("Desinstalar…", "Uninstall…", "Desinstalar…"), destructive: true) {
                 uninstall(app)
                 dismiss()
@@ -150,36 +163,59 @@ struct AppDetailView: View {
     @ViewBuilder
     private func files(_ app: Engine.InstalledApp) -> some View {
         if !app.leftovers.isEmpty {
-            DisclosureGroup(isExpanded: $showFiles) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    ForEach(app.leftovers, id: \.path) { leftover in
-                        HStack(spacing: Space.s) {
-                            Text(Fmt.tildePath(leftover.path))
-                                .font(.caption.monospaced())
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: Space.s)
-                            Text(Fmt.bytes(leftover.size))
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        .contextMenu {
-                            Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
-                                model.revealInFinder(URL(fileURLWithPath: leftover.path))
-                            }
+            let blocked = app.running || tools.clearing != nil
+            let chosen = tools.chosenLeftoverSize(of: app)
+            VStack(alignment: .leading, spacing: Space.s) {
+                if app.leftovers.contains(where: \.foundByName) {
+                    Label(tr("Alguns itens foram achados pelo nome do app. Eles começam desmarcados: confira e marque os que quer remover.",
+                             "Some items were found by the app's name. They start unticked: check them and tick the ones to remove.",
+                             "Algunos elementos se encontraron por el nombre de la app. Empiezan sin marcar: revísalos y marca los que quieras borrar."),
+                          systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                DisclosureGroup(isExpanded: $showFiles) {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        ForEach(app.leftovers, id: \.path) { leftover in
+                            LeftoverRow(leftover: leftover,
+                                        chosen: Binding(get: { tools.isChosen(leftover, of: app) },
+                                                        set: { tools.setChosen($0, leftover, of: app) }))
+                                .disabled(blocked)
+                                .contextMenu {
+                                    Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
+                                        model.revealInFinder(URL(fileURLWithPath: leftover.path))
+                                    }
+                                }
                         }
                     }
-                }
-                .padding(.top, Space.xs)
-            } label: {
-                Text(tr("Ver os \(app.leftovers.count) itens na Biblioteca",
-                        "See the \(app.leftovers.count) Library items",
-                        "Ver los \(app.leftovers.count) elementos de la Biblioteca"))
+                    .padding(.top, Space.xs)
+                } label: {
+                    HStack(spacing: Space.s) {
+                        Text(tr("Ver os \(app.leftovers.count) itens que ele guarda",
+                                "See the \(app.leftovers.count) items it keeps",
+                                "Ver los \(app.leftovers.count) elementos que guarda"))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: Space.s)
+                        Text(tr("\(Fmt.bytes(chosen)) marcados", "\(Fmt.bytes(chosen)) ticked",
+                                "\(Fmt.bytes(chosen)) marcados"))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                }
+            }
+            .onAppear {
+                // Items waiting for a tick are shown, so the person sees what stays.
+                if app.leftovers.contains(where: \.foundByName) { showFiles = true }
             }
         }
+    }
+
+    /// The cache button's label: what a clear takes now, or why it takes nothing.
+    private static func cacheButton(total: Int64, chosen: Int64) -> String {
+        if chosen > 0 { return Fmt.bytes(chosen) }
+        return total > 0 ? tr("Nada marcado", "Nothing ticked", "Nada marcado") : tr("Vazio", "Empty", "Vacío")
     }
 
     /// When Spotlight last saw the app open, like "Aberto pela última vez em 12 de mar. de 2026".
@@ -201,7 +237,7 @@ struct AppDetailView: View {
     }
 
     private func confirmLabel(_ kind: ToolsModel.ClearKind, _ app: Engine.InstalledApp) -> String {
-        let size = kind == .cache ? (app.cacheSize ?? 0) : app.leftoverSize
+        let size = kind == .cache ? tools.chosenCacheSize(of: app) : tools.chosenLeftoverSize(of: app)
         return Removal.confirmButton(size: size)
     }
 
@@ -282,6 +318,37 @@ private struct StorageSummary: View {
         }
         .padding(Space.l)
         .panel()
+    }
+}
+
+/// One file the app keeps, with its tick. A file found only by the app's name says so.
+private struct LeftoverRow: View {
+    let leftover: Engine.Leftover
+    @Binding var chosen: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Toggle(isOn: $chosen) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Fmt.tildePath(leftover.path))
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if leftover.foundByName {
+                        Text(tr("Encontrado pelo nome do app", "Found by the app's name",
+                                "Encontrado por el nombre de la app"))
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .toggleStyle(.checkbox)
+            Spacer(minLength: Space.s)
+            Text(Fmt.bytes(leftover.size))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
