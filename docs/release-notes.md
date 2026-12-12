@@ -1,6 +1,20 @@
 AllClean now runs on Mac, Windows and Linux, with the same engine and the same look.
 
 New in 0.1.0:
+- Choose what cleaning does: move to the Trash (the default) or delete for good. Deleting for good asks first, and Never delete still applies.
+- Disk map: see which folders take the most space, zoom in and clean from there.
+- Duplicate files: find copies with the same contents and pick which ones go. The original is never picked for you.
+- Large files, redone: choose the disk, how long a file went unused and its kind.
+- Pick another disk for large files, the disk map and duplicates.
+- Trash bins: see and empty the Trash of each disk.
+- Login items: see what opens with the computer and turn items off or back on.
+- Old git branches and worktrees for people who code with AI: only merged branches can be deleted, and the current branch and unsaved work are never touched.
+- Leftovers of removed apps on Windows and Linux too.
+- A short tour the first time AllClean opens, and an entrance animation.
+- Open AllClean when the computer starts, on Mac, Windows and Linux. The Windows installer also asks about the Start menu and starting with Windows.
+- Settings sit at the bottom of the sidebar on every system.
+- Version, author, copyright and license in the app's details on every system.
+- Safer git: AllClean never runs a repository's hooks, filters or other commands while it looks at your projects.
 - Windows and Linux version, with the Mac's screens and a system tray icon.
 - Known places for each system: browsers, AI tools, developer caches, shader caches and forgotten installers in Downloads.
 - App uninstaller on the Mac that also takes the files an app leaves in `~/Library`.
@@ -28,7 +42,7 @@ Which one to download:
 - Ubuntu, Debian and similar: `AllClean-*-linux-amd64.deb`, with `sudo apt install ./AllClean-*-linux-amd64.deb`.
 - Other distributions: `AllClean-*-x86_64.AppImage`. Make it executable and run it.
 
-To check the download, compare with `SHA256SUMS.txt` (`shasum -a 256` on Mac, `Get-FileHash` on Windows, `sha256sum` on Linux).
+To check the download, compare with `SHA256SUMS.txt` (`shasum -a 256` on Mac, `Get-FileHash` on Windows, `sha256sum` on Linux). When a file has a `.minisig` next to it, you can also check its signature with minisign and the public key in the README.
 
 ---
 
@@ -37,6 +51,20 @@ To check the download, compare with `SHA256SUMS.txt` (`shasum -a 256` on Mac, `G
 Agora o AllClean roda no Mac, no Windows e no Linux, com o mesmo motor e o mesmo visual.
 
 Novidades da 0.1.0:
+- Escolha o que a limpeza faz: mandar para a Lixeira (o padrão) ou apagar para sempre. Apagar para sempre pede confirmação, e o Nunca apagar continua valendo.
+- Mapa do disco: veja quais pastas ocupam mais, entre nelas e limpe dali.
+- Arquivos duplicados: ache cópias com o mesmo conteúdo e escolha quais saem. O original nunca vem marcado.
+- Arquivos grandes refeito: escolha o disco, há quanto tempo o arquivo está sem uso e o tipo.
+- Outro disco em arquivos grandes, no mapa do disco e nos duplicados.
+- Lixeiras: veja e esvazie a Lixeira de cada disco.
+- Itens de login: veja o que abre junto com o computador e desligue ou ligue de novo.
+- Branches e worktrees antigos do git, para quem programa com IA: só branches já mescladas podem ser apagadas, e a branch atual e o trabalho não salvo nunca são tocados.
+- Restos de apps removidos também no Windows e no Linux.
+- Um tour curto na primeira vez que o AllClean abre, e uma animação de entrada.
+- Abrir o AllClean quando o computador liga, no Mac, no Windows e no Linux. O instalador do Windows também pergunta sobre o menu Iniciar e iniciar com o Windows.
+- Ajustes no rodapé da barra lateral em todos os sistemas.
+- Versão, autor, copyright e licença nos detalhes do app em todos os sistemas.
+- Git mais seguro: o AllClean nunca roda hooks, filtros ou outros comandos de um repositório enquanto olha seus projetos.
 - Versão para Windows e Linux, com as mesmas telas do Mac e um ícone na bandeja do sistema.
 - Lugares conhecidos de cada sistema: navegadores, ferramentas de IA, caches de desenvolvimento, caches de shader e instaladores esquecidos em Downloads.
 - Desinstalador de apps no Mac, que leva junto os arquivos que o app deixa em `~/Library`.
@@ -56,4 +84,4 @@ Novidades da 0.1.0:
 - Corrigido o travamento e o crash ao abrir no Mac.
 - O motor confere cada item antes de mover para a Lixeira.
 
-Qual baixar: `apple-silicon.dmg` para Mac com M1 ou mais novo, `intel.dmg` para Mac com Intel, `windows-x64-setup.exe` para Windows 10 ou 11, `.deb` para Ubuntu e Debian e `.AppImage` para outras distribuições. No Mac, se aparecer o aviso de desenvolvedor, vá em Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim. No Windows, se o SmartScreen aparecer, clique em Mais informações › Executar assim mesmo.
+Qual baixar: `apple-silicon.dmg` para Mac com M1 ou mais novo, `intel.dmg` para Mac com Intel, `windows-x64-setup.exe` para Windows 10 ou 11, `.deb` para Ubuntu e Debian e `.AppImage` para outras distribuições. No Mac, se aparecer o aviso de desenvolvedor, vá em Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim. No Windows, se o SmartScreen aparecer, clique em Mais informações › Executar assim mesmo. Para conferir o download, compare com o `SHA256SUMS.txt`; quando houver um `.minisig` ao lado do arquivo, dá para conferir a assinatura com o minisign e a chave pública do README.
