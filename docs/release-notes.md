@@ -9,6 +9,7 @@ New in 0.1.0:
 - Quick, full or custom scan on the Mac. The quick one takes seconds; the full one, the default, shows the same first results just as fast and fills in the rest after. Scan and ⌘R repeat the last one you picked.
 - The AllClean icon and name at the top of the Mac sidebar.
 - Uninstall suggestions on the Mac: apps you haven't opened in over 6 months or that keep more than 1 GB of cache, each with its reason. Nothing is picked for you.
+- The Mac uninstaller finds more of what an app keeps, like Revo Uninstaller: folders named like the app (the Minecraft Launcher's game folder, for one), group containers, launch agents and folders like `~/.minecraft`. What it finds only by the name starts unticked, and nothing two apps could share is offered.
 - Click anywhere on a row to tick it.
 - Large files, redone: choose the disk, how long a file went unused and its kind.
 - Pick another disk for large files, the disk map and duplicates.
@@ -66,6 +67,7 @@ Novidades da 0.1.0:
 - Análise rápida, completa ou personalizada no Mac. A rápida leva segundos; a completa, que é o padrão, mostra os primeiros resultados tão rápido quanto e completa o resto depois. Analisar e ⌘R repetem a última que você escolheu.
 - O ícone e o nome do AllClean no topo da barra lateral do Mac.
 - Sugestões no desinstalador do Mac: apps que você não abre há mais de 6 meses ou que guardam mais de 1 GB de cache, cada um com o motivo. Nada vem marcado.
+- O desinstalador do Mac acha mais do que o app guarda, como o Revo Uninstaller: pastas com o nome do app (a pasta do jogo do Minecraft Launcher, por exemplo), group containers, launch agents e pastas como `~/.minecraft`. O que ele acha só pelo nome vem desmarcado, e nada que dois apps possam dividir é oferecido.
 - Clique em qualquer parte da linha para marcar o item.
 - Arquivos grandes refeito: escolha o disco, há quanto tempo o arquivo está sem uso e o tipo.
 - Outro disco em arquivos grandes, no mapa do disco e nos duplicados.

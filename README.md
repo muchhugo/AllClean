@@ -143,7 +143,7 @@ Browser bookmarks, passwords and history stay. So do worktrees with uncommitted 
 
 - **Quick, full or custom scan** (Mac only): the quick scan looks at caches and junk in seconds. The full one, the default, then also looks for large files, duplicates, apps worth removing and old git branches, and each shows up under **Cleanup** with its size. None of them is ever pre-checked.
 - **Large files** (all systems): finds files from 100 MB up to 5 GB in your home folder, with type and age, so you pick what goes.
-- **Uninstall apps** (Mac only): lists installed apps with their size and the files each one leaves in `~/Library`. The app goes to the Trash first, and its files only follow if the app was moved. Apps that are open can't be uninstalled.
+- **Uninstall apps** (Mac only): lists installed apps with their size and the files each one leaves in `~/Library` and in home folders like `~/.minecraft`. Files named after the app's bundle id come ticked; files found only by the app's name start unticked, and anything two apps could share is never offered. The app goes to the Trash first, and its files only follow if the app was moved. Apps that are open can't be uninstalled.
 
 ## How it keeps you safe
 
