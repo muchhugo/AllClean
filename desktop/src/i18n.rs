@@ -95,8 +95,17 @@ pub fn selected(count: usize) -> String {
     }
 }
 
+/// "Sem uso há 3 meses", or plain words for today and one day, where counting reads oddly.
 pub fn age(days: i64) -> String {
-    lang().age(days)
+    match days {
+        ..=0 => tr("Usado hoje", "Used today", "Usado hoy"),
+        1 => tr(
+            "Sem uso há 1 dia",
+            "Unused for 1 day",
+            "Sin usar desde hace 1 día",
+        ),
+        _ => lang().age(days),
+    }
 }
 
 /// "5 minutes ago", "há 5 minutos", "hace 5 minutos".
@@ -216,6 +225,15 @@ mod tests {
         assert_eq!(selected(1), "1 selecionado");
         set_lang(None);
         assert_eq!(lang(), system());
+    }
+
+    #[test]
+    fn recent_ages_never_count_zero_or_one_in_plural() {
+        for days in [0, 1] {
+            let text = age(days);
+            assert!(!text.contains(" 0 ") && !text.contains("1 dias"), "{text}");
+            assert!(!text.contains("1 days") && !text.contains("1 días"), "{text}");
+        }
     }
 
     #[test]
