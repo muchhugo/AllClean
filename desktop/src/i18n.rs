@@ -137,12 +137,16 @@ pub fn relative(when: SystemTime) -> String {
 
 /// "Jan 5, 2027" style date for notes on rules.
 pub fn today() -> String {
-    let days = SystemTime::now()
+    let secs = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs() as i64
-        / 86_400;
-    let (y, m, d) = civil(days);
+        .as_secs_f64();
+    date(secs)
+}
+
+/// The day of a moment given in seconds since 1970, like "5 de jan de 2027" or "Jan 5, 2027".
+pub fn date(secs: f64) -> String {
+    let (y, m, d) = civil((secs / 86_400.0).floor() as i64);
     const PT: [&str; 12] = [
         "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez",
     ];
@@ -177,6 +181,13 @@ fn civil(days: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_name_the_day_month_and_year() {
+        // 2024-01-01 at noon.
+        let text = date(19_723.0 * 86_400.0 + 43_200.0);
+        assert!(text.contains("2024") && text.contains('1'), "{text}");
+    }
 
     #[test]
     fn civil_dates() {

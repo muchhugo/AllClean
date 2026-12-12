@@ -610,3 +610,18 @@ pub fn lock_badge(key: &str, theme: &Theme) -> Stateful<Div> {
         .flex_none()
         .child(icon(Icon::Lock, 14.0, theme.text_secondary))
 }
+
+/// A small word in a soft pill of its color, like "manter" or "com mudanças".
+pub fn tag(text: impl Into<SharedString>, tint: Hsla) -> Div {
+    div()
+        .flex_none()
+        .px(px(space::S - 1.0))
+        .py(px(1.0))
+        .rounded_full()
+        .bg(tint.opacity(0.12))
+        .text_size(px(text_size::CAPTION))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(tint)
+        .whitespace_nowrap()
+        .child(text.into())
+}

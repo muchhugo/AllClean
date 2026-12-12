@@ -114,7 +114,7 @@ impl Root {
         let plan = self.clean_plan(confirm);
         let (count, size) = (plan.count(), plan.size());
         let size = i18n::bytes(size);
-        let files = confirm == Confirm::LargeFiles;
+        let files = matches!(confirm, Confirm::LargeFiles | Confirm::Duplicates);
         let what = if files {
             i18n::count(
                 count,

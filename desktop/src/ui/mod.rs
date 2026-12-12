@@ -5,6 +5,7 @@ mod category;
 mod chart;
 mod disk_map;
 mod disk_picker;
+mod duplicates;
 pub mod entrance;
 pub mod icons;
 pub mod kit;
@@ -57,6 +58,7 @@ impl Render for Root {
             Page::Category(category) => self.category_page(category, &theme, cx).into_any_element(),
             Page::LargeFiles => self.large_files_page(&theme, cx).into_any_element(),
             Page::DiskMap => self.disk_map_page(&theme, cx).into_any_element(),
+            Page::Duplicates => self.duplicates_page(&theme, cx).into_any_element(),
             Page::Protection => self.protection_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
@@ -83,6 +85,8 @@ impl Render for Root {
                     this.cancel_scan(cx);
                 } else if this.page == Page::DiskMap {
                     this.cancel_map(cx);
+                } else if this.page == Page::Duplicates {
+                    this.cancel_dupes(cx);
                 }
             }))
             .size_full()
@@ -205,6 +209,15 @@ impl Root {
                 Page::DiskMap,
                 Icon::LayoutDashboard,
                 tr("Mapa do disco", "Disk map", "Mapa del disco"),
+                0,
+                theme,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-duplicates",
+                Page::Duplicates,
+                Icon::Copy,
+                tr("Duplicados", "Duplicates", "Duplicados"),
                 0,
                 theme,
                 cx,

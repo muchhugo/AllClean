@@ -25,6 +25,7 @@ use crate::settings::{Appearance, CleanupMode, Language, Settings};
 use crate::system;
 use crate::theme::Theme;
 use crate::tools::disk_map::DiskMap;
+use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
 use crate::tray::{self, Tray};
 use crate::update::{self, Outcome, Release};
@@ -48,6 +49,7 @@ pub enum Page {
     Category(Category),
     LargeFiles,
     DiskMap,
+    Duplicates,
     Protection,
     Settings,
 }
@@ -80,6 +82,7 @@ pub enum Confirm {
     Items,
     LargeFiles,
     DiskMap,
+    Duplicates,
     PermanentMode,
 }
 
@@ -142,6 +145,7 @@ pub struct Root {
 
     pub large: LargeFiles,
     pub disk_map: DiskMap,
+    pub dupes: Duplicates,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -246,6 +250,7 @@ impl Root {
             list_scroll: UniformListScrollHandle::new(),
             large: LargeFiles::default(),
             disk_map: DiskMap::default(),
+            dupes: Duplicates::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -379,7 +384,7 @@ impl Root {
 
     /// Reads what a tool page shows each time it opens, off the UI thread.
     fn load_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if matches!(page, Page::LargeFiles | Page::DiskMap) {
+        if matches!(page, Page::LargeFiles | Page::DiskMap | Page::Duplicates) {
             self.refresh_disk();
             self.refresh_volumes(cx);
         }
@@ -564,7 +569,9 @@ impl Root {
         window.focus(&self.focus, cx);
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
-            Confirm::Items | Confirm::LargeFiles | Confirm::DiskMap => self.clean(confirm, cx),
+            Confirm::Items | Confirm::LargeFiles | Confirm::DiskMap | Confirm::Duplicates => {
+                self.clean(confirm, cx)
+            }
         }
     }
 
@@ -577,6 +584,7 @@ impl Root {
             },
             Confirm::LargeFiles => self.large.plan(),
             Confirm::DiskMap => self.disk_map.plan(),
+            Confirm::Duplicates => self.dupes.plan(),
             Confirm::PermanentMode => CleanPlan::default(),
         }
     }
@@ -652,6 +660,7 @@ impl Root {
         self.selected.retain(|p| !done.contains(p));
         self.large.forget(done);
         self.disk_map.forget(done);
+        self.dupes.forget(done);
     }
 
     // Never delete

@@ -58,6 +58,9 @@ impl Root {
         if !is_offered(&self.disk_map.place, &self.volumes) {
             self.disk_map.place = None;
         }
+        if !is_offered(&self.dupes.place, &self.volumes) {
+            self.dupes.place = None;
+        }
     }
 }
 
