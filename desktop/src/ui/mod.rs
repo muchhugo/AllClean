@@ -12,6 +12,7 @@ mod overlays;
 mod overview;
 mod protection;
 mod settings_page;
+pub mod tour;
 
 use gpui::{
     App, Context, Decorations, FontWeight, IntoElement, KeyBinding, Render, Role, SharedString,
@@ -72,6 +73,8 @@ impl Render for Root {
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.confirm.is_some() {
                     this.dismiss_confirm(window, cx);
+                } else if this.tour.is_some() {
+                    this.finish_tour(window, cx);
                 } else if this.scanning {
                     this.cancel_scan(cx);
                 }
@@ -116,6 +119,7 @@ impl Render for Root {
                     ),
             )
             .children(self.toast_view(&theme))
+            .children(self.tour_view(&theme, pose, cx))
             .children(self.confirm_view(&theme, cx))
             .when(client_frame, |d| d.children(overlays::resize_edges()))
     }

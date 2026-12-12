@@ -128,7 +128,7 @@ pub fn show_window(cx: &mut App) {
         let main = cx.global_mut::<Main>();
         main.window = Some(window.window_handle());
         main._appearance = Some(subscription);
-        let focus = root.read(cx).focus.clone();
+        let focus = root.read(cx).first_focus();
         window.focus(&focus, cx);
         root.update(cx, |root, cx| root.play_entrance(cx));
         root

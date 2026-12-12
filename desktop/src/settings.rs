@@ -128,6 +128,8 @@ pub struct Settings {
     pub show_tray: bool,
     pub check_for_updates: bool,
     pub cleanup_mode: CleanupMode,
+    /// The first-launch presentation was seen or skipped.
+    pub onboarding_done: bool,
 }
 
 impl Default for Settings {
@@ -143,6 +145,7 @@ impl Default for Settings {
             show_tray: true,
             check_for_updates: true,
             cleanup_mode: CleanupMode::Trash,
+            onboarding_done: false,
         }
     }
 }
@@ -333,6 +336,14 @@ mod tests {
         assert!(s.cleanup_mode.is_permanent());
         let saved = serde_json::to_string(&s).unwrap();
         assert!(saved.contains(r#""cleanupMode":"permanent""#));
+    }
+
+    #[test]
+    fn the_presentation_shows_until_it_is_seen() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!s.onboarding_done);
+        let s: Settings = serde_json::from_str(r#"{"onboardingDone": true}"#).unwrap();
+        assert!(s.onboarding_done);
     }
 
     #[test]

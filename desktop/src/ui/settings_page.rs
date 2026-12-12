@@ -469,17 +469,37 @@ impl Root {
                 "Hecho por Hugo Masuk",
             )))
             .child(
-                div().pt(px(space::S)).flex().gap(px(space::S)).child(
-                    kit::button(
-                        "open-repo",
-                        "github.com/muchhugo/AllClean",
-                        Kind::Secondary,
-                        true,
-                        theme,
+                div()
+                    .pt(px(space::S))
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap(px(space::S))
+                    .child(
+                        kit::button(
+                            "open-repo",
+                            "github.com/muchhugo/AllClean",
+                            Kind::Secondary,
+                            true,
+                            theme,
+                        )
+                        .role(Role::Link)
+                        .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_PAGE))),
                     )
-                    .role(Role::Link)
-                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_PAGE))),
-                ),
+                    .child(
+                        kit::button(
+                            "show-tour",
+                            tr(
+                                "Ver apresentação de novo",
+                                "See the tour again",
+                                "Ver la presentación otra vez",
+                            ),
+                            Kind::Secondary,
+                            true,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.show_tour(window, cx))),
+                    ),
             )
             .child(kit::footnote(
                 tr("Licença MIT", "MIT License", "Licencia MIT"),

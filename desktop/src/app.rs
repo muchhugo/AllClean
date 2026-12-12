@@ -148,6 +148,9 @@ pub struct Root {
     tray: Option<Tray>,
     /// Counts icons shown, so a stale listener can't clear a newer icon.
     tray_generation: u64,
+    /// The step of the first-launch presentation on screen, if it is open.
+    pub tour: Option<usize>,
+    pub tour_focus: FocusHandle,
     /// The window's entrance, while it plays.
     pub entrance: Option<crate::ui::entrance::Entrance>,
     pub focus: FocusHandle,
@@ -174,6 +177,7 @@ impl Progress {
 impl Root {
     pub fn new(cx: &mut Context<Self>) -> Root {
         let settings = Settings::load();
+        let settings_done = settings.onboarding_done;
         i18n::set_lang(settings.language.lang());
         let search = cx.new(|cx| {
             TextInput::new(
@@ -246,6 +250,8 @@ impl Root {
             disk: None,
             tray: None,
             tray_generation: 0,
+            tour: (!settings_done).then_some(0),
+            tour_focus: cx.focus_handle(),
             entrance: None,
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
@@ -310,6 +316,44 @@ impl Root {
     /// Plays the entrance in the window that just opened, unless the system asks for less motion.
     pub fn play_entrance(&mut self, cx: &mut Context<Self>) {
         self.entrance = (!cx.reduce_motion()).then(crate::ui::entrance::Entrance::start);
+        cx.notify();
+    }
+
+    /// What gets the keyboard when a window opens: the presentation, if it is showing.
+    pub fn first_focus(&self) -> FocusHandle {
+        if self.tour.is_some() {
+            self.tour_focus.clone()
+        } else {
+            self.focus.clone()
+        }
+    }
+
+    // Presentation
+
+    pub fn show_tour(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.starts_with_computer = autostart::is_enabled();
+        self.tour = Some(0);
+        window.focus(&self.tour_focus, cx);
+        cx.notify();
+    }
+
+    /// Moves `delta` steps forward or back within the presentation.
+    pub fn tour_step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tour else { return };
+        let last = crate::ui::tour::STEPS - 1;
+        self.tour = Some(index.saturating_add_signed(delta).min(last));
+        window.focus(&self.tour_focus, cx);
+        cx.notify();
+    }
+
+    /// Closes the presentation, finished or skipped, and keeps it closed on the next launch.
+    pub fn finish_tour(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tour = None;
+        if !self.settings.onboarding_done {
+            self.settings.onboarding_done = true;
+            self.settings.save();
+        }
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
