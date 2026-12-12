@@ -1,20 +1,38 @@
 //! Well-known places on disk that are often worth cleaning.
 
+use std::path::{Path, PathBuf};
+
 use crate::l10n::Lang;
 use crate::model::{Category, Rule, RuleKind};
+use crate::sweep::Sweep;
 
 use Category::*;
+
+/// Three translations of one text: Portuguese, English and Spanish.
+pub type Text = [&'static str; 3];
 
 #[derive(Debug, Clone)]
 pub struct Location {
     pub name_pt: &'static str,
     pub name_en: &'static str,
     pub name_es: &'static str,
-    /// Starts with "~/" for the home folder.
+    /// Where it is. Starts with one of the roots [`resolve`] knows: `~/` for the home
+    /// folder, `$TEMP` for the person's temporary folder, `$WINDIR/` and `$PROGRAMDATA/`
+    /// on Windows, `$MAC_USER_CACHE/` for the Mac's per-user cache folder, or `/` for a
+    /// folder the whole system shares.
     pub path: &'static str,
     pub category: Category,
-    /// Recreated by its app on demand, so removing it is safe.
+    /// Recreated by its app or the system on demand.
     pub cache: bool,
+    /// Has a side effect or a reason to keep it, so the person decides: never ticked
+    /// on its own and never part of the one-click clean.
+    pub review: bool,
+    /// Cleaned from the inside: the folder stays, and only the entries the sweep allows go.
+    pub sweep: Option<Sweep>,
+    /// One line that says what this is and what happens when it goes.
+    pub note: Option<Text>,
+    /// Listed so the person knows its size, never moved (it needs a tool of its own).
+    pub show_only: bool,
     /// Apps or tools that own this folder. Empty means "nothing to check".
     pub apps: &'static [&'static str],
 }
@@ -22,6 +40,25 @@ pub struct Location {
 impl Location {
     pub fn name(&self, lang: Lang) -> &'static str {
         lang.tr(self.name_pt, self.name_en, self.name_es)
+    }
+
+    pub fn note(&self, lang: Lang) -> Option<&'static str> {
+        self.note.map(|[pt, en, es]| lang.tr(pt, en, es))
+    }
+
+    /// Safe for the one-click clean.
+    pub fn is_safe(&self) -> bool {
+        self.cache && !self.review && !self.show_only
+    }
+
+    /// Shared by every user of the computer, outside the person's own folders.
+    pub fn is_system_wide(&self) -> bool {
+        is_system_wide(self.path)
+    }
+
+    fn swept(mut self, sweep: Sweep) -> Self {
+        self.sweep = Some(sweep);
+        self
     }
 }
 
@@ -41,8 +78,112 @@ const fn l(
         path,
         category,
         cache,
+        review: false,
+        sweep: None,
+        note: None,
+        show_only: false,
         apps,
     }
+}
+
+/// The folders the catalog's roots point to on this computer.
+#[derive(Clone, Debug, Default)]
+pub struct Roots {
+    pub home: PathBuf,
+    pub temp: PathBuf,
+    /// `%SystemRoot%` (Windows only).
+    pub windows: Option<PathBuf>,
+    /// `%ProgramData%` (Windows only).
+    pub program_data: Option<PathBuf>,
+    /// False when scanning a home folder that isn't this computer's (tests, the command
+    /// line tool): places shared by the whole system are left out then.
+    pub system_wide: bool,
+}
+
+impl Roots {
+    /// The roots of this computer, with `home` and `temp` as given.
+    pub fn of_this_system(home: &Path, temp: &Path, system_wide: bool) -> Roots {
+        let env = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+        Roots {
+            home: home.to_path_buf(),
+            temp: temp.to_path_buf(),
+            windows: cfg!(windows).then(|| windows_folder(env("SystemRoot"), env("windir"))),
+            program_data: cfg!(windows).then(|| {
+                env("ProgramData").map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from)
+            }),
+            system_wide,
+        }
+    }
+}
+
+/// The Windows folder from `%SystemRoot%`, then `%windir%`, then the usual place.
+pub fn windows_folder(
+    system_root: Option<std::ffi::OsString>,
+    windir: Option<std::ffi::OsString>,
+) -> PathBuf {
+    system_root
+        .or(windir)
+        .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+}
+
+fn is_system_wide(path: &str) -> bool {
+    path.starts_with('/') || path.starts_with("$WINDIR") || path.starts_with("$PROGRAMDATA")
+}
+
+/// Where a catalog path is on this computer, or `None` when its root doesn't apply here.
+pub fn resolve(path: &str, roots: &Roots) -> Option<PathBuf> {
+    if is_system_wide(path) && !roots.system_wide {
+        return None;
+    }
+    let under = |root: &Path, rest: &str| {
+        let rest = rest.trim_start_matches('/');
+        Some(if rest.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(rest)
+        })
+    };
+    if let Some(rest) = path.strip_prefix("~/") {
+        return under(&roots.home, rest);
+    }
+    if let Some(rest) = path.strip_prefix("$TEMP") {
+        return under(&roots.temp, rest);
+    }
+    if let Some(rest) = path.strip_prefix("$WINDIR") {
+        return under(roots.windows.as_deref()?, rest);
+    }
+    if let Some(rest) = path.strip_prefix("$PROGRAMDATA") {
+        return under(roots.program_data.as_deref()?, rest);
+    }
+    if let Some(rest) = path.strip_prefix("$MAC_USER_CACHE") {
+        // The Mac keeps a per-user cache folder `C` next to the temporary folder `T`.
+        let temp = &roots.temp;
+        if !cfg!(target_os = "macos") || temp.file_name()? != "T" {
+            return None;
+        }
+        return under(&temp.parent()?.join("C"), rest);
+    }
+    path.starts_with('/').then(|| PathBuf::from(path))
+}
+
+/// Places outside the home folder that the catalog cleans, for the last check before
+/// anything is moved. `true` means only what is inside may go, never the place itself.
+pub fn places_outside_home(roots: &Roots) -> Vec<(PathBuf, bool)> {
+    locations()
+        .into_iter()
+        .filter(|loc| !loc.show_only && !loc.path.starts_with("~/"))
+        .filter_map(|loc| resolve(loc.path, roots).map(|p| (p, loc.sweep.is_some())))
+        .collect()
+}
+
+/// The swept place `path` names, if it is one.
+pub fn sweep_at(path: &Path, roots: &Roots) -> Option<Sweep> {
+    let real = crate::fsutil::real_path(path);
+    locations().into_iter().find_map(|loc| {
+        let sweep = loc.sweep.filter(|_| !loc.show_only)?;
+        let place = resolve(loc.path, roots)?;
+        (place == path || crate::fsutil::real_path(&place) == real).then_some(sweep)
+    })
 }
 
 /// The places for the system this was built for.
@@ -56,6 +197,14 @@ pub fn locations() -> Vec<Location> {
     }
 }
 
+/// The person's temporary folder: what nothing touched for a day. Installers and apps
+/// that are running keep their files fresh, and on Linux `/tmp` is shared, so only the
+/// person's own entries count.
+const USER_TEMP: Sweep = Sweep {
+    mine_only: true,
+    ..Sweep::new(24)
+};
+
 const CHROME: &[&str] = &["com.google.Chrome", "Google Chrome"];
 const CURSOR: &[&str] = &["Cursor", "com.todesktop.230313mzl4w4u92"];
 const LM_STUDIO: &[&str] = &["LM Studio", "ai.elementlabs.lmstudio"];
@@ -65,6 +214,16 @@ const ARC: &[&str] = &["company.thebrowser.Browser", "Arc"];
 
 pub fn mac() -> Vec<Location> {
     vec![
+        l(
+            "Arquivos temporários",
+            "Temporary files",
+            "Archivos temporales",
+            "$TEMP",
+            System,
+            true,
+            &[],
+        )
+        .swept(USER_TEMP),
         // Browsers
         l(
             "Google Chrome",
@@ -652,6 +811,16 @@ pub fn windows() -> Vec<Location> {
     const EDGE: &[&str] = &["Microsoft Edge", "Edge"];
     vec![
         l(
+            "Arquivos temporários",
+            "Temporary files",
+            "Archivos temporales",
+            "$TEMP",
+            System,
+            true,
+            &[],
+        )
+        .swept(USER_TEMP),
+        l(
             "Google Chrome",
             "Google Chrome",
             "Google Chrome",
@@ -1043,6 +1212,16 @@ pub fn windows() -> Vec<Location> {
 
 pub fn linux() -> Vec<Location> {
     vec![
+        l(
+            "Arquivos temporários",
+            "Temporary files",
+            "Archivos temporales",
+            "$TEMP",
+            System,
+            true,
+            &[],
+        )
+        .swept(USER_TEMP),
         l(
             "Google Chrome",
             "Google Chrome",
@@ -1628,14 +1807,125 @@ mod tests {
     fn catalogs_are_sane() {
         for list in [mac(), windows(), linux()] {
             for loc in list {
-                assert!(loc.path.starts_with("~/"), "{}", loc.path);
+                let roots = Roots {
+                    home: PathBuf::from("/h/me"),
+                    temp: PathBuf::from("/t/T"),
+                    windows: Some(PathBuf::from("/w")),
+                    program_data: Some(PathBuf::from("/pd")),
+                    system_wide: true,
+                };
+                let known_root = [
+                    "~/",
+                    "$TEMP",
+                    "$WINDIR/",
+                    "$PROGRAMDATA/",
+                    "$MAC_USER_CACHE/",
+                    "/",
+                ]
+                .iter()
+                .any(|r| loc.path.starts_with(r));
+                assert!(known_root, "{}", loc.path);
+                assert!(
+                    resolve(loc.path, &roots).is_some() || loc.path.starts_with("$MAC_USER_CACHE"),
+                    "{}",
+                    loc.path
+                );
                 assert!(
                     !loc.name_pt.is_empty() && !loc.name_en.is_empty() && !loc.name_es.is_empty()
                 );
+                // What needs a look says why, in every language.
+                if loc.review || loc.show_only {
+                    let [pt, en, es] = loc.note.expect(loc.path);
+                    assert!(
+                        !pt.is_empty() && !en.is_empty() && !es.is_empty(),
+                        "{}",
+                        loc.path
+                    );
+                    assert!(!loc.is_safe(), "{}", loc.path);
+                }
+                // Shared places are only ever cleaned from the inside, a file at a time,
+                // or shown.
+                if loc.is_system_wide() {
+                    assert!(loc.sweep.is_some() || loc.show_only, "{}", loc.path);
+                }
             }
         }
         assert!(app_support_owners("Slack").is_some());
         assert!(default_rules(Lang::Pt).iter().any(|r| r.value == "~/.ssh"));
+    }
+
+    #[test]
+    fn roots_resolve_to_this_computers_folders() {
+        let roots = Roots {
+            home: PathBuf::from("/home/a"),
+            temp: PathBuf::from("/tmp/x"),
+            windows: Some(PathBuf::from("/win")),
+            program_data: Some(PathBuf::from("/pd")),
+            system_wide: true,
+        };
+        let at = |p: &str| resolve(p, &roots);
+        assert_eq!(at("~/.cache/x"), Some(PathBuf::from("/home/a/.cache/x")));
+        assert_eq!(at("$TEMP"), Some(PathBuf::from("/tmp/x")));
+        assert_eq!(at("$WINDIR/Prefetch"), Some(PathBuf::from("/win/Prefetch")));
+        assert_eq!(
+            at("$PROGRAMDATA/Microsoft/Windows/WER/ReportQueue"),
+            Some(PathBuf::from("/pd/Microsoft/Windows/WER/ReportQueue"))
+        );
+        assert_eq!(at("/var/tmp"), Some(PathBuf::from("/var/tmp")));
+        assert_eq!(at("relative"), None);
+        // The Mac's per-user cache sits next to a temporary folder named T.
+        assert_eq!(at("$MAC_USER_CACHE/x"), None);
+        if cfg!(target_os = "macos") {
+            let mac = Roots {
+                temp: PathBuf::from("/var/folders/ab/cd/T"),
+                ..roots.clone()
+            };
+            assert_eq!(
+                resolve("$MAC_USER_CACHE/q", &mac),
+                Some(PathBuf::from("/var/folders/ab/cd/C/q"))
+            );
+        }
+
+        // Scanning someone else's home folder leaves the shared places out.
+        let own = Roots {
+            system_wide: false,
+            ..roots.clone()
+        };
+        assert_eq!(resolve("$WINDIR/Temp", &own), None);
+        assert_eq!(resolve("/var/tmp", &own), None);
+        assert!(resolve("$TEMP", &own).is_some());
+        // Without a Windows folder (other systems), its places don't exist.
+        let other = Roots {
+            windows: None,
+            ..roots
+        };
+        assert_eq!(resolve("$WINDIR/Temp", &other), None);
+    }
+
+    #[test]
+    fn the_windows_folder_comes_from_the_environment() {
+        assert_eq!(
+            windows_folder(Some("D:\\WINDOWS".into()), Some("E:\\x".into())),
+            PathBuf::from("D:\\WINDOWS")
+        );
+        assert_eq!(
+            windows_folder(None, Some("E:\\Win".into())),
+            PathBuf::from("E:\\Win")
+        );
+        assert_eq!(windows_folder(None, None), PathBuf::from("C:\\Windows"));
+    }
+
+    #[test]
+    fn places_worth_a_look_are_never_safe() {
+        for list in [mac(), windows(), linux()] {
+            for loc in list.iter().filter(|l| l.review || l.show_only) {
+                assert!(!loc.is_safe(), "{}", loc.path);
+            }
+            // Every system's temporary folder is swept, and only after a day.
+            let temp = list.iter().find(|l| l.path == "$TEMP").expect("temp");
+            assert!(temp.is_safe());
+            assert_eq!(temp.sweep.map(|s| s.min_age_hours), Some(24));
+        }
     }
 
     #[test]

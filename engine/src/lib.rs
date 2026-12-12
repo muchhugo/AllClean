@@ -27,6 +27,7 @@ pub mod options;
 pub mod review;
 pub mod scan_root;
 pub mod scanner;
+pub mod sweep;
 pub mod trash_ops;
 pub mod uninstaller;
 pub mod volumes;

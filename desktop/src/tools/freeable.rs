@@ -135,6 +135,7 @@ mod tests {
             git_repo: None,
             app_icon: None,
             read_only: false,
+            note: None,
         }
     }
 

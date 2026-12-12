@@ -108,6 +108,9 @@ pub struct Item {
     /// Shown so the person knows, but outside the places AllClean may change: never moved.
     #[serde(default)]
     pub read_only: bool,
+    /// One line on what this is and what happens when it goes, for places worth a look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -149,12 +152,17 @@ pub struct TrashRequest {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashResult {
-    /// Paths that are gone from where they were (moved to the Trash, or already missing).
+    /// Paths that are gone from where they were (moved to the Trash, or already missing),
+    /// and swept folders once what they offered is gone (see `skipped`).
     pub done: Vec<String>,
     pub failed: Vec<String>,
     /// Paths the engine would not touch: protected, or outside the places AllClean cleans.
     #[serde(default)]
     pub refused: Vec<String>,
+    /// Entries inside a cleaned folder that stayed: in use, locked, changed since the scan
+    /// or refused by the system. Normal for temporary folders, so not an error.
+    #[serde(default)]
+    pub skipped: usize,
 }
 
 /// Starting settings for a new install on this system.

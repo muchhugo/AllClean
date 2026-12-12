@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::catalog::{self, Roots};
 use crate::fsutil;
 use crate::git;
 use crate::guard::Guard;
 use crate::model::{TrashRequest, TrashResult};
 use crate::options::Exclusions;
+use crate::sweep;
 use crate::volumes;
 
 fn context() -> trash::TrashContext {
@@ -21,7 +23,8 @@ fn context() -> trash::TrashContext {
     ctx
 }
 
-fn guard_for(request: &TrashRequest) -> Guard {
+/// Where the catalog's places are for this request.
+fn roots_for(request: &TrashRequest) -> Roots {
     let home = request
         .home
         .as_deref()
@@ -32,8 +35,17 @@ fn guard_for(request: &TrashRequest) -> Guard {
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    Guard::new(Exclusions::new(&request.rules, &home), &home, &temp)
-        .with_volumes(volumes::validated(&request.volumes))
+    Roots::of_this_system(&home, &temp, request.home.is_none())
+}
+
+fn guard_for(request: &TrashRequest, roots: &Roots) -> Guard {
+    Guard::new(
+        Exclusions::new(&request.rules, &roots.home),
+        &roots.home,
+        &roots.temp,
+    )
+    .with_volumes(volumes::validated(&request.volumes))
+    .with_places(catalog::places_outside_home(roots))
 }
 
 /// Deletes a file or a folder for good. A link is removed itself, never what it points to.
@@ -51,12 +63,32 @@ fn delete_for_good(path: &Path) -> std::io::Result<()> {
 /// Afterwards, tells git about worktrees that are gone.
 pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
     let ctx = context();
-    let guard = guard_for(request);
+    let roots = roots_for(request);
+    let guard = guard_for(request, &roots);
     let mut result = TrashResult::default();
     let mut repos: BTreeSet<PathBuf> = BTreeSet::new();
     for item in &request.items {
         let path = Path::new(&item.path);
         if item.path.is_empty() {
+            continue;
+        }
+        // A folder cleaned from the inside, like the temporary folder: the folder stays,
+        // and entries in use or not ours are skipped without making the clean fail.
+        if let Some(sweep) = catalog::sweep_at(path, &roots) {
+            if guard.is_protected(path) {
+                result.refused.push(item.path.clone());
+                continue;
+            }
+            let remove = |p: &Path| {
+                if request.permanent {
+                    sweep::remove_what_can_go(p)
+                } else {
+                    ctx.delete(p).map_err(std::io::Error::other)
+                }
+            };
+            let outcome = sweep::clean(path, &sweep, &|p| guard.allows(p), &remove);
+            result.skipped += outcome.skipped;
+            result.done.push(item.path.clone());
             continue;
         }
         if !guard.allows(path) {
@@ -161,6 +193,56 @@ mod tests {
         assert!(res.done.len() + res.refused.len() == 1);
         assert!(outside.join("a.txt").exists());
         std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn the_temp_folder_is_cleaned_from_inside_and_new_files_stay() {
+        let base =
+            std::env::temp_dir().join(format!("allclean-sweep-trash-{}", std::process::id()));
+        let home = base.join("home");
+        let temp = base.join("temp");
+        std::fs::create_dir_all(temp.join("old-job")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(temp.join("old-job/setup.tmp"), b"x").unwrap();
+        std::fs::write(temp.join("old.log"), b"x").unwrap();
+        std::fs::write(temp.join("new.tmp"), b"x").unwrap();
+        let two_days_ago =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+        for old in ["old-job/setup.tmp", "old.log"] {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(temp.join(old))
+                .unwrap();
+            file.set_modified(two_days_ago).unwrap();
+        }
+        #[cfg(unix)]
+        std::fs::File::open(temp.join("old-job"))
+            .unwrap()
+            .set_modified(two_days_ago)
+            .unwrap();
+
+        let req = TrashRequest {
+            items: vec![TrashTarget {
+                path: temp.to_string_lossy().into_owned(),
+                git_repo: None,
+            }],
+            permanent: true,
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(temp.to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = move_to_trash(&req);
+        assert_eq!(res.done, vec![temp.to_string_lossy().into_owned()]);
+        assert!(res.failed.is_empty() && res.refused.is_empty());
+        assert!(temp.exists(), "the folder itself stays");
+        assert!(!temp.join("old.log").exists());
+        assert!(temp.join("new.tmp").exists(), "too new to go");
+        #[cfg(unix)]
+        {
+            assert!(!temp.join("old-job").exists());
+            assert_eq!(res.skipped, 1);
+        }
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

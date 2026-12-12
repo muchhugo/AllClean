@@ -82,6 +82,7 @@ pub struct Guard {
     home: Option<PathBuf>,
     temp: Option<PathBuf>,
     volumes: Vec<PathBuf>,
+    places: Vec<(PathBuf, bool)>,
 }
 
 impl Guard {
@@ -95,7 +96,23 @@ impl Guard {
             home: usable(home),
             temp: usable(temp),
             volumes: Vec::new(),
+            places: Vec::new(),
         }
+    }
+
+    /// Also allows the catalog's places outside the home folder, like `C:\Windows\Temp` or
+    /// `/var/tmp` ([`crate::catalog::places_outside_home`]). `true` allows only what is
+    /// inside the place, never the place itself. Places at the top of the file tree, or
+    /// that hold the home folder, are dropped.
+    pub fn with_places(mut self, places: Vec<(PathBuf, bool)>) -> Guard {
+        let home = self.home.clone();
+        self.places = places
+            .into_iter()
+            .filter(|(p, _)| p.is_absolute() && p.parent().and_then(Path::parent).is_some())
+            .map(|(p, inside_only)| (canonical_or_same(&p), inside_only))
+            .filter(|(p, _)| home.as_deref().is_none_or(|h| !h.starts_with(p)))
+            .collect();
+        self
     }
 
     /// Also allows paths strictly inside these disks. Pass only roots the engine checked
@@ -110,6 +127,11 @@ impl Guard {
             .filter(|root| home.as_deref().is_none_or(|h| !h.starts_with(root)))
             .collect();
         self
+    }
+
+    /// True when `path` is on the "never delete" list, or inside something that is.
+    pub fn is_protected(&self, path: &Path) -> bool {
+        self.exclusions.is_excluded(path) || self.exclusions.is_excluded(&fsutil::real_path(path))
     }
 
     /// True when `path` may be moved to the Trash.
@@ -143,6 +165,11 @@ impl Guard {
             .as_deref()
             .is_some_and(|t| strictly_inside(path, t))
         {
+            return true;
+        }
+        if self.places.iter().any(|(place, inside_only)| {
+            strictly_inside(path, place) || (!inside_only && path == place)
+        }) {
             return true;
         }
         if APP_FOLDERS
@@ -290,6 +317,42 @@ mod tests {
             std::os::unix::fs::symlink("/usr", &link).unwrap();
             assert!(!g.allows(&link.join("bin")));
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn catalog_places_allow_what_is_inside_only() {
+        let base =
+            std::env::temp_dir().join(format!("allclean-guard-places-{}", std::process::id()));
+        let home = base.join("home");
+        let swept = base.join("system/Temp");
+        let file = base.join("system/MEMORY.DMP");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&swept).unwrap();
+        let g = guard(&home, &base.join("tmp"), &[])
+            .with_places(vec![(swept.clone(), true), (file.clone(), false)]);
+        assert!(g.allows(&swept.join("old.tmp")));
+        assert!(!g.allows(&swept));
+        assert!(g.allows(&file));
+        assert!(!g.allows(&base.join("system/other")));
+        assert!(!g.allows(&swept.join("../other")));
+
+        // A place at the top of the disk, or one that holds the home folder, is dropped.
+        let g = guard(&home, &base.join("tmp"), &[]).with_places(vec![
+            (PathBuf::from("/"), true),
+            (PathBuf::from("/var"), true),
+            (base.clone(), true),
+        ]);
+        assert!(!g.allows(Path::new("/var/lib/x")));
+        assert!(!g.allows(&home.join("Documents")));
+        assert!(!g.allows(&base.join("system/Temp/a")));
+
+        // The person's own rules still hold inside a place.
+        let keep = swept.join("keep");
+        let keep_text = keep.to_string_lossy().into_owned();
+        let g = guard(&home, &base.join("tmp"), &[keep_text.as_str()])
+            .with_places(vec![(swept.clone(), true)]);
+        assert!(!g.allows(&keep));
         let _ = std::fs::remove_dir_all(&base);
     }
 

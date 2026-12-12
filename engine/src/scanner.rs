@@ -15,6 +15,7 @@ use crate::l10n::Lang;
 use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
 use crate::options::Exclusions;
 use crate::orphans;
+use crate::sweep::{self, Sweep};
 
 const MIN_SIZE: u64 = 1_000_000;
 
@@ -33,6 +34,26 @@ pub(crate) const APP_CACHE_FOLDERS: &[&str] = &[
     "Service Worker/ScriptCache",
     "Crashpad/completed",
 ];
+
+/// True when this process may remove things inside `place`: a folder outside the person's
+/// own often needs an administrator.
+fn can_change(place: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(place.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: `c` is a valid C string for the duration of the call.
+        unsafe { libc::access(c.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        let _ = place;
+        // SAFETY: no arguments; it only reads this process's token.
+        unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+    }
+}
 
 /// Full Disk Access is needed on a Mac for Safari, Mail and app containers.
 /// Other systems have nothing like it, so the answer there is always yes.
@@ -137,6 +158,10 @@ pub fn scan_cancellable(
 #[derive(Default)]
 struct Add<'a> {
     cache: bool,
+    /// Worth a look first: never ticked on its own, never in the one-click clean.
+    review: bool,
+    /// One line on what it is, shown with the item.
+    note: Option<&'a str>,
     app_gone: bool,
     custom_tag: Option<&'a str>,
     min_days: i64,
@@ -220,6 +245,51 @@ impl Scanner<'_, '_> {
         self.report(&target);
 
         let (size, newest) = fsutil::measure_until(&target, &|| self.stopped());
+        self.push(target, name, category, size, newest, opts);
+    }
+
+    /// Lists a swept folder: only the entries the sweep allows count, so the size shown
+    /// is what cleaning it takes.
+    fn add_swept(
+        &mut self,
+        target: &Path,
+        sweep: &Sweep,
+        name: String,
+        category: Category,
+        opts: Add,
+    ) {
+        if self.stopped()
+            || self.overlaps_claimed(target)
+            || self.exclusions.is_excluded(target)
+            || !is_real_dir(target)
+        {
+            return;
+        }
+        self.claimed.insert(target.to_path_buf());
+        self.report(target);
+        let entries = sweep::entries(target, sweep, self.now, &|| self.stopped());
+        let entries = entries
+            .into_iter()
+            .filter(|e| !self.exclusions.is_excluded(&e.path));
+        let (mut size, mut newest) = (0u64, None);
+        for entry in entries {
+            size += entry.size;
+            if entry.newest.is_some_and(|n| newest.is_none_or(|m| n > m)) {
+                newest = entry.newest;
+            }
+        }
+        self.push(target.to_path_buf(), name, category, size, newest, opts);
+    }
+
+    fn push(
+        &mut self,
+        target: PathBuf,
+        name: String,
+        category: Category,
+        size: u64,
+        newest: Option<SystemTime>,
+        opts: Add,
+    ) {
         if size < MIN_SIZE || self.stopped() {
             return;
         }
@@ -268,22 +338,28 @@ impl Scanner<'_, '_> {
             age_days: age,
             tag,
             tag_kind: kind,
-            safe_cache: opts.cache,
+            safe_cache: opts.cache && !opts.review && !opts.read_only,
             preselect: opts
                 .preselect
                 .unwrap_or(opts.cache || (opts.app_gone && age >= 30) || age >= 90)
+                && !opts.review
                 && !opts.read_only,
             git_repo: opts.git_repo.map(|p| p.to_string_lossy().into_owned()),
             app_icon: opts.app.and_then(|a| self.apps.icon_for(a)),
             read_only: opts.read_only,
+            note: opts.note.map(str::to_string),
         });
     }
 
     // Known places
 
     fn scan_catalog(&mut self) {
+        let roots = self.roots();
+        let temp_label = self.tr("Temporário", "Temporary", "Temporal");
         for loc in catalog::locations() {
-            let target = fsutil::expand(loc.path, &self.home);
+            let Some(target) = catalog::resolve(loc.path, &roots) else {
+                continue;
+            };
             if !fsutil::exists(&target) {
                 continue;
             }
@@ -294,21 +370,39 @@ impl Scanner<'_, '_> {
                 self.claimed.insert(target);
                 continue;
             }
+            // Shared places the person can't change are shown with a lock where the
+            // interface can show one. The Mac app lists only what it may move.
+            let read_only = loc.show_only || (loc.is_system_wide() && !can_change(&target));
+            if read_only && cfg!(target_os = "macos") {
+                continue;
+            }
             let owner = loc.apps.iter().copied().find(|a| self.apps.has(a));
             let gone = !loc.apps.is_empty() && owner.is_none();
             let name = loc.name(self.lang).to_string();
-            self.add(
-                &target,
-                name,
-                loc.category,
-                Add {
-                    cache: loc.cache,
-                    app_gone: gone,
-                    app: owner,
-                    ..Add::default()
-                },
-            );
+            let opts = Add {
+                cache: loc.cache,
+                review: loc.review,
+                note: loc.note(self.lang),
+                app_gone: gone,
+                app: owner,
+                read_only,
+                // Only temporary folders wait for their entries to age.
+                custom_tag: loc
+                    .sweep
+                    .is_some_and(|s| s.min_age_hours > 0)
+                    .then_some(temp_label),
+                ..Add::default()
+            };
+            match &loc.sweep {
+                Some(sweep) => self.add_swept(&target, sweep, name, loc.category, opts),
+                None => self.add(&target, name, loc.category, opts),
+            }
         }
+    }
+
+    /// Where the catalog's roots are for this scan.
+    fn roots(&self) -> catalog::Roots {
+        catalog::Roots::of_this_system(&self.home, &self.temp, self.req.home.is_none())
     }
 
     // Apps that are gone (Mac)
@@ -483,25 +577,6 @@ impl Scanner<'_, '_> {
         if !cfg!(target_os = "macos") {
             self.scan_firefox_profiles();
             self.scan_flatpak_caches();
-        }
-        // The per-user temporary folder. Only things untouched for 3+ days.
-        let temp_label = self.tr("Temporário", "Temporary", "Temporal");
-        for child in children(&self.temp.clone()) {
-            let name = fsutil::file_name(&child);
-            if name.starts_with('.') || name.starts_with("com.apple") {
-                continue;
-            }
-            self.add(
-                &child,
-                format!("{temp_label}: {name}"),
-                Category::System,
-                Add {
-                    cache: true,
-                    custom_tag: Some(temp_label),
-                    min_days: 3,
-                    ..Add::default()
-                },
-            );
         }
     }
 

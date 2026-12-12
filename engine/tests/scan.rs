@@ -116,9 +116,18 @@ fn finds_the_right_things_and_respects_rules() {
     assert!(idle.preselect);
     assert!(find("live/node_modules").is_none());
 
-    let tmp = find("leftover").expect("temp folder");
+    // The temporary folder is one item: what is old enough inside it.
+    let tmp = result
+        .items
+        .iter()
+        .find(|i| Path::new(&i.path) == temp)
+        .expect("temp folder");
     assert_eq!(tmp.category, Category::System);
     assert_eq!(tmp.tag, "Temporary");
+    assert_eq!(tmp.name, "Temporary files");
+    assert!(tmp.safe_cache && tmp.preselect);
+    assert!(tmp.size >= 2 * mb as u64);
+    assert!(find("leftover").is_none(), "listed inside the temp item");
 
     assert!(find("thesis.bin").is_none() && find("Documents").is_none());
     assert!(find("tiny").is_none());
@@ -240,6 +249,7 @@ fn dedupe_keeps_the_outer_folder() {
         git_repo: None,
         app_icon: None,
         read_only: false,
+        note: None,
     };
     let kept = allclean_engine::scanner::dedupe(vec![
         item("/a/b/c", 1),
