@@ -74,7 +74,7 @@ final class ToolsModel: ObservableObject {
         let rules = SettingsStore.shared.rules
         let minSize = minLargeFileSize
         let place = largeFilesPlace
-        let minAge = largeFilesMinAgeDays > 0 ? largeFilesMinAgeDays : nil
+        let minAge: Int? = largeFilesMinAgeDays > 0 ? largeFilesMinAgeDays : nil
         Task.detached(priority: .userInitiated) {
             let items = Engine.findLargeFiles(root: DiskChoice.root(place), minSizeBytes: minSize,
                                               minAgeDays: minAge, rules: rules) { message in

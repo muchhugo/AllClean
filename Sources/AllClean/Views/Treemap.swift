@@ -137,7 +137,7 @@ struct TreemapView: View {
     private func layout(in bounds: CGRect) -> [Tile] {
         let children = node.children.filter { $0.size > 0 }
         let rects = TreemapLayout.rects(for: children.map { Double($0.size) }, in: bounds)
-        return children.indices.compactMap { index in
+        return children.indices.compactMap { index -> Tile? in
             let rect = rects[index]
             guard rect.width >= 1, rect.height >= 1 else { return nil }
             return Tile(node: children[index], rect: rect, index: index)
