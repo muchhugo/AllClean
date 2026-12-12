@@ -31,9 +31,9 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
                       "Models, caches and folders left behind by AI tools.",
                       "Modelos, cachés y carpetas que dejaron atrás las herramientas de IA.")
         case .orphans:
-            return tr("Pastas de apps que não estão mais instalados.",
-                      "Folders from apps that are no longer installed.",
-                      "Carpetas de apps que ya no están instaladas.")
+            return tr("Caches, ajustes e dados que apps já desinstalados deixaram na Biblioteca.",
+                      "Caches, settings and data left in the Library by apps you already uninstalled.",
+                      "Cachés, ajustes y datos que dejaron en la Biblioteca apps ya desinstaladas.")
         case .developer:
             return tr("Worktrees velhas, node_modules parados, Xcode e caches de pacotes.",
                       "Stale worktrees, idle node_modules, Xcode and package caches.",
