@@ -21,14 +21,14 @@ use crate::app_icons::AppIcons;
 use crate::autostart;
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
-use crate::settings::{Appearance, CleanupMode, Language, Settings};
+use crate::settings::{Appearance, CleanupMode, Language, ScanGroup, ScanMode, Settings};
 use crate::system;
 use crate::theme::Theme;
 use crate::tools::branches::{self, Branches};
+use crate::tools::deep_scan::DeepScan;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
-use crate::tools::review::Review;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
@@ -142,6 +142,8 @@ pub struct Root {
     pub progress: String,
     pub last_scan: Option<SystemTime>,
     pub last_scan_secs: u64,
+    /// The mode of the scan whose results are on screen.
+    pub last_scan_mode: ScanMode,
     pub scan_failed: bool,
     scan_generation: u64,
     scan_cancel: Option<Arc<AtomicBool>>,
@@ -160,8 +162,8 @@ pub struct Root {
     pub trashes: Trashes,
     pub startup: Startup,
     pub branches: Branches,
-    /// "More to review" on the overview, looked at after each scan.
-    pub review: Review,
+    /// The groups a full or custom scan runs after the quick results show.
+    pub deep: DeepScan,
     /// Mounted disks, for the disk pickers. Read when a tool page opens.
     pub volumes: Vec<Volume>,
     pub volumes_loading: bool,
@@ -255,6 +257,7 @@ impl Root {
             progress: String::new(),
             last_scan: None,
             last_scan_secs: 0,
+            last_scan_mode: ScanMode::Quick,
             scan_failed: false,
             scan_generation: 0,
             scan_cancel: None,
@@ -270,7 +273,7 @@ impl Root {
             trashes: Trashes::default(),
             startup: Startup::default(),
             branches: Branches::default(),
-            review: Review::default(),
+            deep: DeepScan::default(),
             volumes: Vec::new(),
             volumes_loading: false,
             trashing: false,
@@ -431,11 +434,18 @@ impl Root {
 
     // Scan
 
+    /// A scan or the groups after it are running.
+    pub fn scan_busy(&self) -> bool {
+        self.scanning || self.deep.is_busy()
+    }
+
+    /// Scans in the mode last chosen: the quick part first, then the other groups it runs.
     pub fn scan(&mut self, cx: &mut Context<Self>) {
-        if self.scanning {
+        if self.scan_busy() {
             return;
         }
-        self.stop_review();
+        let mode = self.settings.scan_mode;
+        let groups = mode.groups(self.settings.custom_scan).list();
         self.scan_generation += 1;
         let generation = self.scan_generation;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -488,8 +498,9 @@ impl Root {
                         this.load_app_icons(cx);
                         this.last_scan = Some(SystemTime::now());
                         this.last_scan_secs = started.elapsed().as_secs_f64().round() as u64;
-                        // Only now, so the tools' look never slows the scan down.
-                        this.start_review(cx);
+                        this.last_scan_mode = mode;
+                        // Only now, so the heavy groups never hold back the quick results.
+                        this.start_deep_scan(groups, started, cx);
                     }
                     None => this.scan_failed = true,
                 }
@@ -499,9 +510,10 @@ impl Root {
         cx.notify();
     }
 
-    /// Stops the running scan. Results from the last finished scan stay on screen.
+    /// Stops the running scan, quick part or the groups after it. Results already
+    /// found stay on screen.
     pub fn cancel_scan(&mut self, cx: &mut Context<Self>) {
-        if !self.scanning {
+        if !self.scan_busy() {
             return;
         }
         if let Some(cancel) = self.scan_cancel.take() {
@@ -510,7 +522,7 @@ impl Root {
         self.scan_generation += 1;
         self.scanning = false;
         self.progress.clear();
-        self.stop_review();
+        self.stop_deep_scan(cx);
         self.show_toast(
             tr(
                 "Análise cancelada.",
@@ -721,7 +733,6 @@ impl Root {
         self.disk_map.forget(done);
         self.dupes.forget(done);
         self.branches.forget(done);
-        self.review.forget(done);
     }
 
     // Never delete
@@ -1271,6 +1282,24 @@ pub fn category_subtitle(category: Category) -> String {
             "Installers and big forgotten files in Downloads.",
             "Instaladores y archivos grandes olvidados en Descargas.",
         ),
+    }
+}
+
+/// The page a scan group fills, which its sidebar row and overview card open.
+pub fn group_page(group: ScanGroup) -> Page {
+    match group {
+        ScanGroup::LargeFiles => Page::LargeFiles,
+        ScanGroup::Duplicates => Page::Duplicates,
+        ScanGroup::Branches => Page::Branches,
+    }
+}
+
+pub fn group_icon(group: ScanGroup) -> crate::ui::icons::Icon {
+    use crate::ui::icons::Icon;
+    match group {
+        ScanGroup::LargeFiles => Icon::FileLarge,
+        ScanGroup::Duplicates => Icon::Copy,
+        ScanGroup::Branches => Icon::GitBranch,
     }
 }
 

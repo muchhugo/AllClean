@@ -68,6 +68,122 @@ impl CleanupMode {
     }
 }
 
+/// How much a scan looks at. The quick part (caches and junk) always runs; the other
+/// groups run after its results show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScanMode {
+    #[default]
+    Quick,
+    Full,
+    Custom,
+}
+
+impl ScanMode {
+    /// The groups that run after the quick part, `custom` being the ones the user ticked.
+    pub fn groups(self, custom: ScanGroups) -> ScanGroups {
+        match self {
+            ScanMode::Quick => ScanGroups::NONE,
+            ScanMode::Full => ScanGroups::ALL,
+            ScanMode::Custom => custom,
+        }
+    }
+
+    /// The scan by its kind, as the summary under the total says it.
+    pub fn scan_name(self) -> String {
+        match self {
+            ScanMode::Quick => tr("análise rápida", "quick scan", "análisis rápido"),
+            ScanMode::Full => tr("análise completa", "full scan", "análisis completo"),
+            ScanMode::Custom => tr(
+                "análise personalizada",
+                "custom scan",
+                "análisis personalizado",
+            ),
+        }
+    }
+}
+
+/// A part of a scan beyond caches and junk. Each one fills its own page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ScanGroup {
+    Branches,
+    LargeFiles,
+    Duplicates,
+}
+
+impl ScanGroup {
+    /// In the order they run: the quickest first, so its result shows soonest.
+    pub const ALL: [ScanGroup; 3] = [
+        ScanGroup::Branches,
+        ScanGroup::LargeFiles,
+        ScanGroup::Duplicates,
+    ];
+
+    /// In the order the sidebar and the overview list them.
+    pub const SHOWN: [ScanGroup; 3] = [
+        ScanGroup::LargeFiles,
+        ScanGroup::Duplicates,
+        ScanGroup::Branches,
+    ];
+
+    pub fn title(self) -> String {
+        match self {
+            ScanGroup::LargeFiles => tr("Arquivos grandes", "Large files", "Archivos grandes"),
+            ScanGroup::Duplicates => tr("Duplicados", "Duplicates", "Duplicados"),
+            ScanGroup::Branches => tr(
+                "Branches e worktrees",
+                "Branches and worktrees",
+                "Ramas y worktrees",
+            ),
+        }
+    }
+}
+
+/// Which groups a custom scan runs, saved as one switch each so a newer or older
+/// settings file never breaks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScanGroups {
+    pub large_files: bool,
+    pub duplicates: bool,
+    pub branches: bool,
+}
+
+impl Default for ScanGroups {
+    fn default() -> Self {
+        ScanGroups::ALL
+    }
+}
+
+impl ScanGroups {
+    pub const ALL: ScanGroups = ScanGroups {
+        large_files: true,
+        duplicates: true,
+        branches: true,
+    };
+    pub const NONE: ScanGroups = ScanGroups {
+        large_files: false,
+        duplicates: false,
+        branches: false,
+    };
+
+    pub fn contains(self, group: ScanGroup) -> bool {
+        match group {
+            ScanGroup::LargeFiles => self.large_files,
+            ScanGroup::Duplicates => self.duplicates,
+            ScanGroup::Branches => self.branches,
+        }
+    }
+
+    /// The groups to run, in the order they run.
+    pub fn list(self) -> Vec<ScanGroup> {
+        ScanGroup::ALL
+            .into_iter()
+            .filter(|g| self.contains(*g))
+            .collect()
+    }
+}
+
 /// The language the app speaks. `System` follows the system language, like the Mac app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -144,6 +260,11 @@ pub struct Settings {
     pub cleanup_mode: CleanupMode,
     /// The first-launch presentation was seen or skipped.
     pub onboarding_done: bool,
+    /// The mode last chosen, which the scan button and its shortcut use.
+    #[serde(deserialize_with = "scan_mode_or_quick")]
+    pub scan_mode: ScanMode,
+    /// The groups ticked for a custom scan.
+    pub custom_scan: ScanGroups,
 }
 
 impl Default for Settings {
@@ -160,6 +281,8 @@ impl Default for Settings {
             check_for_updates: true,
             cleanup_mode: CleanupMode::Trash,
             onboarding_done: false,
+            scan_mode: ScanMode::Quick,
+            custom_scan: ScanGroups::ALL,
         }
     }
 }
@@ -291,6 +414,15 @@ impl Settings {
     }
 }
 
+/// A mode this version doesn't know, saved by a newer one, reads as the quick scan
+/// instead of setting the whole file aside.
+fn scan_mode_or_quick<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ScanMode, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 fn read_limited(path: &Path) -> std::io::Result<Option<String>> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
@@ -367,6 +499,30 @@ mod tests {
         assert!(!s.onboarding_done);
         let s: Settings = serde_json::from_str(r#"{"onboardingDone": true}"#).unwrap();
         assert!(s.onboarding_done);
+    }
+
+    #[test]
+    fn scans_start_quick_and_remember_the_custom_groups() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.scan_mode, ScanMode::Quick);
+        assert_eq!(s.scan_mode.groups(s.custom_scan), ScanGroups::NONE);
+        let s: Settings =
+            serde_json::from_str(r#"{"scanMode": "custom", "customScan": {"duplicates": false}}"#)
+                .unwrap();
+        assert_eq!(s.scan_mode, ScanMode::Custom);
+        assert_eq!(
+            s.scan_mode.groups(s.custom_scan).list(),
+            [ScanGroup::Branches, ScanGroup::LargeFiles]
+        );
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(saved.contains(r#""scanMode":"custom""#), "{saved}");
+    }
+
+    #[test]
+    fn a_scan_mode_from_a_newer_version_reads_as_quick() {
+        let s: Settings = serde_json::from_str(r#"{"scanMode": "deep"}"#).unwrap();
+        assert_eq!(s.scan_mode, ScanMode::Quick);
+        assert_eq!(ScanMode::Full.groups(ScanGroups::NONE), ScanGroups::ALL);
     }
 
     #[test]

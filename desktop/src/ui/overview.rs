@@ -7,10 +7,14 @@ use gpui::{
     linear_gradient, prelude::*, px,
 };
 
-use crate::app::{CATEGORIES, Page, Phase, Root, category_icon, category_subtitle, category_title};
+use crate::app::{
+    CATEGORIES, Page, Root, category_icon, category_subtitle, category_title, group_icon,
+    group_page,
+};
 use crate::i18n::{self, tr};
+use crate::settings::ScanGroup;
 use crate::theme::{Theme, space, text_size};
-use crate::tools::review::Look;
+use crate::tools::deep_scan::GroupState;
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind, icon};
 use crate::ui::orb;
@@ -61,10 +65,7 @@ impl Root {
                             .gap(px(space::XL))
                             .child(main)
                             .children(notice)
-                            .when(!centered, |d| d.child(self.category_cards(theme, cx)))
-                            .when(!centered && self.review.active, |d| {
-                                d.child(self.more_to_review(theme, cx))
-                            }),
+                            .when(!centered, |d| d.child(self.category_cards(theme, cx))),
                     ),
             )
     }
@@ -114,11 +115,88 @@ impl Root {
             Icon::Search,
             label,
             Kind::Primary,
-            !self.scanning,
+            !self.scan_busy(),
             theme,
         )
         .aria_keyshortcuts("Control+R")
         .on_click(cx.listener(|this, _, _, cx| this.scan(cx)))
+    }
+
+    /// While the groups after the quick part run: which one, how far, and Cancel.
+    fn deep_progress(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let group = self.deep.running()?;
+        let (step, total) = self.deep.step();
+        let doing = match group {
+            ScanGroup::Branches => tr(
+                "Olhando branches e worktrees",
+                "Checking branches and worktrees",
+                "Revisando ramas y worktrees",
+            ),
+            ScanGroup::LargeFiles => tr(
+                "Procurando arquivos grandes",
+                "Looking for large files",
+                "Buscando archivos grandes",
+            ),
+            ScanGroup::Duplicates => tr(
+                "Procurando duplicados",
+                "Looking for duplicates",
+                "Buscando duplicados",
+            ),
+        };
+        let status = tr(
+            &format!("{doing} · {step} de {total}"),
+            &format!("{doing} · {step} of {total}"),
+            &format!("{doing} · {step} de {total}"),
+        );
+        let detail = self.group_progress(group).to_string();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(space::XS))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(space::M))
+                        .child(
+                            div()
+                                .id("deep-status")
+                                .role(Role::Status)
+                                .aria_label(SharedString::from(status.clone()))
+                                .flex()
+                                .items_center()
+                                .gap(px(space::S))
+                                .text_size(px(text_size::CALLOUT))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(kit::spinner("deep-spinner", theme))
+                                .child(status),
+                        )
+                        .child(
+                            kit::button(
+                                "cancel-deep",
+                                tr("Cancelar", "Cancel", "Cancelar"),
+                                Kind::Secondary,
+                                true,
+                                theme,
+                            )
+                            .aria_keyshortcuts("Escape")
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel_scan(cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .h(px(SUBTITLE_LINE))
+                        .w_full()
+                        .font_family(theme.mono.clone())
+                        .text_size(px(text_size::CAPTION))
+                        .text_color(theme.text_tertiary)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis_middle()
+                        .child(detail),
+                ),
+        )
     }
 
     fn welcome(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -413,12 +491,7 @@ impl Root {
                             .text_color(theme.text_secondary)
                             .child(self.summary_line()),
                     )
-                    .child(
-                        div()
-                            .pt(px(space::S))
-                            .flex()
-                            .child(self.scan_button(theme, cx)),
-                    )
+                    .child(self.scan_controls(theme, cx))
                     .child(
                         div()
                             .text_size(px(text_size::CAPTION))
@@ -446,15 +519,25 @@ impl Root {
             )
     }
 
+    /// Under the total: "Scan again", or the groups still running.
+    fn scan_controls(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let controls = div().pt(px(space::S)).flex().flex_col().gap(px(space::S));
+        match self.deep_progress(theme, cx) {
+            Some(progress) => controls.child(progress),
+            None => controls.child(div().flex().child(self.scan_button(theme, cx))),
+        }
+    }
+
     /// How many items in how many kinds, and when the scan ran.
     fn summary_line(&self) -> String {
         let when = self.last_scan.map(i18n::relative).unwrap_or_default();
+        let scan = self.last_scan_mode.scan_name();
         let count = self.items.len();
         if count == 0 {
             return tr(
-                &format!("A última análise ({when}) não achou nada para limpar."),
-                &format!("The last scan ({when}) found nothing to clean."),
-                &format!("El último análisis ({when}) no encontró nada que limpiar."),
+                &format!("A última {scan} ({when}) não achou caches nem lixo para limpar."),
+                &format!("The last {scan} ({when}) found no caches or junk to clean."),
+                &format!("El último {scan} ({when}) no encontró cachés ni basura que limpiar."),
             );
         }
         let items = i18n::count(
@@ -472,24 +555,241 @@ impl Root {
         );
         let secs = self.last_scan_secs;
         tr(
-            &format!("{items} em {groups} · análise {when}, em {secs} s"),
-            &format!("{items} in {groups} · scanned {when}, in {secs} s"),
-            &format!("{items} en {groups} · análisis {when}, en {secs} s"),
+            &format!("{items} em {groups} · {scan} {when}, em {secs} s"),
+            &format!("{items} in {groups} · {scan} {when}, in {secs} s"),
+            &format!("{items} en {groups} · {scan} {when}, en {secs} s"),
         )
     }
 
-    /// One card per kind of item, two to a row, on the same scale.
+    /// One card per kind of item, then one per scan group, two to a row, on the same scale.
     fn category_cards(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let groups: Vec<(ScanGroup, GroupState)> = ScanGroup::SHOWN
+            .into_iter()
+            .map(|g| (g, self.group_state(g)))
+            // People who don't write code never see a branches card.
+            .filter(|(g, state)| {
+                *g != ScanGroup::Branches
+                    || !matches!(state, GroupState::NotScanned | GroupState::Unavailable)
+            })
+            .collect();
+        let group_sizes = groups.iter().map(|(_, state)| match state {
+            GroupState::Found { size, .. } => *size,
+            _ => 0,
+        });
         let scale = CATEGORIES
             .iter()
             .map(|c| self.total_in(*c))
+            .chain(group_sizes)
             .max()
             .unwrap_or(0);
         let mut grid = div().grid().grid_cols(2).gap(px(space::M));
         for category in CATEGORIES {
             grid = grid.child(self.category_card(category, scale, theme, cx));
         }
+        for (group, state) in groups {
+            grid = grid.child(self.group_card(group, state, scale, theme, cx));
+        }
         grid
+    }
+
+    fn group_tint(&self, group: ScanGroup, theme: &Theme) -> gpui::Hsla {
+        match group {
+            ScanGroup::LargeFiles => theme.brand,
+            ScanGroup::Duplicates => theme.tint(Category::Ai),
+            ScanGroup::Branches => theme.tint(Category::Developer),
+        }
+    }
+
+    fn group_subtitle(&self, group: ScanGroup) -> String {
+        match group {
+            ScanGroup::LargeFiles => {
+                let min = i18n::bytes(self.large.min_size);
+                tr(
+                    &format!("Arquivos a partir de {min} na sua pasta pessoal."),
+                    &format!("Files of {min} or more in your home folder."),
+                    &format!("Archivos desde {min} en tu carpeta personal."),
+                )
+            }
+            ScanGroup::Duplicates => tr(
+                "Cópias extras de arquivos iguais na sua pasta pessoal.",
+                "Extra copies of identical files in your home folder.",
+                "Copias extra de archivos idénticos en tu carpeta personal.",
+            ),
+            ScanGroup::Branches => tr(
+                "Branches que já entraram na principal e worktrees extras.",
+                "Branches already merged and extra worktrees.",
+                "Ramas ya fusionadas y worktrees extra.",
+            ),
+        }
+    }
+
+    /// The big value and the note beside it on a group's card.
+    fn group_amount(&self, group: ScanGroup, state: GroupState) -> (String, Option<String>) {
+        match state {
+            GroupState::NotScanned | GroupState::Unavailable => (
+                tr("Não analisado", "Not scanned", "No analizado"),
+                Some(tr(
+                    "Entra na análise completa",
+                    "Part of the full scan",
+                    "Entra en el análisis completo",
+                )),
+            ),
+            GroupState::Waiting => (tr("Na fila", "Up next", "En cola"), None),
+            GroupState::Running => (tr("Procurando…", "Looking…", "Buscando…"), None),
+            GroupState::Failed => (
+                tr(
+                    "Não deu para ver agora",
+                    "Couldn't check right now",
+                    "No se pudo revisar ahora",
+                ),
+                None,
+            ),
+            GroupState::Nothing => (tr("Nada", "Nothing", "Nada"), None),
+            GroupState::Found { size, count } => match group {
+                ScanGroup::LargeFiles => (
+                    i18n::bytes(size),
+                    Some(i18n::count(
+                        count,
+                        ("arquivo", "arquivos"),
+                        ("file", "files"),
+                        ("archivo", "archivos"),
+                    )),
+                ),
+                ScanGroup::Duplicates => (
+                    i18n::bytes(size),
+                    Some(i18n::count(
+                        count,
+                        ("grupo", "grupos"),
+                        ("group", "groups"),
+                        ("grupo", "grupos"),
+                    )),
+                ),
+                ScanGroup::Branches => (
+                    i18n::count(
+                        self.branches.merged_count(),
+                        ("branch", "branches"),
+                        ("branch", "branches"),
+                        ("rama", "ramas"),
+                    ),
+                    Some(i18n::count(
+                        self.branches.worktrees.len(),
+                        ("worktree", "worktrees"),
+                        ("worktree", "worktrees"),
+                        ("worktree", "worktrees"),
+                    )),
+                ),
+            },
+        }
+    }
+
+    /// A scan group's card. It opens the group's page to review; nothing on it is ever
+    /// chosen for cleaning.
+    fn group_card(
+        &self,
+        group: ScanGroup,
+        state: GroupState,
+        scale: u64,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let title = group.title();
+        let tint = self.group_tint(group, theme);
+        let (amount, note) = self.group_amount(group, state);
+        let size = match state {
+            GroupState::Found { size, .. } => size,
+            _ => 0,
+        };
+        let found = matches!(state, GroupState::Found { .. });
+        let review = tr("Revisar", "Review", "Revisar");
+        let spoken = match &note {
+            Some(note) => format!("{title}, {amount}, {note}"),
+            None => format!("{title}, {amount}"),
+        };
+        // Like a category card's value; quieter while there is no result to show.
+        let value = div()
+            .flex()
+            .items_center()
+            .gap(px(space::S))
+            .text_size(px(text_size::HEADING))
+            .font_weight(FontWeight::SEMIBOLD)
+            .when(!found, |d| d.text_color(theme.text_secondary))
+            .when(state == GroupState::Running, |d| {
+                d.child(kit::spinner(
+                    SharedString::from(format!("card-spin-{group:?}")),
+                    theme,
+                ))
+            })
+            .child(amount);
+        let page = group_page(group);
+        kit::panel(theme)
+            .id(SharedString::from(format!("card-{group:?}")))
+            .focusable()
+            .tab_stop(true)
+            .role(Role::Button)
+            .aria_label(SharedString::from(spoken))
+            .aria_description(tr(
+                "Abre a página para revisar e escolher",
+                "Opens the page to review and choose",
+                "Abre la página para revisar y elegir",
+            ))
+            .p(px(space::L))
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .cursor_pointer()
+            .shadow_xs()
+            .hover(move |s| s.border_color(tint.opacity(0.6)))
+            .focus_visible(|s| s.border_color(theme.brand))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(page, cx)))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(space::M))
+                    .child(kit::icon_tile(group_icon(group), tint, 34.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(space::S))
+                                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                    .child(kit::tag(review, tint)),
+                            )
+                            .child(
+                                div()
+                                    .h(px(SUBTITLE_LINE * 2.0))
+                                    .text_size(px(text_size::CAPTION))
+                                    .line_height(px(SUBTITLE_LINE))
+                                    .text_color(theme.text_secondary)
+                                    .line_clamp(2)
+                                    .child(self.group_subtitle(group)),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    // As tall as a category card's value, so the rows line up.
+                    .min_h(px(text_size::HEADING * 1.25))
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .gap(px(space::S))
+                    .child(value)
+                    .children(note.map(|note| {
+                        div()
+                            .text_size(px(text_size::CAPTION))
+                            .text_color(theme.text_secondary)
+                            .child(note)
+                    })),
+            )
+            .child(kit::share_bar(size, scale, tint, theme))
     }
 
     fn category_card(
@@ -595,298 +895,6 @@ impl Root {
                     })),
             )
             .child(kit::share_bar(size, scale, tint, theme))
-    }
-}
-
-/// What a "More to review" row shows on its right.
-enum Finding {
-    Looking,
-    Nothing,
-    Found { value: String, note: Option<String> },
-    Failed,
-}
-
-impl Root {
-    /// The tools worth a look after a scan, one row each. They open their pages and are
-    /// never part of what the scan's cards clean.
-    fn more_to_review(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut rows = vec![
-            self.review_row(
-                "review-large",
-                Page::LargeFiles,
-                Icon::FileLarge,
-                theme.brand,
-                tr("Arquivos grandes", "Large files", "Archivos grandes"),
-                {
-                    let min = i18n::bytes(self.review.large_min);
-                    tr(
-                        &format!("A partir de {min} na sua pasta pessoal"),
-                        &format!("At least {min} in your home folder"),
-                        &format!("Desde {min} en tu carpeta personal"),
-                    )
-                },
-                self.large_finding(),
-                theme,
-                cx,
-            )
-            .into_any_element(),
-            self.review_row(
-                "review-dupes",
-                Page::Duplicates,
-                Icon::Copy,
-                theme.tint(Category::Ai),
-                tr("Duplicados", "Duplicates", "Duplicados"),
-                tr(
-                    "Cópias extras de arquivos iguais na sua pasta pessoal",
-                    "Extra copies of identical files in your home folder",
-                    "Copias extra de archivos idénticos en tu carpeta personal",
-                ),
-                self.dupes_finding(),
-                theme,
-                cx,
-            )
-            .into_any_element(),
-        ];
-        if let Some(finding) = self.git_finding() {
-            rows.push(
-                self.review_row(
-                    "review-git",
-                    Page::Branches,
-                    Icon::GitBranch,
-                    theme.tint(Category::Developer),
-                    tr(
-                        "Branches e worktrees",
-                        "Branches and worktrees",
-                        "Ramas y worktrees",
-                    ),
-                    tr(
-                        "Branches que já entraram na principal e worktrees extras",
-                        "Branches already merged and extra worktrees",
-                        "Ramas ya fusionadas y worktrees extra",
-                    ),
-                    finding,
-                    theme,
-                    cx,
-                )
-                .into_any_element(),
-            );
-        }
-        let mut list = kit::panel(theme).flex().flex_col().overflow_hidden();
-        for (index, row) in rows.into_iter().enumerate() {
-            if index > 0 {
-                list = list.child(kit::divider(theme));
-            }
-            list = list.child(row);
-        }
-        div()
-            .id("more-to-review")
-            .role(Role::Group)
-            .aria_label(tr(
-                "Mais para revisar",
-                "More to review",
-                "Más para revisar",
-            ))
-            .flex()
-            .flex_col()
-            .gap(px(space::S))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(kit::section_label(
-                        tr("Mais para revisar", "More to review", "Más para revisar"),
-                        theme,
-                    ))
-                    .child(kit::footnote(
-                        tr(
-                            "Nada daqui sai sem você abrir e escolher.",
-                            "Nothing here goes unless you open it and choose.",
-                            "Nada de aquí se va sin que lo abras y elijas.",
-                        ),
-                        theme,
-                    )),
-            )
-            .child(list)
-    }
-
-    fn large_finding(&self) -> Finding {
-        match &self.review.large {
-            Look::Waiting => Finding::Looking,
-            Look::Failed => Finding::Failed,
-            Look::Ready(_) => match self.review.large_total() {
-                Some((count, size)) if count > 0 => Finding::Found {
-                    value: i18n::bytes(size),
-                    note: Some(i18n::count(
-                        count,
-                        ("arquivo", "arquivos"),
-                        ("file", "files"),
-                        ("archivo", "archivos"),
-                    )),
-                },
-                _ => Finding::Nothing,
-            },
-        }
-    }
-
-    fn dupes_finding(&self) -> Finding {
-        match &self.review.dupes {
-            Look::Waiting => Finding::Looking,
-            Look::Failed => Finding::Failed,
-            Look::Ready(groups) => match self.review.wasted() {
-                Some(wasted) if wasted > 0 => Finding::Found {
-                    value: i18n::bytes(wasted),
-                    note: Some(i18n::count(
-                        groups.len(),
-                        ("grupo", "grupos"),
-                        ("group", "groups"),
-                        ("grupo", "grupos"),
-                    )),
-                },
-                _ => Finding::Nothing,
-            },
-        }
-    }
-
-    /// The branches row, or none when git is missing or there are no repositories,
-    /// so people who don't write code never see it.
-    fn git_finding(&self) -> Option<Finding> {
-        let state = &self.branches;
-        match state.phase {
-            Phase::Idle | Phase::Loading => Some(Finding::Looking),
-            Phase::Failed => Some(Finding::Failed),
-            Phase::Loaded if !state.git_available => None,
-            Phase::Loaded if state.branches.is_empty() && state.worktrees.is_empty() => None,
-            Phase::Loaded => {
-                let merged = state.branches.iter().filter(|b| b.can_delete).count();
-                let worktrees = state.worktrees.len();
-                if merged == 0 && worktrees == 0 {
-                    return Some(Finding::Nothing);
-                }
-                let branches = i18n::count(
-                    merged,
-                    ("branch", "branches"),
-                    ("branch", "branches"),
-                    ("rama", "ramas"),
-                );
-                let worktrees = i18n::count(
-                    worktrees,
-                    ("worktree", "worktrees"),
-                    ("worktree", "worktrees"),
-                    ("worktree", "worktrees"),
-                );
-                Some(Finding::Found {
-                    value: branches,
-                    note: Some(worktrees),
-                })
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn review_row(
-        &self,
-        id: &'static str,
-        page: Page,
-        glyph: Icon,
-        tint: gpui::Hsla,
-        title: String,
-        detail: String,
-        finding: Finding,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let hover = theme.text.opacity(0.035);
-        let looking = tr("Procurando…", "Looking…", "Buscando…");
-        let spoken = match &finding {
-            Finding::Looking => format!("{title}, {looking}"),
-            Finding::Nothing => format!("{title}, {}", tr("nada", "nothing", "nada")),
-            Finding::Found { value, note } => match note {
-                Some(note) => format!("{title}, {value}, {note}"),
-                None => format!("{title}, {value}"),
-            },
-            Finding::Failed => title.clone(),
-        };
-        let value: gpui::AnyElement = match finding {
-            Finding::Looking => div()
-                .flex()
-                .items_center()
-                .gap(px(space::S))
-                .text_size(px(text_size::CALLOUT))
-                .text_color(theme.text_secondary)
-                .child(kit::spinner(
-                    SharedString::from(format!("{id}-spinner")),
-                    theme,
-                ))
-                .child(looking)
-                .into_any_element(),
-            Finding::Nothing => div()
-                .text_color(theme.text_secondary)
-                .child(tr("Nada", "Nothing", "Nada"))
-                .into_any_element(),
-            Finding::Failed => div()
-                .text_size(px(text_size::CALLOUT))
-                .text_color(theme.text_secondary)
-                .child(tr(
-                    "Não deu para ver agora",
-                    "Couldn't check right now",
-                    "No se pudo revisar ahora",
-                ))
-                .into_any_element(),
-            Finding::Found { value, note } => div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
-                .children(note.map(|note| {
-                    div()
-                        .text_size(px(text_size::CAPTION))
-                        .text_color(theme.text_secondary)
-                        .child(note)
-                }))
-                .into_any_element(),
-        };
-        div()
-            .id(id)
-            .focusable()
-            .tab_stop(true)
-            .role(Role::Button)
-            .aria_label(SharedString::from(spoken))
-            .aria_description(tr(
-                "Abre a ferramenta",
-                "Opens the tool",
-                "Abre la herramienta",
-            ))
-            .px(px(space::L))
-            .py(px(space::M))
-            .flex()
-            .items_center()
-            .gap(px(space::M))
-            .cursor_pointer()
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .focus_visible(|s| s.border_color(theme.brand))
-            .hover(move |s| s.bg(hover))
-            .on_click(cx.listener(move |this, _, _, cx| this.open(page, cx)))
-            .child(kit::icon_tile(glyph, tint, 32.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                    .child(
-                        div()
-                            .text_size(px(text_size::CAPTION))
-                            .text_color(theme.text_secondary)
-                            .truncate()
-                            .child(detail),
-                    ),
-            )
-            .child(div().flex_none().child(value))
-            .child(icon(Icon::ChevronRight, 16.0, theme.text_tertiary))
     }
 }
 

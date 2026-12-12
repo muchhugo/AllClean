@@ -13,6 +13,7 @@ use gpui::Context;
 
 use crate::app::{CleanPlan, Phase, Root};
 use crate::i18n::tr;
+use crate::settings::ScanGroup;
 use crate::tools::places::{self, Place};
 
 /// Smallest file sizes offered.
@@ -184,14 +185,6 @@ impl Duplicates {
         self.searched = searched;
         self.phase = Phase::Loaded;
     }
-
-    /// Takes the home folder's groups found for the overview, when this page was never
-    /// searched and would search the same way, so it opens on the same list.
-    pub fn adopt(&mut self, groups: Vec<DuplicateGroup>, truncated: bool, min_size: u64) {
-        if self.phase == Phase::Idle && self.place.is_none() && self.min_size == min_size {
-            self.show(groups, truncated, None);
-        }
-    }
 }
 
 /// Takes removed copies off `groups`; a group with one copy left is no longer a group.
@@ -265,21 +258,34 @@ impl Root {
                     }
                 }
                 cx.notify();
+                this.group_finished(ScanGroup::Duplicates, cx);
             },
         );
         cx.notify();
     }
 
+    /// The page's Cancel. While a scan is searching here, it stops the whole scan.
     pub fn cancel_dupes(&mut self, cx: &mut Context<Self>) {
         if self.dupes.phase != Phase::Loading {
             return;
         }
+        if self.deep.running() == Some(ScanGroup::Duplicates) {
+            self.cancel_scan(cx);
+            return;
+        }
+        self.abort_dupes();
+        cx.notify();
+    }
+
+    /// Stops a running search and empties the page, which then waits for a new search.
+    pub(crate) fn abort_dupes(&mut self) {
         self.stop_dupes();
         self.dupes.generation += 1;
         self.dupes.progress.clear();
-        self.dupes.groups.clear();
-        self.dupes.phase = Phase::Idle;
-        cx.notify();
+        if self.dupes.phase == Phase::Loading {
+            self.dupes.groups.clear();
+            self.dupes.phase = Phase::Idle;
+        }
     }
 
     fn stop_dupes(&mut self) {

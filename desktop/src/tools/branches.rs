@@ -13,6 +13,7 @@ use gpui::Context;
 
 use crate::app::{CleanPlan, Phase, Root, trash_name_en, trash_name_es};
 use crate::i18n::tr;
+use crate::settings::ScanGroup;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Tab {
@@ -63,6 +64,11 @@ impl Branches {
                     .chosen_branches
                     .contains(&(b.repo.clone(), b.name.clone()))
         })
+    }
+
+    /// Branches already merged, the ones the page lets you delete.
+    pub fn merged_count(&self) -> usize {
+        self.branches.iter().filter(|b| b.can_delete).count()
     }
 
     pub fn is_branch_chosen(&self, branch: &Branch) -> bool {
@@ -167,9 +173,18 @@ impl Root {
                     None => state.phase = Phase::Failed,
                 }
                 cx.notify();
+                this.group_finished(ScanGroup::Branches, cx);
             },
         );
         cx.notify();
+    }
+
+    /// Ignores a listing still running. A list already on screen stays.
+    pub(crate) fn abort_branches(&mut self) {
+        self.branches.generation += 1;
+        if self.branches.phase == Phase::Loading {
+            self.branches.phase = Phase::Idle;
+        }
     }
 
     pub fn set_branches_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {

@@ -87,7 +87,7 @@ impl Render for Root {
                     this.dismiss_confirm(window, cx);
                 } else if this.tour.is_some() {
                     this.finish_tour(window, cx);
-                } else if this.scanning {
+                } else if this.scan_busy() {
                     this.cancel_scan(cx);
                 } else if this.page == Page::DiskMap {
                     this.cancel_map(cx);
