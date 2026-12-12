@@ -41,6 +41,6 @@
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>AllClean looks for old installers and big forgotten files in Downloads. Nothing is deleted without your choice.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Hugo Masuk. MIT License.</string>
+	<string>Copyright © 2026 Hugo Masuk. MIT License.</string>
 </dict>
 </plist>

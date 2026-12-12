@@ -75,7 +75,15 @@ for arch in $ARCHES; do
     --output-partial-info-plist "$OUT/assets.plist" >/dev/null || echo "asset catalog skipped"
 
   # Ad-hoc signature: no Apple Developer account needed, but macOS asks once before opening.
-  codesign --force --deep --sign - "$APP"
+  # The hardened runtime needs no paid certificate either: other programs can't inject code
+  # into AllClean (DYLD_INSERT_LIBRARIES, debugger attach), so they can't borrow the Full
+  # Disk Access the person gave it. No entitlements are added, so library validation stays on.
+  codesign --force --deep --options runtime --sign - "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
+  signature="$(codesign --display --verbose=2 "$APP" 2>&1)"
+  grep -E "^(Identifier|CodeDirectory|Signature)" <<<"$signature"
+  grep -q "flags=.*runtime" <<<"$signature" \
+    || { echo "AllClean.app is missing the hardened runtime"; exit 1; }
 
   DMG="$ROOT/build/AllClean-$VERSION-$label.dmg"
   if command -v dmgbuild >/dev/null && [ -n "$BACKGROUND" ]; then
