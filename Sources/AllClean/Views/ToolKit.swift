@@ -11,6 +11,7 @@ struct ToolPage: View {
         case .uninstaller: UninstallerView()
         case .largeFiles: LargeFilesView()
         case .diskMap: DiskMapView()
+        case .duplicates: DuplicatesView()
         }
     }
 }

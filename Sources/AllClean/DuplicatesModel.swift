@@ -1,0 +1,189 @@
+import SwiftUI
+
+/// State for the duplicate finder: groups of identical files and the copies chosen for removal.
+/// The copy the engine suggests keeping is never picked by AllClean, and no group can lose
+/// every copy it has.
+@MainActor
+final class DuplicatesModel: ObservableObject {
+    static let shared = DuplicatesModel()
+
+    /// Where to look: `DiskChoice.home` or a disk's root.
+    @Published var place = DiskChoice.home
+    @Published var minSize: Int64 = 1_000_000
+    @Published private(set) var phase: ToolsModel.Phase = .idle
+    @Published private(set) var groups: [Engine.DuplicateGroup] = []
+    /// Space all extra copies take, groups left out by the limit included.
+    @Published private(set) var wastedBytes: Int64 = 0
+    /// More groups were found than the list shows.
+    @Published private(set) var truncated = false
+    @Published private(set) var progressText = ""
+    /// Paths of the copies chosen for removal.
+    @Published private(set) var selected: Set<String> = []
+    @Published private(set) var removing = false
+    /// The place the shown groups came from, so a removal asks for the right disk.
+    private var searchedPlace = DiskChoice.home
+
+    private var cancelToken: Engine.ToolCancel?
+    /// Bumped on every start and cancel, so a late answer from an old search is ignored.
+    private var generation = 0
+
+    private init() {}
+
+    // MARK: Searching
+
+    func load() {
+        guard phase != .loading else { return }
+        generation += 1
+        let generation = self.generation
+        let cancel = Engine.ToolCancel()
+        cancelToken = cancel
+        phase = .loading
+        progressText = ""
+        Notifier.prepare()
+        let rules = SettingsStore.shared.rules
+        let place = self.place
+        let minSize = self.minSize
+        Task.detached(priority: .userInitiated) {
+            let result = Engine.findDuplicates(root: DiskChoice.root(place), minSizeBytes: minSize, rules: rules,
+                                               cancel: cancel) { message in
+                Task { @MainActor in
+                    let model = DuplicatesModel.shared
+                    if model.generation == generation { model.progressText = message }
+                }
+            }
+            await MainActor.run {
+                DuplicatesModel.shared.finishLoad(result, place: place, generation: generation)
+            }
+        }
+    }
+
+    private func finishLoad(_ result: Engine.DuplicatesResult?, place: String, generation: Int) {
+        guard generation == self.generation else { return }
+        cancelToken = nil
+        progressText = ""
+        guard let result else {
+            phase = .failed
+            return
+        }
+        if result.cancelled {
+            phase = groups.isEmpty ? .idle : .loaded
+            return
+        }
+        groups = result.groups.filter { $0.files.count > 1 }
+        wastedBytes = result.wastedBytes
+        truncated = result.truncated
+        searchedPlace = place
+        selected = []
+        phase = .loaded
+        Notifier.post(tr("Busca concluída", "Search finished", "Búsqueda terminada"),
+                      tr("\(Fmt.bytes(result.wastedBytes)) em cópias repetidas.",
+                         "\(Fmt.bytes(result.wastedBytes)) in repeated copies.",
+                         "\(Fmt.bytes(result.wastedBytes)) en copias repetidas."))
+    }
+
+    /// Stops the running search. The last results, if any, stay on screen.
+    func cancel() {
+        guard phase == .loading else { return }
+        cancelToken?.cancel()
+        cancelToken = nil
+        generation += 1
+        progressText = ""
+        phase = groups.isEmpty ? .idle : .loaded
+    }
+
+    // MARK: Choosing
+
+    func isSelected(_ file: Engine.DuplicateFile) -> Bool { selected.contains(file.path) }
+
+    /// A copy can be picked when it isn't protected and at least one other copy of its group stays.
+    func canSelect(_ file: Engine.DuplicateFile, in group: Engine.DuplicateGroup) -> Bool {
+        guard !file.protected, !removing else { return false }
+        return isSelected(file) || selectedCount(in: group) < group.files.count - 1
+    }
+
+    func toggle(_ file: Engine.DuplicateFile, in group: Engine.DuplicateGroup) {
+        if isSelected(file) {
+            selected.remove(file.path)
+        } else if canSelect(file, in: group) {
+            selected.insert(file.path)
+        }
+    }
+
+    /// Picks every copy of the group except the suggested original.
+    func selectCopies(in group: Engine.DuplicateGroup) {
+        guard !removing else { return }
+        for file in group.files {
+            if file.keep {
+                selected.remove(file.path)
+            } else if !file.protected {
+                selected.insert(file.path)
+            }
+        }
+    }
+
+    /// Picks every copy except the suggested original, in every group.
+    func selectAllCopies() {
+        for group in groups { selectCopies(in: group) }
+    }
+
+    func clearSelection() { selected = [] }
+
+    func selectedCount(in group: Engine.DuplicateGroup) -> Int {
+        group.files.filter { selected.contains($0.path) }.count
+    }
+
+    /// The space the chosen copies take.
+    var selectedSize: Int64 {
+        groups.reduce(Int64(0)) { total, group in total + Int64(selectedCount(in: group)) * group.size }
+    }
+
+    // MARK: Removing
+
+    /// Removes the chosen copies, to the Trash or for good as Settings say, off the main thread.
+    func removeSelected() {
+        let chosen = safeSelection()
+        guard !removing, !chosen.isEmpty else { return }
+        removing = true
+        let targets = chosen.sorted().map { Engine.TrashTarget(path: $0, gitRepo: nil) }
+        let rules = SettingsStore.shared.rules
+        let permanent = SettingsStore.shared.deleteForGood
+        let volumes = DiskChoice.volumes(searchedPlace)
+        Task.detached(priority: .userInitiated) {
+            let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent, volumes: volumes)
+            await MainActor.run { DuplicatesModel.shared.finishRemoval(result) }
+        }
+    }
+
+    /// The chosen copies, checked once more so every group keeps at least one copy.
+    private func safeSelection() -> [String] {
+        var chosen: [String] = []
+        for group in groups {
+            var picked = group.files.filter { selected.contains($0.path) && !$0.protected }
+            if picked.count >= group.files.count {
+                picked.removeAll { $0.keep }
+                if picked.count >= group.files.count { picked.removeLast() }
+            }
+            chosen.append(contentsOf: picked.map(\.path))
+        }
+        return chosen
+    }
+
+    private func finishRemoval(_ result: Engine.TrashResult) {
+        removing = false
+        let done = Set(result.done)
+        var freed: Int64 = 0
+        var updated: [Engine.DuplicateGroup] = []
+        for var group in groups {
+            let before = group.files.count
+            group.files.removeAll { done.contains($0.path) }
+            let removed = Int64(before - group.files.count)
+            freed += removed * group.size
+            group.wasted = max(0, group.wasted - removed * group.size)
+            if group.files.count > 1 { updated.append(group) }
+        }
+        groups = updated.sorted { $0.wasted > $1.wasted }
+        wastedBytes = max(0, wastedBytes - freed)
+        selected.subtract(done)
+        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
+    }
+}
