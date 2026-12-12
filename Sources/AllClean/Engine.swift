@@ -75,6 +75,10 @@ enum Engine {
     struct TrashRequest: Codable {
         var items: [TrashTarget]
         var rules: [Rule]
+        /// Deletes at once instead of moving to the Trash. The engine's limits are the same either way.
+        var permanent: Bool
+        /// Roots of the other disks the person chose, so the engine may clean inside them.
+        var volumes: [String]
     }
 
     struct TrashResult: Codable {
@@ -228,9 +232,12 @@ enum Engine {
                            cancelled: result.cancelled ?? false)
     }
 
-    /// Moves paths to the Trash. The engine refuses anything protected or outside the places it cleans.
-    static func moveToTrash(_ targets: [TrashTarget], rules list: [ExclusionRule]) -> TrashResult {
-        let request = TrashRequest(items: targets, rules: rules(list))
+    /// Moves paths to the Trash, or deletes them for good when `permanent` is set.
+    /// The engine refuses anything protected or outside the places it cleans.
+    /// `permanent` has no default on purpose: every caller passes the person's setting.
+    static func moveToTrash(_ targets: [TrashTarget], rules list: [ExclusionRule],
+                            permanent: Bool, volumes: [String] = []) -> TrashResult {
+        let request = TrashRequest(items: targets, rules: rules(list), permanent: permanent, volumes: volumes)
         let data = json(request).withCString { allclean_move_to_trash($0) }
         return decode(TrashResult.self, take(data))
             ?? TrashResult(done: [], failed: targets.map(\.path), refused: nil)

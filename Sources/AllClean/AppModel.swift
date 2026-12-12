@@ -126,15 +126,17 @@ final class AppModel: ObservableObject {
 
     // MARK: - Clean
 
-    /// Moves the items to the Trash. Nothing is deleted for good; Finder's "Put Back" works.
-    /// The move runs off the main thread, so the window keeps answering and the broom can sweep.
+    /// Moves the items to the Trash, where Finder's "Put Back" works, or deletes them for good
+    /// when the person chose that in Settings. Runs off the main thread, so the window keeps
+    /// answering and the broom can sweep.
     func moveToTrash(_ list: [FoundItem]) {
         guard !isCleaning, !list.isEmpty else { return }
         isCleaning = true
         let targets = list.map { Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path) }
         let rules = SettingsStore.shared.rules
+        let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {
-            let result = Engine.moveToTrash(targets, rules: rules)
+            let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent)
             await MainActor.run { AppModel.shared.finishMove(list, result: result) }
         }
     }
@@ -154,12 +156,19 @@ final class AppModel: ObservableObject {
                       Self.trashMessage(freed: freed, notMoved: notMoved))
     }
 
+    /// The toast after a cleanup. It follows the "delete for good" setting, which was read
+    /// on the main thread right before the cleanup started.
     static func trashMessage(freed: Int64, notMoved: Int) -> String {
-        var message = tr("\(Fmt.bytes(freed)) foram para a Lixeira.", "\(Fmt.bytes(freed)) moved to the Trash.",
-                         "\(Fmt.bytes(freed)) se movieron a la Papelera.")
-        if notMoved > 0 {
-            message += " " + tr("\(notMoved) itens não puderam ser movidos.", "\(notMoved) items couldn't be moved.",
-                                "\(notMoved) elementos no se pudieron mover.")
+        let amount = Fmt.bytes(freed)
+        var message = SettingsStore.shared.deleteForGood
+            ? tr("\(amount) apagados para sempre.", "\(amount) deleted for good.", "\(amount) borrados para siempre.")
+            : tr("\(amount) foram para a Lixeira.", "\(amount) moved to the Trash.", "\(amount) se movieron a la Papelera.")
+        if notMoved == 1 {
+            message += " " + tr("1 item não pôde ser removido.", "1 item couldn't be removed.",
+                                "1 elemento no se pudo quitar.")
+        } else if notMoved > 1 {
+            message += " " + tr("\(notMoved) itens não puderam ser removidos.", "\(notMoved) items couldn't be removed.",
+                                "\(notMoved) elementos no se pudieron quitar.")
         }
         return message
     }

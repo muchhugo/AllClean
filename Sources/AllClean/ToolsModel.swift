@@ -74,13 +74,15 @@ final class ToolsModel: ObservableObject {
         // The app goes first. Its data follows only once the app itself is in the Trash,
         // so an app that can't be moved never loses its data.
         let rules = SettingsStore.shared.rules
-        let first = Engine.moveToTrash([Engine.TrashTarget(path: app.path, gitRepo: nil)], rules: rules)
+        let permanent = SettingsStore.shared.deleteForGood
+        let first = Engine.moveToTrash([Engine.TrashTarget(path: app.path, gitRepo: nil)], rules: rules,
+                                       permanent: permanent)
         let appGone = first.done.contains(app.path)
         var freed: Int64 = appGone ? app.size : 0
         var notMoved = 0
         if appGone {
             let rest = Engine.moveToTrash(app.leftovers.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
-                                          rules: rules)
+                                          rules: rules, permanent: permanent)
             let done = Set(rest.done)
             freed += app.leftovers.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
             notMoved = rest.failed.count + (rest.refused?.count ?? 0)
@@ -126,9 +128,10 @@ final class ToolsModel: ObservableObject {
         guard !chosen.isEmpty else { return }
         clearing = app.id
         let rules = SettingsStore.shared.rules
+        let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {
             let result = Engine.moveToTrash(chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
-                                            rules: rules)
+                                            rules: rules, permanent: permanent)
             await MainActor.run {
                 let model = ToolsModel.shared
                 let done = Set(result.done)
@@ -144,7 +147,8 @@ final class ToolsModel: ObservableObject {
     func moveLargeFilesToTrash(_ files: [Engine.LargeFile]) {
         let movable = files.filter { !$0.protected }
         let targets = movable.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) }
-        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules)
+        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules,
+                                        permanent: SettingsStore.shared.deleteForGood)
         let done = Set(result.done)
         let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
         largeFiles.removeAll { done.contains($0.path) }
