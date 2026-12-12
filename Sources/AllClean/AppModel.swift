@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     @Published var hasFullDiskAccess = true
     @Published var scanFailed = false
+    /// When the running scan started, for the elapsed time on the overview.
+    @Published var scanStarted: Date?
 
     private init() {}
 
@@ -59,6 +61,7 @@ final class AppModel: ObservableObject {
         let options = SettingsStore.shared.snapshot()
         let running = runningApps
         let started = Date()
+        scanStarted = started
 
         Task.detached(priority: .userInitiated) {
             let result = Engine.scan(options: options, running: running, cancel: cancel) { message in
