@@ -92,7 +92,7 @@ impl Root {
                         }),
                 ),
                 Phase::Failed => message
-                    .child(kit::icon(Icon::Alert, 28.0, theme.warning))
+                    .child(kit::state_icon(Icon::Alert, theme.warning))
                     .child(kit::state_title(
                         tr(
                             "Não deu para terminar a busca.",
@@ -101,7 +101,7 @@ impl Root {
                         ),
                         theme,
                     ))
-                    .child(
+                    .child(kit::state_action(
                         kit::button(
                             "retry-large",
                             tr("Tentar de novo", "Try again", "Intentar de nuevo"),
@@ -110,9 +110,9 @@ impl Root {
                             theme,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.find_large(cx))),
-                    ),
+                    )),
                 Phase::Idle => message
-                    .child(kit::icon_tile(Icon::FileLarge, theme.brand, 44.0))
+                    .child(kit::state_icon(Icon::FileLarge, theme.brand))
                     .child(kit::state_title(
                         tr(
                             "Encontre o que ocupa mais espaço",
@@ -122,12 +122,27 @@ impl Root {
                         theme,
                     ))
                     .child(kit::state_detail(tr(
-                        "Escolha o tamanho mínimo e busque.",
-                        "Pick the minimum size and search.",
-                        "Elige el tamaño mínimo y busca.",
-                    ))),
+                        "Escolha o tamanho mínimo lá em cima. A busca olha a sua pasta pessoal e não mexe em nada.",
+                        "Pick the minimum size above. The search looks through your home folder and changes nothing.",
+                        "Elige el tamaño mínimo arriba. La búsqueda revisa tu carpeta personal y no cambia nada.",
+                    )))
+                    .child(kit::state_action(
+                        kit::button_with_icon(
+                            "find-large-now",
+                            Icon::Search,
+                            tr(
+                                &format!("Buscar a partir de {}", i18n::bytes(self.large.min_size)),
+                                &format!("Find files over {}", i18n::bytes(self.large.min_size)),
+                                &format!("Buscar desde {}", i18n::bytes(self.large.min_size)),
+                            ),
+                            Kind::Primary,
+                            true,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.find_large(cx))),
+                    )),
                 Phase::Loaded => message
-                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_brush(theme))
                     .child(kit::state_title(
                         tr(
                             "Nenhum arquivo desse tamanho",

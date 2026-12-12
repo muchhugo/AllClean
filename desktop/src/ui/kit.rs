@@ -413,17 +413,21 @@ pub fn state_message(theme: &Theme) -> Div {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(space::M))
+        .gap(px(space::S))
         .p(px(space::XL))
+        // Sits a little above the middle, where the eye expects it.
+        .pb(px(space::XXL * 2.0))
         .text_color(theme.text_secondary)
 }
 
 /// The title line of a state message.
 pub fn state_title(text: impl Into<SharedString>, theme: &Theme) -> Div {
     div()
+        .pt(px(space::S))
         .max_w(px(480.0))
         .text_center()
-        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(text_size::SECTION))
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text)
         .child(text.into())
 }
@@ -431,10 +435,46 @@ pub fn state_title(text: impl Into<SharedString>, theme: &Theme) -> Div {
 /// The quieter line under a state message's title.
 pub fn state_detail(text: impl Into<SharedString>) -> Div {
     div()
-        .max_w(px(480.0))
+        .max_w(px(420.0))
         .text_center()
         .text_size(px(text_size::CALLOUT))
         .child(text.into())
+}
+
+/// Room above a state message's button, so it reads as the next step.
+pub fn state_action(button: impl IntoElement) -> Div {
+    div().pt(px(space::M)).child(button)
+}
+
+/// Side of the round picture above a state message.
+const STATE_ART: f32 = 76.0;
+
+/// The round picture above a state message: a soft disc of `tint` with `content` in it.
+fn state_art(tint: Hsla, content: impl IntoElement) -> Div {
+    div()
+        .size(px(STATE_ART))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(tint.opacity(0.10))
+        .border_1()
+        .border_color(tint.opacity(0.18))
+        .child(content)
+}
+
+/// The brand's brush in a soft disc: for lists that are empty because all is clean.
+pub fn state_brush(theme: &Theme) -> Div {
+    state_art(
+        theme.brand,
+        brush(STATE_ART * 0.5, theme.brand, theme.brand_light),
+    )
+}
+
+/// An icon in a soft disc of its color, for the other empty states.
+pub fn state_icon(glyph: Icon, tint: Hsla) -> Div {
+    state_art(tint, icon(glyph, (STATE_ART * 0.4).round(), tint))
 }
 
 /// The brush, drawn in its two shades. Both parts share one square box.
@@ -471,9 +511,4 @@ pub fn brush_part(part: BrushPart, size: f32, color: Hsla) -> Svg {
         .left_0()
         .size(px(size))
         .text_color(color)
-}
-
-/// The quiet brush above an empty list.
-pub fn empty_glyph(theme: &Theme) -> Div {
-    brush(44.0, theme.brand_light, theme.brand_light)
 }

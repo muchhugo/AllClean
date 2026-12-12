@@ -139,7 +139,7 @@ impl Root {
                     .into_any_element()
             } else if self.never_scanned() {
                 message
-                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_brush(theme))
                     .child(kit::state_title(
                         tr("Ainda sem análise", "Not scanned yet", "Aún sin analizar"),
                         theme,
@@ -149,21 +149,21 @@ impl Root {
                         "Scan this computer to see what this category finds.",
                         "Analiza este equipo para ver lo que encuentra esta categoría.",
                     )))
-                    .child(
+                    .child(kit::state_action(
                         kit::button_with_icon(
                             "category-scan",
                             Icon::Search,
                             tr("Analisar agora", "Scan now", "Analizar ahora"),
-                            kit::Kind::Secondary,
+                            kit::Kind::Primary,
                             true,
                             theme,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
-                    )
+                    ))
                     .into_any_element()
             } else if !query.is_empty() {
                 message
-                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_icon(Icon::Search, theme.text_secondary))
                     .child(kit::state_title(
                         tr(
                             &format!("Nenhum item com “{query}”."),
@@ -175,7 +175,7 @@ impl Root {
                     .into_any_element()
             } else {
                 message
-                    .child(kit::empty_glyph(theme))
+                    .child(kit::state_brush(theme))
                     .child(kit::state_title(
                         tr(
                             "Nada para limpar aqui",

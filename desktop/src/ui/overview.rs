@@ -20,6 +20,8 @@ const MAX_WIDTH: f32 = 880.0;
 const ORB_SIZE: f32 = 124.0;
 /// The chart of what a scan found.
 const CHART_SIZE: f32 = 168.0;
+/// Line height of the one-line explanation on each category card.
+const SUBTITLE_LINE: f32 = 15.0;
 
 impl Root {
     pub(super) fn overview(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -553,11 +555,13 @@ impl Root {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                             .child(
                                 div()
-                                    // Two lines' room, so the cards in a row line up.
-                                    .h(px(text_size::CAPTION * 2.8))
+                                    // Two whole lines' room, so the cards in a row line up
+                                    // and a long line ends in "…" instead of being cut.
+                                    .h(px(SUBTITLE_LINE * 2.0))
                                     .text_size(px(text_size::CAPTION))
+                                    .line_height(px(SUBTITLE_LINE))
                                     .text_color(theme.text_secondary)
-                                    .overflow_hidden()
+                                    .line_clamp(2)
                                     .child(category_subtitle(category)),
                             ),
                     ),
