@@ -68,10 +68,11 @@ func render(scale: CGFloat, to path: String) -> Bool {
     ])
     wordmark.draw(at: CGPoint(x: 60, y: 25))
 
-    drawText("Arraste o AllClean para Aplicativos", size: 18, weight: .semibold, color: rgb(0x0F1F44),
+    // English first; the second line covers the app's other two languages.
+    drawText("Drag AllClean to Applications", size: 18, weight: .semibold, color: rgb(0x0F1F44),
              centerX: width / 2, top: 74)
-    drawText("Drag AllClean to Applications", size: 13, weight: .regular, color: rgb(0x5B6478),
-             centerX: width / 2, top: 102)
+    drawText("Arraste para Aplicativos · Arrastra a Aplicaciones", size: 13, weight: .regular,
+             color: rgb(0x5B6478), centerX: width / 2, top: 102)
 
     // Arrow between the two icons.
     let startX = appCenter.x + 78
@@ -89,7 +90,7 @@ func render(scale: CGFloat, to path: String) -> Bool {
     cg.strokePath()
 
     // Kept well above the bottom edge: the Finder's title bar takes some of the window's height.
-    drawText("Código aberto · MIT", size: 11, weight: .regular, color: rgb(0x5B6478),
+    drawText("Open source · MIT", size: 11, weight: .regular, color: rgb(0x5B6478),
              centerX: width / 2, top: 372)
 
     NSGraphicsContext.restoreGraphicsState()
