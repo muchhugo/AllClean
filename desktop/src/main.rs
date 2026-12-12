@@ -15,6 +15,7 @@ mod settings;
 mod system;
 mod theme;
 mod tokens;
+mod tools;
 mod tray;
 mod ui;
 mod update;

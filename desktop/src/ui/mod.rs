@@ -3,6 +3,7 @@
 
 mod category;
 mod chart;
+mod disk_picker;
 pub mod entrance;
 pub mod icons;
 pub mod kit;

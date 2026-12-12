@@ -10,8 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use allclean_engine::{
-    Category, Item, LargeFile, LargeFilesRequest, ScanRequest, TrashRequest, TrashTarget,
-    find_large_files, move_to_trash, scan_cancellable,
+    Category, Item, ScanRequest, TrashRequest, TrashTarget, Volume, move_to_trash, scan_cancellable,
 };
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, Subscription,
@@ -25,6 +24,7 @@ use crate::input::{InputEvent, TextInput};
 use crate::settings::{Appearance, CleanupMode, Language, Settings};
 use crate::system;
 use crate::theme::Theme;
+use crate::tools::large_files::LargeFiles;
 use crate::tray::{self, Tray};
 use crate::update::{self, Outcome, Release};
 
@@ -37,8 +37,6 @@ pub const CATEGORIES: [Category; 6] = [
     Category::OldFiles,
 ];
 
-/// Sizes offered on the large files page.
-pub const LARGE_SIZES: [u64; 4] = [100_000_000, 500_000_000, 1_000_000_000, 5_000_000_000];
 const TOAST_SECONDS: u64 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const POLL: Duration = Duration::from_millis(80);
@@ -90,6 +88,23 @@ pub enum Phase {
     Failed,
 }
 
+/// What a cleanup would remove: each target with its size, and the disks to open up for it.
+#[derive(Default)]
+pub struct CleanPlan {
+    pub targets: Vec<(TrashTarget, u64)>,
+    pub volumes: Vec<String>,
+}
+
+impl CleanPlan {
+    pub fn count(&self) -> usize {
+        self.targets.len()
+    }
+
+    pub fn size(&self) -> u64 {
+        self.targets.iter().map(|(_, size)| size).sum()
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum UpdateStatus {
     NotChecked,
@@ -97,15 +112,6 @@ pub enum UpdateStatus {
     UpToDate,
     Available(Release),
     Failed,
-}
-
-pub struct LargeFiles {
-    pub min_size: u64,
-    pub items: Vec<LargeFile>,
-    pub selected: HashSet<String>,
-    pub phase: Phase,
-    pub progress: String,
-    generation: u64,
 }
 
 pub struct Root {
@@ -132,6 +138,9 @@ pub struct Root {
     pub list_scroll: UniformListScrollHandle,
 
     pub large: LargeFiles,
+    /// Mounted disks, for the disk pickers. Read when a tool page opens.
+    pub volumes: Vec<Volume>,
+    pub volumes_loading: bool,
     pub trashing: bool,
     pub confirm: Option<Confirm>,
 
@@ -231,14 +240,9 @@ impl Root {
             search,
             pattern,
             list_scroll: UniformListScrollHandle::new(),
-            large: LargeFiles {
-                min_size: LARGE_SIZES[1],
-                items: Vec::new(),
-                selected: HashSet::new(),
-                phase: Phase::Idle,
-                progress: String::new(),
-                generation: 0,
-            },
+            large: LargeFiles::default(),
+            volumes: Vec::new(),
+            volumes_loading: false,
             trashing: false,
             confirm: None,
             update: UpdateStatus::NotChecked,
@@ -305,14 +309,6 @@ impl Root {
             .fold((0, 0), |(n, s), i| (n + 1, s + i.size))
     }
 
-    pub fn chosen_large(&self) -> (usize, u64) {
-        self.large
-            .items
-            .iter()
-            .filter(|f| !f.protected && self.large.selected.contains(&f.path))
-            .fold((0, 0), |(n, s), f| (n + 1, s + f.size))
-    }
-
     /// Plays the entrance in the window that just opened, unless the system asks for less motion.
     pub fn play_entrance(&mut self, cx: &mut Context<Self>) {
         self.entrance = (!cx.reduce_motion()).then(crate::ui::entrance::Entrance::start);
@@ -372,7 +368,16 @@ impl Root {
         }
         self.page = page;
         self.confirm = None;
+        self.load_page(page, cx);
         cx.notify();
+    }
+
+    /// Reads what a tool page shows each time it opens, off the UI thread.
+    fn load_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::LargeFiles {
+            self.refresh_disk();
+            self.refresh_volumes(cx);
+        }
     }
 
     pub fn open_settings(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
@@ -529,12 +534,8 @@ impl Root {
 
     pub fn ask_confirm(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let count = match confirm {
-            Confirm::Items => match self.page {
-                Page::Category(c) => self.chosen_in(c).0,
-                _ => 0,
-            },
-            Confirm::LargeFiles => self.chosen_large().0,
             Confirm::PermanentMode => 1,
+            _ => self.clean_plan(confirm).count(),
         };
         if count > 0 && !self.trashing {
             self.confirm = Some(confirm);
@@ -562,51 +563,55 @@ impl Root {
         }
     }
 
-    fn clean(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
-        let targets: Vec<(TrashTarget, u64)> = match confirm {
-            Confirm::Items => {
-                let Page::Category(category) = self.page else {
-                    return;
+    /// What cleaning would remove for `confirm`: the chosen items on the page it belongs to.
+    pub fn clean_plan(&self, confirm: Confirm) -> CleanPlan {
+        match confirm {
+            Confirm::Items => match self.page {
+                Page::Category(category) => self.category_plan(category),
+                _ => CleanPlan::default(),
+            },
+            Confirm::LargeFiles => self.large.plan(),
+            Confirm::PermanentMode => CleanPlan::default(),
+        }
+    }
+
+    fn category_plan(&self, category: Category) -> CleanPlan {
+        let targets = self
+            .items_in(category)
+            .filter(|i| self.selected.contains(&i.path))
+            .map(|i| {
+                let target = TrashTarget {
+                    path: i.path.clone(),
+                    git_repo: i.git_repo.clone(),
                 };
-                self.items_in(category)
-                    .filter(|i| self.selected.contains(&i.path))
-                    .map(|i| {
-                        let target = TrashTarget {
-                            path: i.path.clone(),
-                            git_repo: i.git_repo.clone(),
-                        };
-                        (target, i.size)
-                    })
-                    .collect()
-            }
-            Confirm::LargeFiles => self
-                .large
-                .items
-                .iter()
-                .filter(|f| !f.protected && self.large.selected.contains(&f.path))
-                .map(|f| {
-                    let target = TrashTarget {
-                        path: f.path.clone(),
-                        git_repo: None,
-                    };
-                    (target, f.size)
-                })
-                .collect(),
-            Confirm::PermanentMode => Vec::new(),
-        };
-        if targets.is_empty() {
+                (target, i.size)
+            })
+            .collect();
+        CleanPlan {
+            targets,
+            volumes: Vec::new(),
+        }
+    }
+
+    fn clean(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+        let plan = self.clean_plan(confirm);
+        if plan.targets.is_empty() {
             cx.notify();
             return;
         }
-        let sizes: Vec<(String, u64)> = targets.iter().map(|(t, s)| (t.path.clone(), *s)).collect();
+        let sizes: Vec<(String, u64)> = plan
+            .targets
+            .iter()
+            .map(|(t, s)| (t.path.clone(), *s))
+            .collect();
         let permanent = self.settings.cleanup_mode.is_permanent();
         let request = TrashRequest {
-            items: targets.into_iter().map(|(t, _)| t).collect(),
+            items: plan.targets.into_iter().map(|(t, _)| t).collect(),
             rules: self.settings.engine_rules(),
             permanent,
             home: None,
             temp_dir: None,
-            volumes: Vec::new(),
+            volumes: plan.volumes,
         };
         let asked = sizes.len();
         self.trashing = true;
@@ -626,16 +631,20 @@ impl Root {
                     .filter(|(p, _)| done.contains(p))
                     .map(|(_, s)| s)
                     .sum();
-                this.items.retain(|i| !done.contains(&i.path));
-                this.selected.retain(|p| !done.contains(p));
-                this.large.items.retain(|f| !done.contains(&f.path));
-                this.large.selected.retain(|p| !done.contains(p));
+                this.forget_cleaned(&done);
                 let not_moved = result.failed.len() + result.refused.len();
                 this.show_toast(clean_message(freed, not_moved, permanent), cx);
                 this.after_change(cx);
             },
         );
         cx.notify();
+    }
+
+    /// Takes what is gone off every list that showed it.
+    fn forget_cleaned(&mut self, done: &HashSet<&String>) {
+        self.items.retain(|i| !done.contains(&i.path));
+        self.selected.retain(|p| !done.contains(p));
+        self.large.forget(done);
     }
 
     // Never delete
@@ -779,67 +788,6 @@ impl Root {
     fn save_cleanup_mode(&mut self, mode: CleanupMode, cx: &mut Context<Self>) {
         self.settings.cleanup_mode = mode;
         self.settings.save();
-        cx.notify();
-    }
-
-    // Large files
-
-    pub fn set_large_min(&mut self, size: u64, cx: &mut Context<Self>) {
-        self.large.min_size = size;
-        cx.notify();
-    }
-
-    pub fn find_large(&mut self, cx: &mut Context<Self>) {
-        if self.large.phase == Phase::Loading {
-            return;
-        }
-        self.large.generation += 1;
-        let generation = self.large.generation;
-        self.large.phase = Phase::Loading;
-        self.large.selected.clear();
-        self.large.progress.clear();
-        let request = LargeFilesRequest {
-            lang: i18n::lang(),
-            rules: self.settings.engine_rules(),
-            min_size_bytes: self.large.min_size,
-            ..LargeFilesRequest::default()
-        };
-        self.run(
-            cx,
-            move |progress| find_large_files(&request, &mut |m| progress.set(m)),
-            move |this, message, cx| {
-                if this.large.generation == generation {
-                    this.large.progress = message;
-                    cx.notify();
-                }
-            },
-            move |this, result, cx| {
-                if this.large.generation != generation {
-                    return;
-                }
-                this.large.progress.clear();
-                match result {
-                    Some(result) => {
-                        this.large.items = result.items;
-                        this.large.phase = Phase::Loaded;
-                    }
-                    None => {
-                        this.large.items.clear();
-                        this.large.phase = Phase::Failed;
-                    }
-                }
-                cx.notify();
-            },
-        );
-        cx.notify();
-    }
-
-    pub fn set_large_selected(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
-        if on {
-            self.large.selected.insert(path.to_string());
-        } else {
-            self.large.selected.remove(path);
-        }
         cx.notify();
     }
 
@@ -1049,7 +997,7 @@ impl Root {
 
     // Shared
 
-    fn after_change(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn after_change(&mut self, cx: &mut Context<Self>) {
         self.refresh_disk();
         if let Some(tray) = &self.tray {
             tray.set_total(self.tray_total());
@@ -1083,7 +1031,7 @@ impl Root {
 
     /// Runs `work` on its own thread. `progress` gets the latest line now and then;
     /// `done` gets the result, or None if the work panicked.
-    fn run<R: Send + 'static>(
+    pub(crate) fn run<R: Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         work: impl FnOnce(&Progress) -> R + Send + 'static,

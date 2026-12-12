@@ -111,13 +111,8 @@ impl Root {
 
     /// The question before the chosen items go, in the words of the cleanup mode in use.
     fn clean_question(&self, confirm: Confirm) -> Question {
-        let (count, size) = match confirm {
-            Confirm::Items => match self.page {
-                crate::app::Page::Category(c) => self.chosen_in(c),
-                _ => (0, 0),
-            },
-            _ => self.chosen_large(),
-        };
+        let plan = self.clean_plan(confirm);
+        let (count, size) = (plan.count(), plan.size());
         let size = i18n::bytes(size);
         let files = confirm == Confirm::LargeFiles;
         let what = if files {

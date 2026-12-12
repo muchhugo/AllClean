@@ -309,22 +309,7 @@ impl Root {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(i18n::bytes(item.size)),
             )
-            .child(
-                kit::icon_button(
-                    SharedString::from(format!("reveal:{}", item.path)),
-                    Icon::Folder,
-                    tr(
-                        &format!("Mostrar {} na pasta", item.name),
-                        &format!("Show {} in its folder", item.name),
-                        &format!("Mostrar {} en su carpeta", item.name),
-                    ),
-                    theme,
-                )
-                .on_click(cx.listener({
-                    let path = path.clone();
-                    move |_, _, _, cx| cx.reveal_path(std::path::Path::new(&path))
-                })),
-            )
+            .child(self.reveal_button(&item.path, &item.name, theme, cx))
             .child(
                 kit::icon_button(
                     SharedString::from(format!("protect:{}", item.path)),
@@ -358,6 +343,28 @@ impl Root {
                 .into_any_element(),
             None => generic(),
         }
+    }
+
+    /// The folder button on a row: shows the item in the file manager.
+    pub(super) fn reveal_button(
+        &self,
+        path: &str,
+        name: &str,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let target = path.to_string();
+        kit::icon_button(
+            SharedString::from(format!("reveal:{path}")),
+            Icon::Folder,
+            tr(
+                &format!("Mostrar {name} na pasta"),
+                &format!("Show {name} in its folder"),
+                &format!("Mostrar {name} en su carpeta"),
+            ),
+            theme,
+        )
+        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(std::path::Path::new(&target))))
     }
 
     /// One line under the selection count on where cleaned items end up.

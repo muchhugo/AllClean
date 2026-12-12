@@ -221,6 +221,31 @@ pub fn segment(
     theme: &Theme,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
+    segment_shell(id, label.clone(), selected, theme).child(label)
+}
+
+/// A segmented choice with a small icon before its label.
+pub fn segment_with_icon(
+    id: impl Into<ElementId>,
+    glyph: Icon,
+    tint: Hsla,
+    label: impl Into<SharedString>,
+    selected: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    segment_shell(id, label.clone(), selected, theme)
+        .gap(px(space::XS + 2.0))
+        .child(icon(glyph, 13.0, tint))
+        .child(label)
+}
+
+fn segment_shell(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    selected: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
     let hover = theme.panel.opacity(0.6);
     control(id, theme, theme.brand)
         .role(Role::RadioButton)
@@ -247,7 +272,6 @@ pub fn segment(
             d.text_color(theme.text_secondary)
                 .hover(move |s| s.bg(hover))
         })
-        .child(label)
 }
 
 pub fn segments(
@@ -516,4 +540,73 @@ pub fn brush_part(part: BrushPart, size: f32, color: Hsla) -> Svg {
         .left_0()
         .size(px(size))
         .text_color(color)
+}
+
+/// A group of controls with its name above it, so each group says what it changes.
+pub fn labeled(label: impl Into<SharedString>, control: impl IntoElement, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(space::XS))
+        .child(
+            div()
+                .text_size(px(text_size::CAPTION))
+                .text_color(theme.text_secondary)
+                .child(label.into()),
+        )
+        .child(control)
+}
+
+/// The latest line from a running search, in the fixed-width font and cut in the middle.
+pub fn progress_line(text: impl Into<SharedString>, theme: &Theme) -> Div {
+    div()
+        .max_w(px(480.0))
+        .font_family(theme.mono.clone())
+        .text_size(px(text_size::CALLOUT))
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis_middle()
+        .child(text.into())
+}
+
+/// A row's name on top and its path under it, both cut in the middle when too long.
+pub fn name_and_path(
+    name: impl Into<SharedString>,
+    path: impl Into<SharedString>,
+    theme: &Theme,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis_middle()
+                .child(name.into()),
+        )
+        .child(
+            div()
+                .font_family(theme.mono.clone())
+                .text_size(px(text_size::CAPTION))
+                .text_color(theme.text_secondary)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis_middle()
+                .child(path.into()),
+        )
+}
+
+/// The lock on a row that is in Never delete, or that AllClean won't move.
+pub fn lock_badge(key: &str, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("lock:{key}")))
+        .role(Role::Image)
+        .aria_label(crate::i18n::tr("Protegido", "Protected", "Protegido"))
+        .flex_none()
+        .child(icon(Icon::Lock, 14.0, theme.text_secondary))
 }
