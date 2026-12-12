@@ -33,7 +33,7 @@ struct CategoryListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            chips
+            Divider()
             if visible.isEmpty {
                 emptyState
             } else {
@@ -48,7 +48,6 @@ struct CategoryListView: View {
             }
         }
         .overlay(alignment: .bottom) { actionBar }
-        .searchable(text: $search, placement: .toolbar, prompt: tr("Buscar", "Search", "Buscar"))
         .navigationTitle(category.title)
         .confirmationDialog(
             tr("Mover \(chosen.count) itens à Lixeira?", "Move \(chosen.count) items to the Trash?",
@@ -70,34 +69,26 @@ struct CategoryListView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label {
-                    Text(category.title)
-                } icon: {
-                    Image(systemName: category.symbol).foregroundStyle(Color.brand)
+        PageHeader(symbol: category.symbol, tint: category.tint, title: category.title, detail: category.subtitle) {
+            HStack(spacing: Space.m) {
+                InlineSearch(text: $search, prompt: tr("Buscar", "Search", "Buscar"))
+                if all.contains(where: { $0.tagKind == .old || $0.tagKind == .gone }) {
+                    filterPicker
                 }
-                .font(.title2.weight(.semibold))
-                Text(category.subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if !visible.isEmpty {
-                let allOn = visible.allSatisfy { model.isSelected($0) }
-                Button(allOn ? tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
-                             : tr("Marcar todos", "Select all", "Marcar todo")) {
-                    for item in visible { model.setSelected(item, !allOn) }
+                Spacer(minLength: 0)
+                if !visible.isEmpty {
+                    let allOn = visible.allSatisfy { model.isSelected($0) }
+                    Button(allOn ? tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
+                                 : tr("Marcar todos", "Select all", "Marcar todo")) {
+                        for item in visible { model.setSelected(item, !allOn) }
+                    }
+                    .secondaryButton()
                 }
-                .secondaryButton()
             }
         }
-        .padding(.horizontal, Space.xl)
-        .padding(.top, Space.xl)
-        .padding(.bottom, Space.m)
     }
 
-    private var chips: some View {
+    private var filterPicker: some View {
         Picker(tr("Mostrar", "Show", "Mostrar"), selection: $filter) {
             Text(tr("Todos (\(all.count))", "All (\(all.count))", "Todos (\(all.count))")).tag(Filter.all)
             if all.contains(where: { $0.tagKind == .old }) {
@@ -110,8 +101,6 @@ struct CategoryListView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .padding(.horizontal, Space.xl)
-        .padding(.bottom, Space.s)
     }
 
     @ViewBuilder
