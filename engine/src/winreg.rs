@@ -1,12 +1,15 @@
 //! A few small helpers around the Windows registry, built on windows-sys only.
 //!
-//! Keys are only ever opened for reading here.
+//! Keys are opened read-only. The one write, [`set_binary`], is used to turn a
+//! startup item on or off the way Task Manager does, and only under HKEY_CURRENT_USER.
+
+use std::ffi::c_void;
 
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
     REG_BINARY, REG_EXPAND_SZ, REG_SAM_FLAGS, REG_SZ, RegCloseKey, RegEnumKeyExW, RegEnumValueW,
-    RegOpenKeyExW, RegQueryValueExW,
+    RegOpenKeyExW, RegQueryValueExW, RegSetKeyValueW,
 };
 
 /// The two registry hives AllClean reads.
@@ -216,5 +219,28 @@ impl Key {
             Value::Text(text) => Some(text),
             _ => None,
         }
+    }
+}
+
+/// Writes a binary value under HKEY_CURRENT_USER, making the key if it is missing.
+/// Returns the Windows error code on failure.
+pub fn set_binary(path: &str, name: &str, data: &[u8]) -> Result<(), u32> {
+    let path = wide(path);
+    let name = wide(name);
+    // SAFETY: both strings are zero-ended and `data` holds `data.len()` bytes.
+    let status = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            path.as_ptr(),
+            name.as_ptr(),
+            REG_BINARY,
+            data.as_ptr() as *const c_void,
+            data.len() as u32,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(status)
     }
 }

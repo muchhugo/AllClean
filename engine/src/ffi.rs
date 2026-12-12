@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::catalog;
 use crate::l10n::Lang;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
+use crate::startup::{SetStartupRequest, StartupRequest};
 use crate::trashes::{EmptyTrashesRequest, TrashesRequest};
 use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
 
@@ -322,5 +323,33 @@ pub unsafe extern "C" fn allclean_empty_trashes(request_json: *const c_char) -> 
         let request: EmptyTrashesRequest =
             serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(to_c(&crate::empty_trashes(&request)))
+    })
+}
+
+/// Lists what starts with the computer. `request_json` is a StartupRequest.
+/// Returns a StartupResult, or `{"error": "..."}`.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_list_startup(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: StartupRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::list_startup(&request)))
+    })
+}
+
+/// Turns one startup item on or off, reversibly. `request_json` is a SetStartupRequest whose
+/// id comes from [`allclean_list_startup`]. Returns a SetStartupResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_set_startup(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: SetStartupRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::set_startup(&request)))
     })
 }
