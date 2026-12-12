@@ -1,0 +1,264 @@
+import AppKit
+import SwiftUI
+
+/// Opens the page of any tool. ContentView routes every `.tool` here, so a new tool
+/// only needs a case in `Tool` and a line in this switch.
+struct ToolPage: View {
+    let tool: Tool
+
+    var body: some View {
+        switch tool {
+        case .uninstaller: UninstallerView()
+        case .largeFiles: LargeFilesView()
+        }
+    }
+}
+
+// MARK: - Choosing a disk
+
+/// Where a tool looks: the home folder or the root of another mounted disk.
+/// Kept as a plain string so pickers can tag it; the home folder is `DiskChoice.home`.
+enum DiskChoice {
+    static let home = "~"
+
+    /// The `root` the engine expects: nothing for the home folder, the disk's root otherwise.
+    static func root(_ choice: String) -> String? {
+        choice == home ? nil : choice
+    }
+
+    /// The disks a clean may touch besides the home folder: the chosen disk, if any.
+    static func volumes(_ choice: String) -> [String] {
+        root(choice).map { [$0] } ?? []
+    }
+}
+
+/// A menu with the home folder and every other mounted disk, with its free space.
+/// The list is read off the main thread when the picker first shows.
+struct DiskPicker: View {
+    @Binding var choice: String
+    @ObservedObject private var tools = ToolsModel.shared
+
+    var body: some View {
+        Picker(tr("Onde procurar", "Where to look", "Dónde buscar"), selection: $choice) {
+            Label(tr("Sua pasta pessoal", "Your home folder", "Tu carpeta personal"), systemImage: "house")
+                .tag(DiskChoice.home)
+            if !tools.otherVolumes.isEmpty {
+                Divider()
+                ForEach(tools.otherVolumes) { volume in
+                    Label(title(for: volume),
+                          systemImage: volume.isRemovableOrExternal ? "externaldrive" : "internaldrive")
+                        .tag(volume.path)
+                }
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+        .help(tr("Onde procurar", "Where to look", "Dónde buscar"))
+        .task { tools.loadVolumes() }
+        .onChange(of: tools.otherVolumes) {
+            // A disk that was ejected can't be searched any more.
+            if choice != DiskChoice.home && !tools.otherVolumes.contains(where: { $0.path == choice }) {
+                choice = DiskChoice.home
+            }
+        }
+    }
+
+    private func title(for volume: Engine.Volume) -> String {
+        let free = Fmt.bytes(volume.freeBytes)
+        let total = Fmt.bytes(volume.totalBytes)
+        return tr("\(volume.name) · \(free) livres de \(total)",
+                  "\(volume.name) · \(free) free of \(total)",
+                  "\(volume.name) · \(free) libres de \(total)")
+    }
+}
+
+// MARK: - Removing files
+
+/// The words for removing things, which follow the "delete for good" setting:
+/// to the Trash (can be put back) or deleted at once (can't be undone).
+@MainActor
+enum Removal {
+    /// What a page calls the things it removes, in the singular and the plural.
+    enum Noun {
+        case files, items, copies, worktrees
+
+        func word(_ count: Int) -> String {
+            let one = count == 1
+            switch self {
+            case .files: return one ? tr("arquivo", "file", "archivo") : tr("arquivos", "files", "archivos")
+            case .items: return one ? tr("item", "item", "elemento") : tr("itens", "items", "elementos")
+            case .copies: return one ? tr("cópia", "copy", "copia") : tr("cópias", "copies", "copias")
+            case .worktrees: return one ? "worktree" : "worktrees"
+            }
+        }
+    }
+
+    static var isPermanent: Bool { SettingsStore.shared.deleteForGood }
+
+    /// The button on a page's bottom bar.
+    static var barButton: String {
+        isPermanent ? tr("Apagar para sempre…", "Delete for good…", "Borrar para siempre…")
+                    : tr("Mover à Lixeira…", "Move to Trash…", "Mover a la Papelera…")
+    }
+
+    static func confirmTitle(count: Int, noun: Noun) -> String {
+        let word = noun.word(count)
+        return isPermanent
+            ? tr("Apagar \(count) \(word) para sempre?", "Delete \(count) \(word) for good?",
+                 "¿Borrar \(count) \(word) para siempre?")
+            : tr("Mover \(count) \(word) à Lixeira?", "Move \(count) \(word) to the Trash?",
+                 "¿Mover \(count) \(word) a la Papelera?")
+    }
+
+    static func confirmButton(size: Int64) -> String {
+        let amount = Fmt.bytes(size)
+        return isPermanent
+            ? tr("Apagar \(amount) para sempre", "Delete \(amount) for good", "Borrar \(amount) para siempre")
+            : tr("Mover \(amount) à Lixeira", "Move \(amount) to the Trash", "Mover \(amount) a la Papelera")
+    }
+
+    static var confirmMessage: String {
+        isPermanent
+            ? tr("Eles não passam pela Lixeira. Não dá para desfazer.",
+                 "They skip the Trash. This can't be undone.",
+                 "No pasan por la Papelera. No se puede deshacer.")
+            : tr("Eles vão para a Lixeira. Você pode restaurá-los pelo Finder.",
+                 "They go to the Trash. You can restore them from the Finder.",
+                 "Van a la Papelera. Puedes restaurarlos desde el Finder.")
+    }
+
+    /// The role of the confirm button: only a removal that can't be undone is destructive.
+    static var confirmRole: ButtonRole? { isPermanent ? .destructive : nil }
+
+    /// The toast after a removal.
+    static func doneMessage(freed: Int64, notMoved: Int) -> String {
+        let amount = Fmt.bytes(freed)
+        var message = isPermanent
+            ? tr("\(amount) apagados.", "\(amount) deleted.", "\(amount) borrados.")
+            : tr("\(amount) foram para a Lixeira.", "\(amount) moved to the Trash.",
+                 "\(amount) se movieron a la Papelera.")
+        if notMoved == 1 {
+            message += " " + tr("1 item não pôde ser removido.", "1 item couldn't be removed.",
+                                "1 elemento no se pudo quitar.")
+        } else if notMoved > 1 {
+            message += " " + tr("\(notMoved) itens não puderam ser removidos.", "\(notMoved) items couldn't be removed.",
+                                "\(notMoved) elementos no se pudieron quitar.")
+        }
+        return message
+    }
+
+    /// How many targets the engine did not remove.
+    static func notRemoved(_ result: Engine.TrashResult) -> Int {
+        result.failed.count + (result.refused?.count ?? 0)
+    }
+}
+
+// MARK: - Shared pieces
+
+/// The floating bar at the bottom of a page with a selection: what is chosen and one button.
+struct SelectionBar: View {
+    let summary: String
+    let actionTitle: String
+    var destructive = false
+    var busy = false
+    let disabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            if busy {
+                SweepingBroom(size: 18)
+            }
+            Text(summary)
+                .font(.headline)
+                .monospacedDigit()
+                .lineLimit(1)
+            Spacer(minLength: Space.m)
+            button
+                .controlSize(.large)
+                .disabled(disabled || busy)
+                .keyboardShortcut(.delete, modifiers: .command)
+        }
+        .padding(.leading, Space.l)
+        .padding(.trailing, Space.s)
+        .padding(.vertical, Space.s)
+        .floatingSurface()
+        .padding(.horizontal, Space.xl)
+        .padding(.bottom, Space.l)
+    }
+
+    @ViewBuilder
+    private var button: some View {
+        if destructive {
+            Button(actionTitle, role: .destructive, action: action)
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+        } else {
+            Button(actionTitle, action: action)
+                .primaryButton()
+        }
+    }
+}
+
+/// A one-line note in a panel, with an optional button. Used for hints like Full Disk Access.
+struct ToolNotice: View {
+    let symbol: String
+    let text: String
+    var action: String? = nil
+    var perform: () -> Void = {}
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.m)
+            if let action {
+                Button(action, action: perform)
+                    .secondaryButton()
+            }
+        }
+        .padding(Space.m)
+        .panel()
+    }
+}
+
+/// The Full Disk Access hint, worded like the one on the overview.
+struct FullDiskAccessNotice: View {
+    let text: String
+
+    var body: some View {
+        ToolNotice(symbol: "lock", text: text, action: tr("Abrir Ajustes", "Open Settings", "Abrir Ajustes")) {
+            AppModel.shared.openFullDiskAccessSettings()
+        }
+    }
+}
+
+/// A small colored capsule for a state, like "merged" or "open".
+struct StateBadge: View {
+    let text: String
+    var tint: Color = .secondary
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, Space.s)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.14), in: Capsule())
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+/// A short date in the app's language, like "12 dez. 2026".
+enum ToolDate {
+    static func short(_ seconds: Double?) -> String? {
+        guard let seconds else { return nil }
+        return Fmt.day(Date(timeIntervalSince1970: seconds))
+    }
+}

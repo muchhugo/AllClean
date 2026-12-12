@@ -69,18 +69,21 @@ struct InlineSearch: View {
 }
 
 /// Loading, empty and error states for the tool pages.
-private struct ToolState: View {
+struct ToolState: View {
     let phase: ToolsModel.Phase
     let progress: String
     let idleText: String
     let emptyText: String
     let retry: () -> Void
+    /// Shown as a Cancel button while loading, for searches that can be stopped.
+    var cancel: (() -> Void)? = nil
 
     var body: some View {
         switch phase {
         case .loading:
             StatusView(kind: .loading, title: tr("Procurando…", "Looking…", "Buscando…"),
-                       detail: progress.isEmpty ? nil : progress)
+                       detail: progress.isEmpty ? nil : progress,
+                       action: cancel.map { stop in (label: tr("Cancelar", "Cancel", "Cancelar"), perform: stop) })
         case .failed:
             StatusView(kind: .failed, title: tr("Não deu para terminar a busca.", "The search didn't finish.",
                                                 "No se pudo terminar la búsqueda."),
@@ -246,60 +249,99 @@ private struct AppRow: View {
     }
 }
 
+
 // MARK: - Large files
 
+/// The kinds of file the engine tells apart, with a name and a symbol for the filter.
+enum LargeFileKind: String, CaseIterable, Identifiable {
+    case video, image, audio, archive, diskImage, document, appOrInstaller, other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .video: return tr("Vídeos", "Videos", "Vídeos")
+        case .image: return tr("Imagens", "Images", "Imágenes")
+        case .audio: return tr("Áudio", "Audio", "Audio")
+        case .archive: return tr("Compactados", "Archives", "Comprimidos")
+        case .diskImage: return tr("Imagens de disco", "Disk images", "Imágenes de disco")
+        case .document: return tr("Documentos", "Documents", "Documentos")
+        case .appOrInstaller: return tr("Apps e instaladores", "Apps and installers", "Apps e instaladores")
+        case .other: return tr("Outros", "Other", "Otros")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .video: return "film"
+        case .image: return "photo"
+        case .audio: return "music.note"
+        case .archive: return "doc.zipper"
+        case .diskImage: return "opticaldiscdrive"
+        case .document: return "doc.text"
+        case .appOrInstaller: return "shippingbox"
+        case .other: return "doc"
+        }
+    }
+}
+
 struct LargeFilesView: View {
+    enum Order: Hashable { case size, date }
+
     @EnvironmentObject private var tools: ToolsModel
-    @EnvironmentObject private var model: AppModel
     @State private var selected: Set<String> = []
     @State private var confirming = false
+    @State private var kind: LargeFileKind?
+    @State private var order: Order = .size
 
     private static let sizes: [Int64] = [100_000_000, 500_000_000, 1_000_000_000, 5_000_000_000]
+    private static let ages: [Int] = [0, 90, 180, 365]
 
-    private var chosen: [Engine.LargeFile] { tools.largeFiles.filter { selected.contains($0.id) && !$0.protected } }
-    private var chosenSize: Int64 { chosen.reduce(0) { $0 + $1.size } }
+    /// The files that pass the kind filter, in the chosen order (oldest first by date).
+    private var visible: [Engine.LargeFile] {
+        let filtered = kind.map { chosenKind in tools.largeFiles.filter { $0.kind == chosenKind.rawValue } }
+            ?? tools.largeFiles
+        switch order {
+        case .size:
+            return filtered.sorted { $0.size > $1.size }
+        case .date:
+            return filtered.sorted {
+                ($0.modified ?? Double.greatestFiniteMagnitude) < ($1.modified ?? Double.greatestFiniteMagnitude)
+            }
+        }
+    }
+
+    /// Only what is selected and shown can be removed, so a hidden file never goes by surprise.
+    private var chosen: [Engine.LargeFile] { visible.filter { selected.contains($0.id) && !$0.protected } }
+    private var chosenSize: Int64 { chosen.reduce(Int64(0)) { $0 + $1.size } }
+    private var showsResults: Bool { !tools.largeFiles.isEmpty && tools.largeFilesPhase == .loaded }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(symbol: Tool.largeFiles.symbol, title: Tool.largeFiles.title,
-                       detail: tr("Arquivos grandes na sua pasta pessoal, fora da Biblioteca. O que está em Nunca apagar aparece com cadeado e não pode ser movido.",
-                                  "Large files in your home folder, outside the Library. Anything in Never delete shows a lock and can't be moved.",
-                                  "Archivos grandes en tu carpeta personal, fuera de la Biblioteca. Lo que está en Nunca borrar aparece con un candado y no se puede mover.")) {
-                HStack(spacing: Space.m) {
-                    Text(tr("A partir de", "At least", "A partir de"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Picker(tr("A partir de", "At least", "A partir de"), selection: $tools.minLargeFileSize) {
-                        ForEach(Self.sizes, id: \.self) { Text(Fmt.bytes($0)).tag($0) }
+                       detail: tr("Arquivos grandes na sua pasta pessoal ou em outro disco. O que está em Nunca apagar aparece com cadeado e não sai.",
+                                  "Large files in your home folder or on another disk. Anything in Never delete shows a lock and stays.",
+                                  "Archivos grandes en tu carpeta personal o en otro disco. Lo que está en Nunca borrar aparece con un candado y se queda.")) {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    searchControls
+                    if showsResults {
+                        resultControls
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 360)
-                    Spacer(minLength: 0)
-                    Button {
-                        selected = []
-                        tools.loadLargeFiles()
-                    } label: {
-                        Label(tools.largeFilesPhase == .loaded ? tr("Buscar de novo", "Search again", "Buscar de nuevo")
-                                                               : tr("Buscar", "Search", "Buscar"),
-                              systemImage: "magnifyingglass")
-                    }
-                    .primaryButton()
-                    .disabled(tools.largeFilesPhase == .loading)
                 }
             }
             Divider()
             if tools.largeFiles.isEmpty || tools.largeFilesPhase == .loading {
                 ToolState(phase: tools.largeFilesPhase, progress: tools.progressText,
-                          idleText: tr("Escolha o tamanho mínimo e busque.", "Pick the minimum size and search.",
-                                       "Elige el tamaño mínimo y busca."),
-                          emptyText: tr("Nenhum arquivo desse tamanho fora das pastas ignoradas.",
-                                        "No files that large outside the skipped folders.",
-                                        "Ningún archivo de ese tamaño fuera de las carpetas omitidas."),
+                          idleText: tr("Escolha onde procurar e o tamanho mínimo, depois busque.",
+                                       "Pick where to look and the minimum size, then search.",
+                                       "Elige dónde buscar y el tamaño mínimo, luego busca."),
+                          emptyText: tr("Nenhum arquivo assim fora das pastas ignoradas.",
+                                        "No files like that outside the skipped folders.",
+                                        "Ningún archivo así fuera de las carpetas omitidas."),
                           retry: tools.loadLargeFiles)
             } else {
-                List(tools.largeFiles) { file in
-                    LargeFileRow(file: file, isOn: Binding(
+                List(visible) { file in
+                    LargeFileRow(file: file, showDate: order == .date, isOn: Binding(
                         get: { selected.contains(file.id) },
                         set: { on in
                             if on { selected.insert(file.id) } else { selected.remove(file.id) }
@@ -310,49 +352,147 @@ struct LargeFilesView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !tools.largeFiles.isEmpty && tools.largeFilesPhase == .loaded {
-                HStack(spacing: Space.l) {
-                    Text(tr("\(chosen.count) selecionados · \(Fmt.bytes(chosenSize))",
-                            "\(chosen.count) selected · \(Fmt.bytes(chosenSize))",
-                            "\(chosen.count) seleccionados · \(Fmt.bytes(chosenSize))"))
-                        .font(.headline)
-                        .monospacedDigit()
-                    Spacer()
-                    Button(tr("Mover à Lixeira…", "Move to Trash…", "Mover a la Papelera…")) { confirming = true }
-                        .primaryButton()
-                        .controlSize(.large)
-                        .disabled(chosen.isEmpty)
-                        .keyboardShortcut(.delete, modifiers: .command)
+            if showsResults {
+                SelectionBar(summary: selectionSummary, actionTitle: Removal.barButton,
+                             destructive: Removal.isPermanent, busy: tools.removingLargeFiles,
+                             disabled: chosen.isEmpty) {
+                    confirming = true
                 }
-                .padding(.leading, Space.l)
-                .padding(.trailing, Space.s)
-                .padding(.vertical, Space.s)
-                .floatingSurface()
-                .padding(.horizontal, Space.xl)
-                .padding(.bottom, Space.l)
             }
         }
         .navigationTitle(Tool.largeFiles.title)
-        .confirmationDialog(tr("Mover \(chosen.count) arquivos à Lixeira?", "Move \(chosen.count) files to the Trash?",
-                               "¿Mover \(chosen.count) archivos a la Papelera?"),
+        .onChange(of: tools.largeFiles) {
+            // A new search may not have the kind that was picked.
+            if let kind, !tools.largeFiles.contains(where: { $0.kind == kind.rawValue }) { self.kind = nil }
+        }
+        .confirmationDialog(Removal.confirmTitle(count: chosen.count, noun: .files),
                             isPresented: $confirming, titleVisibility: .visible) {
-            Button(tr("Mover \(Fmt.bytes(chosenSize)) à Lixeira", "Move \(Fmt.bytes(chosenSize)) to the Trash",
-                      "Mover \(Fmt.bytes(chosenSize)) a la Papelera"),
-                   role: .destructive) {
-                tools.moveLargeFilesToTrash(chosen)
-                selected.subtract(chosen.map(\.id))
+            Button(Removal.confirmButton(size: chosenSize), role: Removal.confirmRole) {
+                let files = chosen
+                tools.removeLargeFiles(files)
+                selected.subtract(files.map(\.id))
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
-            Text(tr("Os arquivos selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder.",
-                    "The selected files will be moved to the Trash. You can restore them from the Finder.",
-                    "Los archivos seleccionados se moverán a la Papelera. Puedes restaurarlos desde el Finder."))
+            Text(Removal.confirmMessage)
         }
+    }
+
+    // MARK: Controls
+
+    private var searchControls: some View {
+        HStack(spacing: Space.m) {
+            DiskPicker(choice: $tools.largeFilesPlace)
+            Picker(tr("Tamanho mínimo", "Minimum size", "Tamaño mínimo"), selection: $tools.minLargeFileSize) {
+                ForEach(Self.sizes, id: \.self) { size in
+                    Text(tr("A partir de \(Fmt.bytes(size))", "At least \(Fmt.bytes(size))",
+                            "Desde \(Fmt.bytes(size))")).tag(size)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            Picker(tr("Sem uso há", "Unused for", "Sin usar desde hace"), selection: $tools.largeFilesMinAgeDays) {
+                ForEach(Self.ages, id: \.self) { days in
+                    Text(Self.ageTitle(days)).tag(days)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            Spacer(minLength: 0)
+            Button {
+                selected = []
+                tools.loadLargeFiles()
+            } label: {
+                Label(tools.largeFilesPhase == .loaded ? tr("Buscar de novo", "Search again", "Buscar de nuevo")
+                                                       : tr("Buscar", "Search", "Buscar"),
+                      systemImage: "magnifyingglass")
+            }
+            .primaryButton()
+            .disabled(tools.largeFilesPhase == .loading)
+        }
+    }
+
+    private var resultControls: some View {
+        HStack(spacing: Space.m) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Space.s) {
+                    KindChip(title: tr("Todos", "All", "Todos"), symbol: "square.grid.2x2",
+                             count: tools.largeFiles.count, isOn: kind == nil) { kind = nil }
+                    ForEach(presentKinds) { item in
+                        KindChip(title: item.title, symbol: item.symbol,
+                                 count: tools.largeFiles.filter { $0.kind == item.rawValue }.count,
+                                 isOn: kind == item) { kind = item }
+                    }
+                }
+            }
+            Picker(tr("Ordem", "Order", "Orden"), selection: $order) {
+                Text(tr("Maiores", "Largest", "Más grandes")).tag(Order.size)
+                Text(tr("Mais antigos", "Oldest", "Más antiguos")).tag(Order.date)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+        }
+    }
+
+    private var presentKinds: [LargeFileKind] {
+        LargeFileKind.allCases.filter { item in tools.largeFiles.contains { $0.kind == item.rawValue } }
+    }
+
+    private var selectionSummary: String {
+        let size = Fmt.bytes(chosenSize)
+        return chosen.count == 1
+            ? tr("1 selecionado · \(size)", "1 selected · \(size)", "1 seleccionado · \(size)")
+            : tr("\(chosen.count) selecionados · \(size)", "\(chosen.count) selected · \(size)",
+                 "\(chosen.count) seleccionados · \(size)")
+    }
+
+    private static func ageTitle(_ days: Int) -> String {
+        switch days {
+        case 0: return tr("Qualquer data", "Any date", "Cualquier fecha")
+        case 365: return tr("Sem uso há 1 ano", "Unused for 1 year", "Sin usar desde hace 1 año")
+        default:
+            let months = days / 30
+            return tr("Sem uso há \(months) meses", "Unused for \(months) months", "Sin usar desde hace \(months) meses")
+        }
+    }
+}
+
+/// A filter button with a symbol, a name and how many files it holds.
+private struct KindChip: View {
+    let title: String
+    let symbol: String
+    let count: Int
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.xs) {
+                Image(systemName: symbol)
+                    .accessibilityHidden(true)
+                Text(title)
+                Text("\(count)")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .font(.callout)
+            .padding(.horizontal, Space.m)
+            .frame(height: 26)
+            .background(isOn ? Color.brand.opacity(0.16) : Color.primary.opacity(0.05), in: Capsule())
+            .foregroundStyle(isOn ? Color.brand : Color.primary)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
 private struct LargeFileRow: View {
     let file: Engine.LargeFile
+    let showDate: Bool
     @Binding var isOn: Bool
     @EnvironmentObject private var model: AppModel
 
@@ -379,9 +519,17 @@ private struct LargeFileRow: View {
                     .help(tr("Na lista Nunca apagar", "On the Never delete list", "En la lista Nunca borrar"))
                     .accessibilityLabel(Text(tr("Protegido", "Protected", "Protegido")))
             }
-            Text(file.ageDays < 9999 ? Fmt.age(days: file.ageDays) : "")
+            Text(when)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Button {
+                model.revealInFinder(URL(fileURLWithPath: file.path))
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder"))
+            .accessibilityLabel(Text(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")))
             Text(Fmt.bytes(file.size))
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
@@ -393,5 +541,11 @@ private struct LargeFileRow: View {
                 model.revealInFinder(URL(fileURLWithPath: file.path))
             }
         }
+    }
+
+    /// The day it last changed when sorting by date, how long it sat unused otherwise.
+    private var when: String {
+        if showDate, let day = ToolDate.short(file.modified) { return day }
+        return file.ageDays < 9999 ? Fmt.age(days: file.ageDays) : ""
     }
 }

@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// State for the tools that run on demand: the app uninstaller and the large file finder.
+/// State for the tools that run on demand: the app uninstaller, the large file finder and
+/// the list of disks the tools can look at.
 @MainActor
 final class ToolsModel: ObservableObject {
     static let shared = ToolsModel()
@@ -15,10 +16,37 @@ final class ToolsModel: ObservableObject {
     @Published private(set) var largeFilesPhase: Phase = .idle
     @Published var progressText = ""
     @Published var minLargeFileSize: Int64 = 500_000_000
+    /// Where the large file finder looks: `DiskChoice.home` or a disk's root.
+    @Published var largeFilesPlace = DiskChoice.home
+    /// Only files untouched for this many days; 0 means any age.
+    @Published var largeFilesMinAgeDays = 0
+    /// The place the shown large files came from, so a clean asks for the right disk.
+    @Published private(set) var largeFilesSearchedPlace = DiskChoice.home
+    /// True while chosen large files are being removed.
+    @Published private(set) var removingLargeFiles = false
+    /// Mounted disks other than the system disk, for the disk pickers.
+    @Published private(set) var otherVolumes: [Engine.Volume] = []
     /// The app whose own screen is open on the uninstaller page.
     @Published var openedApp: Engine.InstalledApp?
 
     private init() {}
+
+    private var readingVolumes = false
+
+    /// Reads the mounted disks off the main thread. Called each time a disk picker shows,
+    /// so a drive plugged in meanwhile appears.
+    func loadVolumes() {
+        guard !readingVolumes else { return }
+        readingVolumes = true
+        Task.detached(priority: .utility) {
+            let volumes = Engine.listVolumes().filter { !$0.isSystem }
+            await MainActor.run {
+                let model = ToolsModel.shared
+                model.readingVolumes = false
+                if model.otherVolumes != volumes { model.otherVolumes = volumes }
+            }
+        }
+    }
 
     func loadApps() {
         guard appsPhase != .loading else { return }
@@ -45,13 +73,17 @@ final class ToolsModel: ObservableObject {
         Notifier.prepare()
         let rules = SettingsStore.shared.rules
         let minSize = minLargeFileSize
+        let place = largeFilesPlace
+        let minAge = largeFilesMinAgeDays > 0 ? largeFilesMinAgeDays : nil
         Task.detached(priority: .userInitiated) {
-            let items = Engine.findLargeFiles(rules: rules, minSizeBytes: minSize) { message in
+            let items = Engine.findLargeFiles(root: DiskChoice.root(place), minSizeBytes: minSize,
+                                              minAgeDays: minAge, rules: rules) { message in
                 Task { @MainActor in ToolsModel.shared.progressText = message }
             }
             await MainActor.run {
                 let model = ToolsModel.shared
                 model.largeFiles = items ?? []
+                model.largeFilesSearchedPlace = place
                 model.largeFilesPhase = items == nil ? .failed : .loaded
                 model.progressText = ""
                 if let items {
@@ -144,16 +176,26 @@ final class ToolsModel: ObservableObject {
         }
     }
 
-    func moveLargeFilesToTrash(_ files: [Engine.LargeFile]) {
+    /// Removes the chosen large files, to the Trash or for good as Settings say, off the main thread.
+    func removeLargeFiles(_ files: [Engine.LargeFile]) {
         let movable = files.filter { !$0.protected }
+        guard !removingLargeFiles, !movable.isEmpty else { return }
+        removingLargeFiles = true
         let targets = movable.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) }
-        let result = Engine.moveToTrash(targets, rules: SettingsStore.shared.rules,
-                                        permanent: SettingsStore.shared.deleteForGood)
-        let done = Set(result.done)
-        let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-        largeFiles.removeAll { done.contains($0.path) }
-        AppModel.shared.toast = AppModel.trashMessage(
-            freed: freed, notMoved: result.failed.count + (result.refused?.count ?? 0))
+        let rules = SettingsStore.shared.rules
+        let permanent = SettingsStore.shared.deleteForGood
+        let volumes = DiskChoice.volumes(largeFilesSearchedPlace)
+        Task.detached(priority: .userInitiated) {
+            let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent, volumes: volumes)
+            await MainActor.run {
+                let model = ToolsModel.shared
+                let done = Set(result.done)
+                let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
+                model.largeFiles.removeAll { done.contains($0.path) }
+                model.removingLargeFiles = false
+                AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
+            }
+        }
     }
 
     /// Checked again right before uninstalling, since the list may be minutes old.
