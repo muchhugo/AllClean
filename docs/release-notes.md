@@ -27,6 +27,7 @@ New in 0.1.0:
 - Large file finder for your home folder.
 - In English, Spanish and Portuguese. It follows your system, and you can pick one in Settings.
 - A new home screen with a scan animation, a chart by kind and cards for each one.
+- The total on the home screen also counts large files, duplicates and, on the Mac, apps worth removing, with the cleanup and what needs a look shown apart. None of that joins the one-click clean.
 - Click an app to open its own screen, like on a phone: clear just its cache, clear its data or uninstall it.
 - A broom sweeps while AllClean scans and while it cleans.
 - Hover the chart to see what each part is, how much it takes and how many items it has.
@@ -83,6 +84,7 @@ Novidades da 0.1.0:
 - Busca de arquivos grandes na sua pasta pessoal.
 - Em inglês, espanhol e português. Segue o idioma do sistema, e dá para escolher nos Ajustes.
 - Tela inicial nova, com animação de análise, gráfico por tipo e um cartão para cada um.
+- O total da tela inicial também conta arquivos grandes, duplicados e, no Mac, apps que valem remover, com a limpeza e o que precisa de uma olhada mostrados à parte. Nada disso entra na limpeza de um clique.
 - Clique num app para abrir a tela dele, como no celular: limpe só o cache, apague os dados ou desinstale.
 - Uma vassourinha varre enquanto o AllClean analisa e enquanto limpa.
 - Passe o mouse no gráfico para ver o que é cada parte, quanto ocupa e quantos itens tem.
