@@ -52,6 +52,7 @@ final class AppModel: ObservableObject {
 
     func scan() {
         guard !isScanning else { return }
+        InsightsModel.shared.cancel()
         scanGeneration += 1
         let generation = scanGeneration
         let cancel = Engine.ScanCancel()
@@ -92,6 +93,8 @@ final class AppModel: ObservableObject {
                 model.updateDockBadge()
                 NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)
                 model.notifyScanFinished()
+                // The tools' summaries come after the results are on screen, in the background.
+                if !model.scanFailed { InsightsModel.shared.refresh() }
             }
         }
     }
@@ -116,6 +119,7 @@ final class AppModel: ObservableObject {
     /// Stops the running scan. Results from the last finished scan stay on screen.
     func cancelScan() {
         guard isScanning else { return }
+        InsightsModel.shared.cancel()
         scanCancel?.cancel()
         scanCancel = nil
         scanGeneration += 1

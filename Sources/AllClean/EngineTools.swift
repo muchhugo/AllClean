@@ -269,6 +269,59 @@ extension Engine {
         var results: [BranchDeletion]
     }
 
+    // MARK: - More to review
+
+    /// One summary the overview asks for after a scan. The raw values are the engine's names.
+    enum ReviewStep: String, Codable, CaseIterable {
+        case branches, largeFiles, duplicates, biggestFolders
+    }
+
+    struct ReviewRequest: Codable {
+        var lang: String
+        var rules: [Rule]
+        var devRoots: [String]
+        var steps: [ReviewStep]
+        var largeFileMinBytes: Int64
+        var duplicateMinBytes: Int64
+        var stepBudgetSecs: Int
+    }
+
+    /// Large files that may be removed: protected ones are left out.
+    struct FilesSummary: Codable, Hashable {
+        var count: Int
+        var bytes: Int64
+    }
+
+    struct DuplicatesSummary: Codable, Hashable {
+        /// Files that have at least one identical copy.
+        var groups: Int
+        /// Space the extra copies take.
+        var wastedBytes: Int64
+    }
+
+    struct BranchesSummary: Codable, Hashable {
+        var mergedBranches: Int
+        /// Worktrees with nothing uncommitted and no commit for a month.
+        var idleWorktrees: Int
+    }
+
+    struct FolderSize: Codable, Hashable, Identifiable {
+        var name: String
+        var path: String
+        var size: Int64
+
+        var id: String { path }
+    }
+
+    /// A summary is missing when it wasn't asked for, ran out of time or can't run here.
+    struct ReviewSummary: Codable {
+        var largeFiles: FilesSummary?
+        var duplicates: DuplicatesSummary?
+        var branches: BranchesSummary?
+        var biggestFolders: [FolderSize]?
+        var cancelled: Bool
+    }
+
     // MARK: - Stopping long calls
 
     /// Stops a disk map or a duplicate search soon after `cancel()`.
@@ -382,6 +435,21 @@ extension Engine {
         let request = DeleteBranchesRequest(branches: targets, devRoots: devRoots, rules: rules(list))
         let data = encodeRequest(request).withCString { allclean_delete_branches($0) }
         return decodeResult(DeleteBranchesResult.self, readResult(data))
+    }
+
+    /// Sums up one tool's findings in the home folder, with the same engine call and settings
+    /// its page uses. The engine gives each step `budgetSeconds` and leaves out a summary that
+    /// takes longer. Stops soon after `cancel`. Blocks, so call it off the main thread.
+    static func reviewSummary(_ step: ReviewStep, devRoots: [String], rules list: [ExclusionRule],
+                              largeFileMinBytes: Int64, duplicateMinBytes: Int64, budgetSeconds: Int,
+                              cancel: ToolCancel) -> ReviewSummary? {
+        let request = ReviewRequest(lang: language, rules: rules(list), devRoots: devRoots, steps: [step],
+                                    largeFileMinBytes: largeFileMinBytes, duplicateMinBytes: duplicateMinBytes,
+                                    stepBudgetSecs: budgetSeconds)
+        let data = withExtendedLifetime(cancel) {
+            readResult(encodeRequest(request).withCString { allclean_review_summary($0, cancel.token) })
+        }
+        return decodeResult(ReviewSummary.self, data)
     }
 
     // MARK: - JSON helpers (same behaviour as the private ones in Engine.swift)

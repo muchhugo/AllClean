@@ -29,6 +29,7 @@ struct OverviewView: View {
                     if !centered {
                         StatRow(selection: $selection)
                         categories
+                        ReviewSection(selection: $selection)
                     }
                 }
                 .padding(Space.xxl)
@@ -571,6 +572,190 @@ private struct CategoryCard: View {
         .animation(.easeOut(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text(tr("Abre a lista de itens", "Opens the item list", "Abre la lista de elementos")))
+    }
+}
+
+/// What the tools found that needs a look before anything goes: apps worth uninstalling,
+/// large files, repeated copies, old branches and the biggest folders. Each row opens its tool.
+/// None of it joins the one-click clean.
+private struct ReviewSection: View {
+    @Binding var selection: SidebarItem?
+    @ObservedObject private var insights = InsightsModel.shared
+    @ObservedObject private var tools = ToolsModel.shared
+
+    var body: some View {
+        let rows = self.rows
+        if !rows.isEmpty || insights.isRunning {
+            VStack(alignment: .leading, spacing: Space.s) {
+                HStack(spacing: Space.s) {
+                    Text(tr("Mais para revisar", "More to review", "Más para revisar"))
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    if insights.isRunning {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel(Text(tr("Procurando", "Looking", "Buscando")))
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text(tr("Coisas que valem uma olhada antes de apagar. Elas não entram na limpeza com um clique.",
+                        "Worth a look before anything goes. They aren't part of the one-click clean.",
+                        "Cosas que vale la pena revisar antes de borrar. No entran en la limpieza con un clic."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !rows.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            ReviewRowView(row: row) { open(row.tool) }
+                            if row.id != rows.last?.id {
+                                Divider().padding(.leading, Space.l + 30 + Space.m)
+                            }
+                        }
+                    }
+                    .panel()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(.easeOut(duration: 0.2), value: rows.map(\.id))
+        }
+    }
+
+    private var rows: [ReviewRow] {
+        [uninstallRow, largeFilesRow, duplicatesRow, branchesRow, foldersRow].compactMap { $0 }
+    }
+
+    private var uninstallRow: ReviewRow? {
+        let suggestions = tools.suggestions
+        guard !suggestions.isEmpty else { return nil }
+        let count = suggestions.count
+        let line = count == 1
+            ? tr("1 app sem uso ou com cache grande", "1 app unused or with a large cache",
+                 "1 app sin uso o con mucha caché")
+            : tr("\(count) apps sem uso ou com cache grande", "\(count) apps unused or with a large cache",
+                 "\(count) apps sin uso o con mucha caché")
+        return ReviewRow(tool: .uninstaller, line: line,
+                         size: suggestions.reduce(Int64(0)) { $0 + $1.reclaimable })
+    }
+
+    private var largeFilesRow: ReviewRow? {
+        guard let files = insights.largeFiles, files.count > 0 else { return nil }
+        let count = files.count
+        let limit = Fmt.bytes(insights.largeFileMinBytes)
+        let line = count == 1
+            ? tr("1 arquivo com mais de \(limit)", "1 file over \(limit)", "1 archivo de más de \(limit)")
+            : tr("\(count) arquivos com mais de \(limit)", "\(count) files over \(limit)",
+                 "\(count) archivos de más de \(limit)")
+        return ReviewRow(tool: .largeFiles, line: line, size: files.bytes)
+    }
+
+    private var duplicatesRow: ReviewRow? {
+        guard let found = insights.duplicates, found.groups > 0, found.wastedBytes > 0 else { return nil }
+        let count = found.groups
+        let line = count == 1
+            ? tr("1 arquivo com cópias repetidas", "1 file with extra copies", "1 archivo con copias repetidas")
+            : tr("\(count) arquivos com cópias repetidas", "\(count) files with extra copies",
+                 "\(count) archivos con copias repetidas")
+        return ReviewRow(tool: .duplicates, line: line, size: found.wastedBytes)
+    }
+
+    private var branchesRow: ReviewRow? {
+        guard let found = insights.branches else { return nil }
+        var parts: [String] = []
+        let merged = found.mergedBranches
+        if merged == 1 {
+            parts.append(tr("1 branch já integrada", "1 merged branch", "1 rama ya integrada"))
+        } else if merged > 1 {
+            parts.append(tr("\(merged) branches já integradas", "\(merged) merged branches",
+                            "\(merged) ramas ya integradas"))
+        }
+        let idle = found.idleWorktrees
+        if idle == 1 {
+            parts.append(tr("1 worktree parada", "1 idle worktree", "1 worktree sin uso"))
+        } else if idle > 1 {
+            parts.append(tr("\(idle) worktrees paradas", "\(idle) idle worktrees", "\(idle) worktrees sin uso"))
+        }
+        guard !parts.isEmpty else { return nil }
+        return ReviewRow(tool: .branches, line: parts.joined(separator: " · "), size: nil)
+    }
+
+    private var foldersRow: ReviewRow? {
+        guard !insights.biggestFolders.isEmpty else { return nil }
+        let names = insights.biggestFolders.map { "\($0.name) \(Fmt.bytes($0.size))" }.joined(separator: ", ")
+        return ReviewRow(tool: .diskMap,
+                         line: tr("Maiores pastas: \(names)", "Biggest folders: \(names)",
+                                  "Carpetas más grandes: \(names)"),
+                         size: nil)
+    }
+
+    /// Opens the tool, already showing or looking for what the row counted where it can.
+    private func open(_ tool: Tool) {
+        switch tool {
+        case .uninstaller:
+            tools.appFilter = .suggested
+        case .largeFiles:
+            if tools.largeFilesPhase == .idle && tools.largeFilesPlace == DiskChoice.home {
+                tools.loadLargeFiles()
+            }
+        case .duplicates:
+            let finder = DuplicatesModel.shared
+            if finder.phase == .idle && finder.place == DiskChoice.home { finder.load() }
+        case .diskMap:
+            let map = DiskMapModel.shared
+            if map.phase == .idle && map.place == DiskChoice.home { map.load() }
+        default:
+            break
+        }
+        selection = .tool(tool)
+    }
+}
+
+/// One line of "More to review": what a tool found, and how much space it holds when that's known.
+private struct ReviewRow: Identifiable {
+    let tool: Tool
+    let line: String
+    let size: Int64?
+
+    var id: Tool { tool }
+}
+
+private struct ReviewRowView: View {
+    let row: ReviewRow
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Space.m) {
+                IconTile(symbol: row.tool.symbol, tint: .brand, size: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.tool.title).font(.body.weight(.medium))
+                    Text(row.line)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: Space.m)
+                if let size = row.size {
+                    Text(Fmt.bytes(size))
+                        .font(.body.weight(.semibold))
+                        .monospacedDigit()
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.m)
+            .background(Color.primary.opacity(hovering ? 0.04 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text(tr("Abre a ferramenta", "Opens the tool", "Abre la herramienta")))
     }
 }
 
