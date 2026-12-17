@@ -104,24 +104,23 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             result.refused.push(item.path.clone());
             continue;
         }
-        if is_missing(path) {
-            result.missing.push(item.path.clone());
-            continue;
-        }
-        let outcome = if request.permanent {
-            delete_for_good(path).is_ok()
-        } else {
-            ctx.delete(path).is_ok()
-        };
-        if outcome {
+        let removed = !is_missing(path)
+            && if request.permanent {
+                delete_for_good(path).is_ok()
+            } else {
+                ctx.delete(path).is_ok()
+            };
+        if removed {
             result.done.push(item.path.clone());
-            if let Some(repo) = &item.git_repo {
-                repos.insert(PathBuf::from(repo));
-            }
         } else if is_missing(path) {
             result.missing.push(item.path.clone());
         } else {
             result.failed.push(item.path.clone());
+            continue;
+        }
+        // A worktree folder deleted outside the app still needs git to forget it.
+        if let Some(repo) = &item.git_repo {
+            repos.insert(PathBuf::from(repo));
         }
     }
     for repo in repos {
@@ -172,6 +171,58 @@ mod tests {
             wire["missing"],
             serde_json::json!([missing.to_string_lossy()])
         );
+    }
+
+    #[test]
+    fn a_worktree_already_gone_is_still_pruned() {
+        let home = std::env::temp_dir().join(format!("allclean-gone-wt-{}", std::process::id()));
+        let repo = home.join("Projects/app");
+        let worktree = home.join("Projects/app-feature");
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(status.status.success(), "git {args:?} failed");
+            String::from_utf8_lossy(&status.stdout).into_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feature",
+            &worktree.to_string_lossy(),
+        ]);
+        std::fs::remove_dir_all(&worktree).unwrap();
+
+        let req = TrashRequest {
+            items: vec![TrashTarget {
+                path: worktree.to_string_lossy().into_owned(),
+                git_repo: Some(repo.to_string_lossy().into_owned()),
+            }],
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = move_to_trash(&req);
+        assert_eq!(res.missing, vec![worktree.to_string_lossy().into_owned()]);
+        assert!(!git(&["worktree", "list", "--porcelain"]).contains("app-feature"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
