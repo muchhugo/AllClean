@@ -582,19 +582,25 @@ impl Root {
                             .text_color(theme.text_tertiary)
                             .child(if permanent {
                                 tr(
-                                    "Nada sai sem você escolher. O que você marcar é apagado para sempre.",
-                                    "Nothing leaves unless you choose it. What you check is deleted forever.",
-                                    "No se va nada sin que lo elijas. Lo que marques se borra para siempre.",
-                                )
-                            } else {
-                                tr(
-                                    "Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
+                                    "Modo permanente: os itens confirmados não passam pela Lixeira. Não dá para desfazer.",
                                     &format!(
-                                        "Nothing leaves unless you choose it. What you check goes to the {}.",
+                                        "Permanent mode: confirmed items skip the {}. This can’t be undone.",
                                         crate::app::trash_name_en()
                                     ),
                                     &format!(
-                                        "No se va nada sin que lo elijas. Lo que marques va a la {}.",
+                                        "Modo permanente: los elementos confirmados no pasan por la {}. No se puede deshacer.",
+                                        crate::app::trash_name_es()
+                                    ),
+                                )
+                            } else {
+                                tr(
+                                    "Os itens confirmados vão para a Lixeira. O espaço só é liberado ao esvaziá-la.",
+                                    &format!(
+                                        "Confirmed items go to the {}. Disk space is freed only when you empty it.",
+                                        crate::app::trash_name_en()
+                                    ),
+                                    &format!(
+                                        "Los elementos confirmados van a la {}. El espacio solo se libera al vaciarla.",
                                         crate::app::trash_name_es()
                                     ),
                                 )

@@ -201,12 +201,12 @@ struct OverviewView: View {
                 }
                 .padding(.top, Space.s)
                 Text(Removal.isPermanent
-                     ? tr("A limpeza apaga na hora, sem passar pela Lixeira. Dá para mudar isso nos Ajustes.",
-                          "Cleaning deletes right away, skipping the Trash. You can change this in Settings.",
-                          "La limpieza borra al momento, sin pasar por la Papelera. Puedes cambiarlo en Ajustes.")
-                     : tr("Tudo vai para a Lixeira, e você pode desfazer pelo Finder.",
-                          "Everything goes to the Trash, and you can undo it from the Finder.",
-                          "Todo va a la Papelera, y puedes deshacerlo desde el Finder."))
+                     ? tr("Modo permanente: os itens confirmados não passam pela Lixeira. Não dá para desfazer.",
+                          "Permanent mode: confirmed items skip the Trash. This can’t be undone.",
+                          "Modo permanente: los elementos confirmados no pasan por la papelera. No se puede deshacer.")
+                     : tr("Os itens confirmados vão para a Lixeira. O espaço só é liberado ao esvaziá-la.",
+                          "Confirmed items go to the Trash. Disk space is freed only when you empty it.",
+                          "Los elementos confirmados van a la papelera. El espacio solo se libera al vaciarla."))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }

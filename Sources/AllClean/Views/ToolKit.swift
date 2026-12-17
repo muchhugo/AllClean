@@ -141,9 +141,9 @@ enum Removal {
             ? tr("Eles não passam pela Lixeira. Não dá para desfazer.",
                  "They skip the Trash. This can't be undone.",
                  "No pasan por la Papelera. No se puede deshacer.")
-            : tr("Eles vão para a Lixeira. Você pode restaurá-los pelo Finder.",
-                 "They go to the Trash. You can restore them from the Finder.",
-                 "Van a la Papelera. Puedes restaurarlos desde el Finder.")
+            : tr("Eles vão para a Lixeira e podem ser restaurados pelo Finder. O espaço só é liberado ao esvaziá-la.",
+                 "They go to the Trash and can be restored from the Finder. Disk space is freed only when you empty it.",
+                 "Van a la Papelera y se pueden restaurar desde el Finder. El espacio solo se libera al vaciarla.")
     }
 
     /// A short button with no size, for small spaces like the menu bar panel.
@@ -166,12 +166,20 @@ enum Removal {
     static var confirmRole: ButtonRole? { isPermanent ? .destructive : nil }
 
     /// The toast after a removal.
-    static func doneMessage(freed: Int64, notMoved: Int) -> String {
+    static func doneMessage(freed: Int64, notMoved: Int, permanent: Bool, changed: Int, missing: Int) -> String {
         let amount = Fmt.bytes(freed)
-        var message = isPermanent
-            ? tr("\(amount) apagados.", "\(amount) deleted.", "\(amount) borrados.")
-            : tr("\(amount) foram para a Lixeira.", "\(amount) moved to the Trash.",
-                 "\(amount) se movieron a la Papelera.")
+        var message = changed == 0
+            ? tr("Nenhum item foi removido.", "Nothing was removed.", "No se quitó ningún elemento.")
+            : permanent
+                ? tr("Exclusão permanente concluída (≈ \(amount)).",
+                     "Permanent deletion finished (≈ \(amount)).",
+                     "Borrado permanente completado (≈ \(amount)).")
+                : tr("≈ \(amount) foram para a Lixeira. O espaço volta quando você esvaziá-la.",
+                     "≈ \(amount) moved to the Trash. The space comes back when you empty it.",
+                     "≈ \(amount) se movieron a la Papelera. El espacio vuelve al vaciarla.")
+        if missing > 0 {
+            message += " " + missingMessage(missing)
+        }
         if notMoved == 1 {
             message += " " + tr("1 item não pôde ser removido.", "1 item couldn't be removed.",
                                 "1 elemento no se pudo quitar.")
@@ -180,6 +188,13 @@ enum Removal {
                                 "\(notMoved) elementos no se pudieron quitar.")
         }
         return message
+    }
+
+    static func missingMessage(_ count: Int) -> String {
+        count == 1 ? tr("1 item já não estava no local.", "1 item was already missing.",
+                        "1 elemento ya no estaba en su ubicación.")
+                   : tr("\(count) itens já não estavam no local.", "\(count) items were already missing.",
+                        "\(count) elementos ya no estaban en su ubicación.")
     }
 
     /// How many targets the engine did not remove.

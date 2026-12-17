@@ -153,22 +153,25 @@ final class DiskMapModel: ObservableObject {
         let volumes = DiskChoice.volumes(mappedPlace)
         Task.detached(priority: .userInitiated) {
             let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent, volumes: volumes)
-            await MainActor.run { DiskMapModel.shared.finishRemoval(result, chosen: chosen) }
+            await MainActor.run { DiskMapModel.shared.finishRemoval(result, chosen: chosen, permanent: permanent) }
         }
     }
 
-    private func finishRemoval(_ result: Engine.TrashResult, chosen: [String: Int64]) {
+    private func finishRemoval(_ result: Engine.TrashResult, chosen: [String: Int64], permanent: Bool) {
         removing = false
         let done = Set(result.done)
         let freed = chosen.filter { done.contains($0.key) }.reduce(Int64(0)) { $0 + $1.value }
+        let gone = done.union(result.missing ?? [])
         if let root {
-            self.root = Self.pruned(root, removing: done)
+            self.root = Self.pruned(root, removing: gone)
         }
-        for path in done { selection[path] = nil }
+        for path in gone { selection[path] = nil }
         // Keep only the part of the trail that still exists.
         let reachable = max(0, breadcrumb.count - 1)
         if reachable < trail.count { trail = Array(trail.prefix(reachable)) }
-        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
+        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
+                                                    permanent: permanent, changed: done.count,
+                                                    missing: result.missing?.count ?? 0)
     }
 
     /// The tree without the removed paths, with the sizes above them made smaller.

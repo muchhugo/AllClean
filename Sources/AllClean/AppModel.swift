@@ -183,11 +183,11 @@ final class AppModel: ObservableObject {
         let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {
             let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent)
-            await MainActor.run { AppModel.shared.finishMove(list, result: result) }
+            await MainActor.run { AppModel.shared.finishMove(list, result: result, permanent: permanent) }
         }
     }
 
-    private func finishMove(_ list: [FoundItem], result: Engine.TrashResult) {
+    private func finishMove(_ list: [FoundItem], result: Engine.TrashResult, permanent: Bool) {
         isCleaning = false
         let done = Set(result.done)
         // Files in use inside a swept folder (like the temporary folder) stay, so they don't count.
@@ -195,18 +195,20 @@ final class AppModel: ObservableObject {
         let freed = max(0, found - (result.skippedBytes ?? 0))
         let notMoved = result.failed.count + (result.refused?.count ?? 0)
 
-        items.removeAll { done.contains($0.id) }
-        selected.subtract(done)
+        let gone = done.union(result.missing ?? [])
+        items.removeAll { gone.contains($0.id) }
+        selected.subtract(gone)
         updateDockBadge()
 
-        toast = Self.trashMessage(freed: freed, notMoved: notMoved)
-        Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"),
-                      Self.trashMessage(freed: freed, notMoved: notMoved))
+        let message = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
+                                          changed: done.count, missing: result.missing?.count ?? 0)
+        toast = message
+        Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"), message)
         // Old Downloads may also be large files or copies, and app caches count in the app
         // suggestions, so the review lists drop what went and the apps are measured again.
-        ToolsModel.shared.forgetLargeFiles(removed: done)
-        DuplicatesModel.shared.forget(removed: done)
-        if !done.isEmpty && !isBusy && ToolsModel.shared.appsPhase == .loaded {
+        ToolsModel.shared.forgetLargeFiles(removed: gone)
+        DuplicatesModel.shared.forget(removed: gone)
+        if !gone.isEmpty && !isBusy && ToolsModel.shared.appsPhase == .loaded {
             ToolsModel.shared.loadAppsQuietly(cancel: Engine.ToolCancel())
         }
     }
@@ -217,23 +219,6 @@ final class AppModel: ObservableObject {
         items.removeAll { RemovedPaths.covers(removed, $0.id) }
         selected = selected.filter { !RemovedPaths.covers(removed, $0) }
         updateDockBadge()
-    }
-
-    /// The toast after a cleanup. It follows the "delete for good" setting, which was read
-    /// on the main thread right before the cleanup started.
-    static func trashMessage(freed: Int64, notMoved: Int) -> String {
-        let amount = Fmt.bytes(freed)
-        var message = SettingsStore.shared.deleteForGood
-            ? tr("\(amount) apagados para sempre.", "\(amount) deleted for good.", "\(amount) borrados para siempre.")
-            : tr("\(amount) foram para a Lixeira.", "\(amount) moved to the Trash.", "\(amount) se movieron a la Papelera.")
-        if notMoved == 1 {
-            message += " " + tr("1 item não pôde ser removido.", "1 item couldn't be removed.",
-                                "1 elemento no se pudo quitar.")
-        } else if notMoved > 1 {
-            message += " " + tr("\(notMoved) itens não puderam ser removidos.", "\(notMoved) items couldn't be removed.",
-                                "\(notMoved) elementos no se pudieron quitar.")
-        }
-        return message
     }
 
     func protect(_ item: FoundItem) {

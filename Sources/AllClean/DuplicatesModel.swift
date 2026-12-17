@@ -180,7 +180,7 @@ final class DuplicatesModel: ObservableObject {
         let volumes = DiskChoice.volumes(searchedPlace)
         Task.detached(priority: .userInitiated) {
             let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent, volumes: volumes)
-            await MainActor.run { DuplicatesModel.shared.finishRemoval(result) }
+            await MainActor.run { DuplicatesModel.shared.finishRemoval(result, permanent: permanent) }
         }
     }
 
@@ -198,14 +198,18 @@ final class DuplicatesModel: ObservableObject {
         return chosen
     }
 
-    private func finishRemoval(_ result: Engine.TrashResult) {
+    private func finishRemoval(_ result: Engine.TrashResult, permanent: Bool) {
         removing = false
         let done = Set(result.done)
         let freed = drop { done.contains($0) }
-        selected.subtract(done)
-        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
-        ToolsModel.shared.forgetLargeFiles(removed: done)
-        AppModel.shared.forget(removed: done)
+        let missing = Set(result.missing ?? [])
+        drop { missing.contains($0) }
+        let gone = done.union(missing)
+        selected.subtract(gone)
+        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
+                                                    permanent: permanent, changed: done.count, missing: missing.count)
+        ToolsModel.shared.forgetLargeFiles(removed: gone)
+        AppModel.shared.forget(removed: gone)
     }
 
     /// Takes the copies whose path `isGone` out of their groups, drops groups left with one

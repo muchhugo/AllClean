@@ -691,7 +691,7 @@ impl Root {
             move |this, result, cx| {
                 this.trashing = false;
                 let Some(result) = result else {
-                    this.show_toast(clean_message(0, asked, permanent), cx);
+                    this.show_toast(clean_message(0, asked, permanent, 0, 0), cx);
                     return;
                 };
                 let done: HashSet<&String> = result.done.iter().collect();
@@ -702,12 +702,22 @@ impl Root {
                     .map(|(_, s)| s)
                     .sum::<u64>()
                     .saturating_sub(result.skipped_bytes);
-                this.forget_cleaned(&done);
+                let gone = done.iter().copied().chain(result.missing.iter()).collect();
+                this.forget_cleaned(&gone);
                 let not_moved = result.failed.len() + result.refused.len();
-                let message = if confirm == Confirm::Worktrees {
-                    branches::worktrees_message(done.len(), not_moved, permanent)
+                let message = if confirm == Confirm::Worktrees && !done.is_empty() {
+                    with_missing(
+                        branches::worktrees_message(done.len(), not_moved, permanent),
+                        result.missing.len(),
+                    )
                 } else {
-                    clean_message(freed, not_moved, permanent)
+                    clean_message(
+                        freed,
+                        not_moved,
+                        permanent,
+                        done.len(),
+                        result.missing.len(),
+                    )
                 };
                 this.show_toast(message, cx);
                 if confirm == Confirm::Worktrees {
@@ -1190,19 +1200,37 @@ impl Root {
 }
 
 /// The toast after a cleanup: how much went, and how many items stayed.
-pub fn clean_message(freed: u64, left: usize, permanent: bool) -> String {
-    let size = i18n::bytes(freed);
-    let mut message = if permanent {
+pub fn clean_message(
+    bytes: u64,
+    left: usize,
+    permanent: bool,
+    changed: usize,
+    missing: usize,
+) -> String {
+    let size = i18n::bytes(bytes);
+    let mut message = if changed == 0 {
         tr(
-            &format!("{size} apagados para sempre."),
-            &format!("{size} deleted forever."),
-            &format!("Se borraron {size} para siempre."),
+            "Nenhum item foi removido.",
+            "Nothing was removed.",
+            "No se quitó ningún elemento.",
+        )
+    } else if permanent {
+        tr(
+            &format!("Exclusão permanente concluída (≈ {size})."),
+            &format!("Permanent deletion finished (≈ {size})."),
+            &format!("Borrado permanente completado (≈ {size})."),
         )
     } else {
         tr(
-            &format!("{size} foram para a Lixeira."),
-            &format!("{size} moved to the {}.", trash_name_en()),
-            &format!("Se movieron {size} a la {}.", trash_name_es()),
+            &format!("≈ {size} foram para a Lixeira. O espaço volta quando você esvaziá-la."),
+            &format!(
+                "≈ {size} moved to the {}. The space comes back when you empty it.",
+                trash_name_en()
+            ),
+            &format!(
+                "≈ {size} se movieron a la {}. El espacio vuelve al vaciarla.",
+                trash_name_es()
+            ),
         )
     };
     if left > 0 {
@@ -1220,6 +1248,25 @@ pub fn clean_message(freed: u64, left: usize, permanent: bool) -> String {
                 &format!("{left} elementos no se pudieron mover."),
             )
         });
+    }
+    with_missing(message, missing)
+}
+
+fn with_missing(mut message: String, missing: usize) -> String {
+    if missing == 1 {
+        message.push(' ');
+        message.push_str(&tr(
+            "1 item já não estava no local.",
+            "1 item was already missing.",
+            "1 elemento ya no estaba en su ubicación.",
+        ));
+    } else if missing > 1 {
+        message.push(' ');
+        message.push_str(&tr(
+            &format!("{missing} itens já não estavam no local."),
+            &format!("{missing} items were already missing."),
+            &format!("{missing} elementos ya no estaban en su ubicación."),
+        ));
     }
     message
 }
@@ -1344,18 +1391,33 @@ mod tests {
 
     #[test]
     fn clean_message_counts_what_stayed() {
-        let message = clean_message(2_000_000, 0, false);
+        let message = clean_message(2_000_000, 0, false, 1, 0);
         assert!(message.contains("2 MB"));
-        assert!(clean_message(0, 3, false).contains('3'));
+        assert!(clean_message(0, 3, false, 0, 0).contains('3'));
+    }
+
+    #[test]
+    fn missing_items_are_not_reported_as_moved() {
+        let message = clean_message(2_000_000, 0, false, 0, 3);
+        assert!(message.contains('3'), "{message}");
+        assert!(!message.contains("2 MB"), "{message}");
+        assert!(!message.contains('≈'), "{message}");
+    }
+
+    #[test]
+    fn successful_trash_totals_are_estimates() {
+        assert!(clean_message(2_000_000, 0, false, 1, 0).contains('≈'));
     }
 
     #[test]
     fn clean_message_never_mentions_the_trash_when_deleting_forever() {
         // Other tests switch the language, so check the Trash's name in every language.
-        let message = clean_message(2_000_000, 1, true);
+        let message = clean_message(2_000_000, 1, true, 1, 0);
         for trash in ["Lixeira", "Trash", "Recycle Bin", "Papelera"] {
             assert!(!message.contains(trash), "{message}");
         }
-        assert!(clean_message(2_000_000, 0, false) != clean_message(2_000_000, 0, true));
+        assert!(
+            clean_message(2_000_000, 0, false, 1, 0) != clean_message(2_000_000, 0, true, 1, 0)
+        );
     }
 }

@@ -8,7 +8,7 @@ Português: [README.pt-BR.md](README.pt-BR.md)
 
 <p align="center">
   A simple, open source cleaner for Mac, Windows and Linux.<br>
-  It finds what you could delete, shows the size and lets you choose. Everything goes to the Trash.
+  It finds what you could delete, shows the size and lets you choose. The default is to move selected files to the Trash.
 </p>
 
 <p align="center">
@@ -133,23 +133,34 @@ Each system has its own list of known places. The main ones:
 | **System junk** | App caches, shared caches, logs, Quick Look thumbnails and temp files untouched for a day | Temp folders (yours and Windows'), thumbnail and internet caches, shader caches (DirectX, NVIDIA, AMD, Intel), error reports and caches of Electron apps, Steam and Spotify. To review: Prefetch, Windows Update downloads, crash dumps and update logs | Everything in `~/.cache`, your files in `/tmp` untouched for a day, thumbnails, shader caches (Mesa, NVIDIA) and caches of Electron apps and Steam. To review: `/var/tmp`, APT, DNF and pacman packages and crash reports |
 | **Browsers** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi and Dia, every profile | Chrome, Edge, Brave, Opera, Vivaldi and Firefox, every profile | Chrome, Chromium, Firefox, Brave, Edge, Opera and Vivaldi, every profile |
 | **AI tools** | Ollama, LM Studio, Hugging Face, PyTorch, Whisper, Cursor, Windsurf, Claude, ChatGPT, Claude Code and Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code and Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code and Codex |
-| **Removed apps** | Folders in `~/Library` from apps that are no longer installed | | |
+| **Possible leftovers from removed apps** | Folders in `~/Library` | Folders in AppData; shared ProgramData findings are read-only | Folders in `~/.config`, `~/.cache` and `~/.local/share` |
 | **Developer** | Git worktrees, idle `node_modules`, Xcode DerivedData and caches for npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo and Go | Git worktrees, idle `node_modules` and caches for VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron and Playwright | Git worktrees, idle `node_modules` and caches for VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron and Playwright |
 | **Old files** | Forgotten `.dmg` and `.pkg` files in Downloads | Forgotten `.exe`, `.msi` and `.iso` files in Downloads | Forgotten `.deb`, `.rpm`, `.AppImage` and `.iso` files in Downloads |
 
 Places marked to review (like Windows Prefetch, which makes apps open slower for a few days) say why on the list, are never pre-checked and never join the one-click clean. Places only an administrator can change show a lock. Temp folders lose only what nothing touched for a day, and files in use are skipped.
 
+Review leftover folders before removing them: a match is an estimate, and these folders can contain settings and other app data.
+
 Browser bookmarks, passwords and history stay. So do worktrees with uncommitted changes and `node_modules` folders used in the last 60 days.
 
 ## Tools
 
-- **Quick, full or custom scan** (Mac only): the quick scan looks at caches and junk in seconds. The full one, the default, then also looks for large files, duplicates, apps worth removing and old git branches, and each shows up under **Cleanup** with its size. None of them is ever pre-checked.
-- **Large files** (all systems): finds files from 100 MB up to 5 GB in your home folder, with type and age, so you pick what goes.
-- **Uninstall apps** (Mac only): lists installed apps with their size and the files each one leaves in `~/Library` and in home folders like `~/.minecraft`. Files named after the app's bundle id come ticked; files found only by the app's name start unticked, and anything two apps could share is never offered. The app goes to the Trash first, and its files only follow if the app was moved. Apps that are open can't be uninstalled.
+| Tool | macOS | Windows | Linux |
+|---|---|---|---|
+| Quick, full or custom scan | Yes | Yes | Yes |
+| Large files, disk map and duplicates | Yes | Yes | Yes |
+| Trash viewer and startup items | Yes | Yes | Yes |
+| Git branches and worktrees | Yes | Yes | Yes |
+| Uninstall installed apps and review their files | Yes | No | No |
+
+- **Scan:** the quick scan looks for caches and junk. The full scan (the default) also looks for large files, duplicates and old Git branches. A custom scan lets you choose which extra searches to run. macOS also suggests apps to review for removal. Extra results stay outside the one-click cache clean.
+- **Large files:** choose a minimum size from 100 MB to 5 GB, a location, and filters for age and type. Files above 5 GB can also appear.
+- **Uninstall apps (Mac only):** review an installed app's size and related folders, including some folders outside `~/Library`. Files matched only by name start unchecked, and shared app data is not offered. AllClean removes the app first and handles selected related files only if that succeeds. Close the app before uninstalling. On Windows and Linux, use the system's uninstaller or package manager to uninstall apps; AllClean only searches for possible leftovers.
 
 ## How it keeps you safe
 
-- Everything goes to the system's **Trash** (the **Recycle Bin** on Windows), and you can restore it from there.
+- By default, cleanup moves files to the system's **Trash** (**Recycle Bin** on Windows). You can restore them while they are still there. Moving files to the Trash does not, by itself, free disk space.
+- If you explicitly enable permanent deletion in **Settings**, selected files bypass the Trash after confirmation. **Empty Trash** also removes files permanently. Neither action can be undone from the Trash.
 - Nothing goes without your choice. Only caches that apps recreate on their own come pre-checked.
 - The **Never delete** list starts with Documents, Desktop, Pictures, Videos and Music, plus each system's own: iCloud Drive, Mail, Messages and keychains on the Mac; OneDrive and saved credentials on Windows; keyrings and `pass` on Linux. You can add folders, files or name patterns like `*.fcpbundle`.
 - Skips anything changed in the last 7 days (you can change this), worktrees with uncommitted changes in git and caches of apps that are open.

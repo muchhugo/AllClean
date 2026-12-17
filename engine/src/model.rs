@@ -152,10 +152,12 @@ pub struct TrashRequest {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashResult {
-    /// Paths that are gone from where they were (moved to the Trash, or already missing),
-    /// and swept folders once what they offered is gone (see `skipped`).
+    /// Paths moved to the Trash or deleted, and completed sweeps (see `skipped`).
     pub done: Vec<String>,
     pub failed: Vec<String>,
+    /// Requested paths already gone when cleanup attempted them; do not count their bytes.
+    #[serde(default)]
+    pub missing: Vec<String>,
     /// Paths the engine would not touch: protected, or outside the places AllClean cleans.
     #[serde(default)]
     pub refused: Vec<String>,
