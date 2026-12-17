@@ -1222,13 +1222,13 @@ pub fn clean_message(
         )
     } else {
         tr(
-            &format!("Enviado à Lixeira (≈ {size}). Esses arquivos ainda ocupam espaço."),
+            &format!("≈ {size} foram para a Lixeira. O espaço volta quando você esvaziá-la."),
             &format!(
-                "Moved to the {} (≈ {size}). These files still take up disk space.",
+                "≈ {size} moved to the {}. The space comes back when you empty it.",
                 trash_name_en()
             ),
             &format!(
-                "Enviado a la {} (≈ {size}). Estos archivos todavía ocupan espacio.",
+                "≈ {size} se movieron a la {}. El espacio vuelve al vaciarla.",
                 trash_name_es()
             ),
         )

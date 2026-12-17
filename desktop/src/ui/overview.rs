@@ -494,11 +494,7 @@ impl Root {
         let total = freeable.total();
         let shown_total = i18n::bytes(total);
         let heading = if total > 0 {
-            tr(
-                "Encontrado na análise",
-                "Found in this scan",
-                "Encontrado en el análisis",
-            )
+            tr("Você pode liberar", "You can free", "Puedes liberar")
         } else {
             tr(
                 "Tudo limpo por aqui",
@@ -561,9 +557,9 @@ impl Root {
                         div()
                             .id("scan-total")
                             .aria_label(tr(
-                                &format!("{shown_total} encontrados na análise"),
-                                &format!("{shown_total} found in this scan"),
-                                &format!("{shown_total} encontrados en el análisis"),
+                                &format!("{shown_total} para liberar"),
+                                &format!("{shown_total} can be freed"),
+                                &format!("{shown_total} para liberar"),
                             ))
                             .text_size(px(text_size::HERO))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -587,8 +583,14 @@ impl Root {
                             .child(if permanent {
                                 tr(
                                     "Modo permanente: os itens confirmados não passam pela Lixeira. Não dá para desfazer.",
-                                    "Permanent mode: confirmed items skip the Trash. This can’t be undone.",
-                                    "Modo permanente: los elementos confirmados no pasan por la papelera. No se puede deshacer.",
+                                    &format!(
+                                        "Permanent mode: confirmed items skip the {}. This can’t be undone.",
+                                        crate::app::trash_name_en()
+                                    ),
+                                    &format!(
+                                        "Modo permanente: los elementos confirmados no pasan por la {}. No se puede deshacer.",
+                                        crate::app::trash_name_es()
+                                    ),
                                 )
                             } else {
                                 tr(

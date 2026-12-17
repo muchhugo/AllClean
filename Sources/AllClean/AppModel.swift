@@ -146,14 +146,14 @@ final class AppModel: ObservableObject {
             let cleanup = Fmt.bytes(freeable.cleanup)
             let review = Fmt.bytes(freeable.reviewTotal)
             Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
-                          tr("Encontrado: \(all): \(cleanup) de limpeza e \(review) para revisar.",
-                             "Found: \(all): \(cleanup) of cleanup and \(review) to review.",
-                             "Encontrado: \(all): \(cleanup) de limpieza y \(review) para revisar."))
+                          tr("Dá para liberar \(all): \(cleanup) de limpeza e \(review) para revisar.",
+                             "You can free \(all): \(cleanup) of cleanup and \(review) to review.",
+                             "Puedes liberar \(all): \(cleanup) de limpieza y \(review) para revisar."))
         } else {
             Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
-                          tr("Encontrado: \(Fmt.bytes(total)) em \(items.count) itens.",
-                             "Found: \(Fmt.bytes(total)) in \(items.count) items.",
-                             "Encontrado: \(Fmt.bytes(total)) en \(items.count) elementos."))
+                          tr("Dá para liberar \(Fmt.bytes(total)) em \(items.count) itens.",
+                             "You can free \(Fmt.bytes(total)) in \(items.count) items.",
+                             "Puedes liberar \(Fmt.bytes(total)) en \(items.count) elementos."))
         }
     }
 

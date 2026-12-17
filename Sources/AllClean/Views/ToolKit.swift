@@ -174,9 +174,9 @@ enum Removal {
                 ? tr("Exclusão permanente concluída (≈ \(amount)).",
                      "Permanent deletion finished (≈ \(amount)).",
                      "Borrado permanente completado (≈ \(amount)).")
-                : tr("Enviado à Lixeira (≈ \(amount)). Esses arquivos ainda ocupam espaço.",
-                     "Moved to the Trash (≈ \(amount)). These files still take up disk space.",
-                     "Enviado a la papelera (≈ \(amount)). Estos archivos todavía ocupan espacio.")
+                : tr("≈ \(amount) foram para a Lixeira. O espaço volta quando você esvaziá-la.",
+                     "≈ \(amount) moved to the Trash. The space comes back when you empty it.",
+                     "≈ \(amount) se movieron a la Papelera. El espacio vuelve al vaciarla.")
         if missing > 0 {
             message += " " + missingMessage(missing)
         }

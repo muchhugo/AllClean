@@ -158,7 +158,7 @@ struct OverviewView: View {
             .frame(width: 168, height: 168)
             .animation(.smooth(duration: 0.3), value: model.isCleaning)
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(freeable.total > 0 ? tr("Encontrado na análise", "Found in this scan", "Encontrado en el análisis")
+                Text(freeable.total > 0 ? tr("Você pode liberar", "You can free", "Puedes liberar")
                                         : tr("Tudo limpo por aqui", "All clean here", "Todo limpio por aquí"))
                     .font(.headline)
                     .foregroundStyle(.secondary)
@@ -168,9 +168,9 @@ struct OverviewView: View {
                     .foregroundStyle(Color.brand)
                     .contentTransition(.numericText())
                     .animation(.smooth(duration: 0.4), value: freeable.total)
-                    .accessibilityLabel(Text(tr("\(Fmt.bytes(freeable.total)) encontrados na análise",
-                                                "\(Fmt.bytes(freeable.total)) found in this scan",
-                                                "\(Fmt.bytes(freeable.total)) encontrados en el análisis")))
+                    .accessibilityLabel(Text(tr("\(Fmt.bytes(freeable.total)) para liberar",
+                                                "\(Fmt.bytes(freeable.total)) can be freed",
+                                                "\(Fmt.bytes(freeable.total)) para liberar")))
                 if freeable.reviewTotal > 0 {
                     FreeableSplit(freeable: freeable)
                 }
