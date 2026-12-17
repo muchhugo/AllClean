@@ -8,7 +8,7 @@ English: [README.md](README.md)
 
 <p align="center">
   Um limpador simples e de código aberto para Mac, Windows e Linux.<br>
-  Ele acha o que dá pra apagar, mostra o tamanho e deixa você escolher. Tudo vai para a Lixeira.
+  Ele acha o que dá pra apagar, mostra o tamanho e deixa você escolher. Por padrão, os arquivos selecionados vão para a Lixeira.
 </p>
 
 <p align="center">
@@ -133,23 +133,34 @@ Cada sistema tem a sua lista de lugares conhecidos. Os principais:
 | **Lixo do sistema** | Caches de apps, caches compartilhados, logs, miniaturas do Quick Look e temporários parados há um dia | Pastas Temp (a sua e a do Windows), caches de miniaturas e de internet, caches de shader (DirectX, NVIDIA, AMD, Intel), relatórios de erro e caches de apps Electron, Steam e Spotify. Para revisar: Prefetch, downloads do Windows Update, despejos de memória e logs de atualização | Tudo do `~/.cache`, seus arquivos no `/tmp` parados há um dia, miniaturas, caches de shader (Mesa, NVIDIA) e caches de apps Electron e Steam. Para revisar: `/var/tmp`, pacotes do APT, DNF e pacman e relatórios de falhas |
 | **Navegadores** | Chrome, Safari, Arc, Firefox, Brave, Edge, Opera, Vivaldi e Dia, em todos os perfis | Chrome, Edge, Brave, Opera, Vivaldi e Firefox, em todos os perfis | Chrome, Chromium, Firefox, Brave, Edge, Opera e Vivaldi, em todos os perfis |
 | **Ferramentas de IA** | Ollama, LM Studio, Hugging Face, PyTorch, Whisper, Cursor, Windsurf, Claude, ChatGPT, Claude Code e Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code e Codex | Ollama, LM Studio, Hugging Face, PyTorch, Cursor, Claude Code e Codex |
-| **Apps removidos** | Pastas em `~/Library` de apps que não estão mais instalados | | |
+| **Possíveis sobras de apps removidos** | Pastas em `~/Library` | Pastas em AppData; resultados compartilhados em ProgramData são só para consulta | Pastas em `~/.config`, `~/.cache` e `~/.local/share` |
 | **Desenvolvimento** | Worktrees do git, `node_modules` parados, DerivedData do Xcode e caches de npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo e Go | Worktrees do git, `node_modules` parados e caches de VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron e Playwright | Worktrees do git, `node_modules` parados e caches de VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron e Playwright |
 | **Arquivos antigos** | `.dmg` e `.pkg` esquecidos em Downloads | `.exe`, `.msi` e `.iso` esquecidos em Downloads | `.deb`, `.rpm`, `.AppImage` e `.iso` esquecidos em Downloads |
 
 Os lugares para revisar (como o Prefetch do Windows, que deixa os apps mais lentos para abrir por alguns dias) dizem o porquê na lista, nunca vêm marcados e nunca entram na limpeza de um clique. Lugares que só um administrador pode mexer aparecem com um cadeado. Das pastas temporárias só sai o que ninguém mexeu há um dia, e arquivos em uso ficam.
 
+Revise as pastas antes de remover sobras. A identificação não é exata, e essas pastas podem conter configurações e outros dados de apps.
+
 Favoritos, senhas e histórico dos navegadores ficam. Worktrees com mudanças não salvas e `node_modules` usados nos últimos 60 dias também.
 
 ## Ferramentas
 
-- **Análise rápida, completa ou personalizada** (só no Mac): a rápida olha caches e lixo em segundos. A completa, que é o padrão, também procura arquivos grandes, duplicados, apps que valem remover e branches antigas do git, e cada um aparece em **Limpeza** com o tamanho. Nada disso vem marcado.
-- **Arquivos grandes** (todos os sistemas): acha arquivos de 100 MB até 5 GB na sua pasta pessoal, com tipo e idade, para você escolher o que sai.
-- **Desinstalar apps** (só no Mac): lista os apps instalados com o tamanho e os arquivos que cada um deixa em `~/Library` e em pastas como `~/.minecraft`. Arquivos com o bundle id do app vêm marcados; os achados só pelo nome do app vêm desmarcados, e nada que dois apps possam dividir é oferecido. O app vai para a Lixeira primeiro, e os arquivos dele só vão junto se o app sair. Apps abertos não podem ser desinstalados.
+| Ferramenta | macOS | Windows | Linux |
+|---|---|---|---|
+| Análise rápida, completa ou personalizada | Sim | Sim | Sim |
+| Arquivos grandes, mapa de disco e duplicados | Sim | Sim | Sim |
+| Consulta à Lixeira e itens de inicialização | Sim | Sim | Sim |
+| Branches e worktrees do Git | Sim | Sim | Sim |
+| Desinstalar apps e revisar os arquivos associados | Sim | Não | Não |
+
+- **Análise:** a rápida procura caches e lixo. A completa (padrão) também procura arquivos grandes, duplicados e branches antigas do Git. Na personalizada, você escolhe quais buscas extras fazer. No macOS, há também sugestões de apps para revisar. Os resultados extras ficam de fora da limpeza de caches em um clique.
+- **Arquivos grandes:** escolha o tamanho mínimo, de 100 MB a 5 GB, o local e os filtros de idade e tipo. Arquivos acima de 5 GB também podem aparecer.
+- **Desinstalar apps (só no Mac):** veja o tamanho de um app instalado e as pastas associadas, inclusive algumas fora de `~/Library`. Arquivos encontrados apenas pelo nome começam desmarcados, e dados compartilhados não são oferecidos. O AllClean remove o app primeiro e só processa os arquivos selecionados se essa etapa der certo. Feche o app antes de desinstalar. No Windows e no Linux, use o desinstalador do sistema ou o gerenciador de pacotes; o AllClean só procura possíveis sobras.
 
 ## Como ele protege você
 
-- Tudo vai para a **Lixeira** do sistema, e dá pra restaurar de lá.
+- Por padrão, a limpeza move arquivos para a **Lixeira** do sistema. Dá para restaurá-los enquanto estiverem lá. Mover arquivos para a Lixeira, por si só, não libera espaço no disco.
+- Se você ativar a exclusão permanente em **Ajustes**, os arquivos selecionados não passam pela Lixeira depois da confirmação. **Esvaziar a Lixeira** também remove arquivos permanentemente. Não dá para desfazer essas ações pela Lixeira.
 - Nada sai sem você escolher. Só os caches que os apps recriam sozinhos vêm marcados.
 - A lista **Nunca apagar** já vem com Documentos, Mesa, Imagens, Vídeos e Música, mais o que é de cada sistema: iCloud Drive, Mail, Mensagens e chaves no Mac; OneDrive e senhas salvas no Windows; chaveiros e o `pass` no Linux. Você pode adicionar pastas, arquivos ou padrões de nome como `*.fcpbundle`.
 - Pula o que mudou nos últimos 7 dias (dá pra ajustar), worktrees com mudanças não salvas no git e caches de apps abertos.

@@ -87,6 +87,8 @@ enum Engine {
         var done: [String]
         var failed: [String]
         var refused: [String]?
+        /// Paths already absent when cleanup started (not removed by this cleanup).
+        var missing: [String]?
         /// Bytes left in swept folders (files in use in the temporary folder). Missing from
         /// older engines.
         var skippedBytes: Int64?

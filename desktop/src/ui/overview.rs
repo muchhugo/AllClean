@@ -494,7 +494,11 @@ impl Root {
         let total = freeable.total();
         let shown_total = i18n::bytes(total);
         let heading = if total > 0 {
-            tr("Você pode liberar", "You can free", "Puedes liberar")
+            tr(
+                "Encontrado na análise",
+                "Found in this scan",
+                "Encontrado en el análisis",
+            )
         } else {
             tr(
                 "Tudo limpo por aqui",
@@ -557,9 +561,9 @@ impl Root {
                         div()
                             .id("scan-total")
                             .aria_label(tr(
-                                &format!("{shown_total} para liberar"),
-                                &format!("{shown_total} can be freed"),
-                                &format!("{shown_total} para liberar"),
+                                &format!("{shown_total} encontrados na análise"),
+                                &format!("{shown_total} found in this scan"),
+                                &format!("{shown_total} encontrados en el análisis"),
                             ))
                             .text_size(px(text_size::HERO))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -582,19 +586,19 @@ impl Root {
                             .text_color(theme.text_tertiary)
                             .child(if permanent {
                                 tr(
-                                    "Nada sai sem você escolher. O que você marcar é apagado para sempre.",
-                                    "Nothing leaves unless you choose it. What you check is deleted forever.",
-                                    "No se va nada sin que lo elijas. Lo que marques se borra para siempre.",
+                                    "Modo permanente: os itens confirmados não passam pela Lixeira. Não dá para desfazer.",
+                                    "Permanent mode: confirmed items skip the Trash. This can’t be undone.",
+                                    "Modo permanente: los elementos confirmados no pasan por la papelera. No se puede deshacer.",
                                 )
                             } else {
                                 tr(
-                                    "Nada sai sem você escolher. O que você marcar vai para a Lixeira.",
+                                    "Os itens confirmados vão para a Lixeira. O espaço só é liberado ao esvaziá-la.",
                                     &format!(
-                                        "Nothing leaves unless you choose it. What you check goes to the {}.",
+                                        "Confirmed items go to the {}. Disk space is freed only when you empty it.",
                                         crate::app::trash_name_en()
                                     ),
                                     &format!(
-                                        "No se va nada sin que lo elijas. Lo que marques va a la {}.",
+                                        "Los elementos confirmados van a la {}. El espacio solo se libera al vaciarla.",
                                         crate::app::trash_name_es()
                                     ),
                                 )

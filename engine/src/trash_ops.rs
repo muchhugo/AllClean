@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::catalog::{self, Roots};
@@ -50,9 +51,14 @@ fn guard_for(request: &TrashRequest, roots: &Roots) -> Guard {
 
 /// Deletes a file or a folder for good, as much of it as the system lets go: one locked
 /// file doesn't stop the rest. A link is removed itself, never what it points to.
-fn delete_for_good(path: &Path) -> std::io::Result<()> {
+fn delete_for_good(path: &Path) -> io::Result<()> {
     std::fs::symlink_metadata(path)?;
     sweep::remove_what_can_go(path)
+}
+
+/// Unlike `Path::exists`, this does not follow a link or mistake an I/O error for absence.
+fn is_missing(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
 }
 
 /// Moves each item to the Trash (the Recycle Bin on Windows), or deletes it for good when the
@@ -77,6 +83,10 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
                 result.refused.push(item.path.clone());
                 continue;
             }
+            if is_missing(path) {
+                result.missing.push(item.path.clone());
+                continue;
+            }
             let remove = |p: &Path| {
                 if request.permanent {
                     sweep::remove_what_can_go(p)
@@ -94,17 +104,22 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             result.refused.push(item.path.clone());
             continue;
         }
+        if is_missing(path) {
+            result.missing.push(item.path.clone());
+            continue;
+        }
         let outcome = if request.permanent {
-            delete_for_good(path).map_err(|_| ())
+            delete_for_good(path).is_ok()
         } else {
-            ctx.delete(path).map_err(|_| ())
+            ctx.delete(path).is_ok()
         };
-        let ok = outcome.is_ok() || !fsutil::exists(path);
-        if ok {
+        if outcome {
             result.done.push(item.path.clone());
             if let Some(repo) = &item.git_repo {
                 repos.insert(PathBuf::from(repo));
             }
+        } else if is_missing(path) {
+            result.missing.push(item.path.clone());
         } else {
             result.failed.push(item.path.clone());
         }
@@ -121,7 +136,7 @@ mod tests {
     use crate::model::TrashTarget;
 
     #[test]
-    fn missing_items_count_as_done() {
+    fn missing_items_do_not_count_as_cleaned() {
         let home = std::env::temp_dir().join(format!("allclean-trash-{}", std::process::id()));
         let missing = home.join("Downloads/not-here-allclean-test");
         let req = TrashRequest {
@@ -132,9 +147,31 @@ mod tests {
             home: Some(home.to_string_lossy().into_owned()),
             ..TrashRequest::default()
         };
-        let res = move_to_trash(&req);
-        assert_eq!(res.done.len(), 1);
-        assert!(res.failed.is_empty() && res.refused.is_empty());
+        for permanent in [false, true] {
+            let req = TrashRequest {
+                permanent,
+                ..req.clone()
+            };
+            let res = move_to_trash(&req);
+            assert!(res.done.is_empty());
+            assert_eq!(res.missing, vec![missing.to_string_lossy().into_owned()]);
+            assert!(res.failed.is_empty() && res.refused.is_empty());
+        }
+
+        // Check the JSON bridge that the macOS interface uses, not just the Rust struct.
+        let payload = std::ffi::CString::new(serde_json::to_string(&req).unwrap()).unwrap();
+        let wire: serde_json::Value = unsafe {
+            let ptr = crate::ffi::allclean_move_to_trash(payload.as_ptr());
+            assert!(!ptr.is_null());
+            let text = std::ffi::CStr::from_ptr(ptr).to_bytes().to_vec();
+            crate::ffi::allclean_free_string(ptr);
+            serde_json::from_slice(&text).unwrap()
+        };
+        assert_eq!(wire["done"], serde_json::json!([]));
+        assert_eq!(
+            wire["missing"],
+            serde_json::json!([missing.to_string_lossy()])
+        );
     }
 
     #[test]

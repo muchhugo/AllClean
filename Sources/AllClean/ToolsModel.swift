@@ -188,6 +188,8 @@ final class ToolsModel: ObservableObject {
         let appGone = first.done.contains(app.path)
         var freed: Int64 = appGone ? app.size : 0
         var notMoved = 0
+        var moved = appGone ? 1 : 0
+        var missing = 0
         if appGone {
             let chosen = chosenLeftovers(of: app)
             if !chosen.isEmpty {
@@ -195,14 +197,21 @@ final class ToolsModel: ObservableObject {
                                               rules: rules, permanent: permanent)
                 let done = Set(rest.done)
                 freed += chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-                notMoved = rest.failed.count + (rest.refused?.count ?? 0)
+                notMoved = Removal.notRemoved(rest)
+                moved += done.count
+                missing = rest.missing?.count ?? 0
             }
         }
 
         if appGone {
             apps.removeAll { $0.id == app.id }
             forgetChoices(of: app)
-            AppModel.shared.toast = AppModel.trashMessage(freed: freed, notMoved: notMoved)
+            AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
+                                                        changed: moved, missing: missing)
+        } else if first.missing?.contains(app.path) == true {
+            apps.removeAll { $0.id == app.id }
+            forgetChoices(of: app)
+            AppModel.shared.toast = Removal.missingMessage(1)
         } else {
             AppModel.shared.toast = tr(
                 "Não deu para remover o \(app.name). Apps instalados pelo sistema ou por outro usuário pedem que você use o Finder.",
@@ -248,8 +257,9 @@ final class ToolsModel: ObservableObject {
                 let model = ToolsModel.shared
                 let done = Set(result.done)
                 let freed = chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-                AppModel.shared.toast = AppModel.trashMessage(
-                    freed: freed, notMoved: result.failed.count + (result.refused?.count ?? 0))
+                AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
+                                                            permanent: permanent, changed: done.count,
+                                                            missing: result.missing?.count ?? 0)
                 model.clearing = nil
                 model.loadApps()
             }
@@ -321,11 +331,14 @@ final class ToolsModel: ObservableObject {
                 let model = ToolsModel.shared
                 let done = Set(result.done)
                 let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-                model.largeFiles.removeAll { done.contains($0.path) }
+                let gone = done.union(result.missing ?? [])
+                model.largeFiles.removeAll { gone.contains($0.path) }
                 model.removingLargeFiles = false
-                DuplicatesModel.shared.forget(removed: done)
-                AppModel.shared.forget(removed: done)
-                AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result))
+                DuplicatesModel.shared.forget(removed: gone)
+                AppModel.shared.forget(removed: gone)
+                AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
+                                                            permanent: permanent, changed: done.count,
+                                                            missing: result.missing?.count ?? 0)
             }
         }
     }

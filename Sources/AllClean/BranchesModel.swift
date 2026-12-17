@@ -184,18 +184,22 @@ final class BranchesModel: ObservableObject {
         let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {
             let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent, volumes: [])
-            await MainActor.run { BranchesModel.shared.finishWorktreeRemoval(result) }
+            await MainActor.run { BranchesModel.shared.finishWorktreeRemoval(result, permanent: permanent) }
         }
     }
 
-    private func finishWorktreeRemoval(_ result: Engine.TrashResult) {
+    private func finishWorktreeRemoval(_ result: Engine.TrashResult, permanent: Bool) {
         working = false
         let done = Set(result.done)
-        worktrees.removeAll { done.contains($0.path) }
-        selectedWorktrees.subtract(done)
+        let gone = done.union(result.missing ?? [])
+        worktrees.removeAll { gone.contains($0.path) }
+        selectedWorktrees.subtract(gone)
         let count = done.count
         var message: String
-        if Removal.isPermanent {
+        if count == 0 {
+            message = tr("Nenhuma worktree foi removida.", "No worktrees were removed.",
+                         "No se quitó ningún worktree.")
+        } else if permanent {
             message = count == 1 ? tr("1 worktree apagada.", "1 worktree deleted.", "1 worktree borrado.")
                                  : tr("\(count) worktrees apagadas.", "\(count) worktrees deleted.",
                                       "\(count) worktrees borrados.")
@@ -209,6 +213,9 @@ final class BranchesModel: ObservableObject {
         if notRemoved > 0 {
             message += " " + tr("\(notRemoved) não puderam ser removidas.", "\(notRemoved) couldn't be removed.",
                                 "\(notRemoved) no se pudieron quitar.")
+        }
+        if let missing = result.missing, !missing.isEmpty {
+            message += " " + Removal.missingMessage(missing.count)
         }
         AppModel.shared.toast = message
         // Branches that were checked out in those worktrees may be free to delete now.

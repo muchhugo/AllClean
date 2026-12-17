@@ -209,21 +209,17 @@ impl Root {
                 permanent: true,
             };
         }
-        let freed_later = if files {
-            String::new()
-        } else {
-            tr(
-                " O espaço em disco será liberado quando a Lixeira for esvaziada.",
-                &format!(
-                    " The disk space is freed when the {} is emptied.",
-                    trash_name()
-                ),
-                &format!(
-                    " El espacio en disco se libera cuando se vacía la {}.",
-                    trash_name()
-                ),
-            )
-        };
+        let freed_later = tr(
+            " O espaço em disco só é liberado ao esvaziar a Lixeira.",
+            &format!(
+                " Disk space is freed only when the {} is emptied.",
+                trash_name()
+            ),
+            &format!(
+                " El espacio en disco solo se libera al vaciar la {}.",
+                trash_name()
+            ),
+        );
         Question {
             title: tr(
                 &format!("Mover {what} à Lixeira?"),
