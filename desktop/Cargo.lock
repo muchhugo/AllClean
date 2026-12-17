@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "allclean-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "allclean_engine",
  "dirs 7.0.0",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "allclean_engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 7.0.0",
  "glob",

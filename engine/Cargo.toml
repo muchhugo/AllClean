@@ -1,6 +1,6 @@
 [package]
 name = "allclean_engine"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "AllClean's engine: finds things that can be cleaned and moves them to the Trash."
 license = "MIT"
