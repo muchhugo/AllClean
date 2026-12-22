@@ -95,6 +95,7 @@ impl Uninstaller {
         CleanPlan {
             targets,
             volumes: Vec::new(),
+            admin: Vec::new(),
         }
     }
 

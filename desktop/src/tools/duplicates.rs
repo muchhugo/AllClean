@@ -172,6 +172,7 @@ impl Duplicates {
                 })
                 .collect(),
             volumes: places::trash_volumes(&self.searched),
+            admin: Vec::new(),
         }
     }
 

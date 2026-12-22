@@ -1,6 +1,7 @@
 //! The branches and worktrees tool: linked worktrees and local branches of the repositories
 //! in the project folders. Worktrees go to the Trash like any folder; branches are deleted
-//! with `git branch -d`, which only takes merged ones and never goes to the Trash.
+//! with `git branch -d`, which only takes merged ones, and never go to the Trash. Branches
+//! merged with squash can be chosen one by one, and the question before deleting names them.
 
 use std::collections::HashSet;
 
@@ -46,6 +47,11 @@ pub struct Branches {
     generation: u64,
 }
 
+/// The branch can be chosen: merged, or squash merged (which the question then names).
+pub fn can_choose_branch(branch: &Branch) -> bool {
+    branch.can_delete || branch.can_delete_if_confirmed
+}
+
 impl Branches {
     pub fn can_choose_worktree(&self, worktree: &LinkedWorktree) -> bool {
         !worktree.dirty || self.include_dirty
@@ -59,16 +65,23 @@ impl Branches {
 
     pub fn chosen_branches(&self) -> impl Iterator<Item = &Branch> {
         self.branches.iter().filter(|b| {
-            b.can_delete
+            can_choose_branch(b)
                 && self
                     .chosen_branches
                     .contains(&(b.repo.clone(), b.name.clone()))
         })
     }
 
-    /// Branches already merged, the ones the page lets you delete.
+    /// Branches already merged, the ones git deletes without a second look.
     pub fn merged_count(&self) -> usize {
         self.branches.iter().filter(|b| b.can_delete).count()
+    }
+
+    /// How many chosen branches were merged with squash, so git can't check them itself.
+    pub fn chosen_squashed(&self) -> usize {
+        self.chosen_branches()
+            .filter(|b| !b.can_delete && b.can_delete_if_confirmed)
+            .count()
     }
 
     pub fn is_branch_chosen(&self, branch: &Branch) -> bool {
@@ -93,6 +106,7 @@ impl Branches {
                 })
                 .collect(),
             volumes: Vec::new(),
+            admin: Vec::new(),
         }
     }
 
@@ -111,6 +125,7 @@ impl Branches {
         self.branches.sort_by(|a, b| {
             b.can_delete
                 .cmp(&a.can_delete)
+                .then(b.can_delete_if_confirmed.cmp(&a.can_delete_if_confirmed))
                 .then(b.age_days.cmp(&a.age_days))
                 .then(a.name.cmp(&b.name))
         });
@@ -166,7 +181,7 @@ impl Root {
                         let names: HashSet<(String, String)> = state
                             .branches
                             .iter()
-                            .filter(|b| b.can_delete)
+                            .filter(|b| can_choose_branch(b))
                             .map(|b| (b.repo.clone(), b.name.clone()))
                             .collect();
                         state.chosen_branches.retain(|k| names.contains(k));
@@ -231,6 +246,8 @@ impl Root {
             .map(|b| BranchTarget {
                 repo: b.repo.clone(),
                 name: b.name.clone(),
+                // Only called after the question, which names the squash merged ones.
+                squash_confirmed: !b.can_delete && b.can_delete_if_confirmed,
             })
             .collect();
         if targets.is_empty() || self.branches.deleting {

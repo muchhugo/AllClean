@@ -113,6 +113,7 @@ impl LargeFiles {
                 })
                 .collect(),
             volumes: places::trash_volumes(&self.searched),
+            admin: Vec::new(),
         }
     }
 

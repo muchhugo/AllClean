@@ -197,6 +197,43 @@ fn apps_with_their_leftovers() {
     let _ = fs::remove_dir_all(&base);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn apps_with_odd_bundle_ids_are_listed_and_apple_apps_count_as_owners() {
+    let base = sandbox("apps-ids");
+    let home = base.join("home");
+    let apps = base.join("Applications");
+    let system = base.join("System");
+    fake_app(&apps, "Mine", "com.example.my_app");
+    fake_app(&apps, "Chess", "com.acme.chess");
+    fake_app(&system, "Chess", "com.apple.Chess");
+    let plain = apps.join("No Id.app/Contents");
+    write(&plain.join("MacOS/bin"), 1_000);
+    fs::write(
+        plain.join("Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleName</key><string>No Id</string></dict></plist>"#,
+    )
+    .unwrap();
+    write(&home.join("Library/Application Support/Chess/games"), 1_000);
+    let request = serde_json::json!({
+        "home": home.to_string_lossy(),
+        "appDirs": [apps.to_string_lossy()],
+        "systemAppDirs": [system.to_string_lossy()],
+    });
+    let value = call(allclean_list_apps, &request.to_string());
+    let list = value["apps"].as_array().unwrap();
+    let names: Vec<&str> = list.iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(list.len(), 3, "{value}");
+    assert!(
+        names.contains(&"Mine") && names.contains(&"No Id"),
+        "{value}"
+    );
+    let chess = list.iter().find(|a| a["name"] == "Chess").unwrap();
+    assert!(chess["leftovers"].as_array().unwrap().is_empty(), "{value}");
+    let _ = fs::remove_dir_all(&base);
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn apps_are_not_listed_outside_macos_yet() {
@@ -286,4 +323,28 @@ fn review_findings_through_ffi() {
     assert_eq!(value["timedOut"], serde_json::json!([]), "{value}");
     assert_eq!(value["cancelled"], false, "{value}");
     let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn an_empty_vendor_folder_goes_through_ffi() {
+    use allclean_engine::ffi::allclean_remove_empty_app_folder;
+    let base = sandbox("vendor-folder");
+    let apps = base.join("Applications");
+    let folder = apps.join("Adobe X");
+    write(&folder.join(".DS_Store"), 10);
+    let request = serde_json::json!({
+        "path": folder.to_string_lossy(),
+        "appDirs": [apps.to_string_lossy()],
+    });
+    let input = CString::new(request.to_string()).unwrap();
+    let value: serde_json::Value = unsafe {
+        let out = allclean_remove_empty_app_folder(input.as_ptr());
+        let text = CStr::from_ptr(out).to_str().unwrap().to_owned();
+        allclean_free_string(out);
+        serde_json::from_str(&text).unwrap()
+    };
+    assert_eq!(value["removed"], true, "{value}");
+    assert!(!folder.exists());
+    assert!(apps.exists());
+    let _ = fs::remove_dir_all(&base);
 }

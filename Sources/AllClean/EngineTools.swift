@@ -224,8 +224,17 @@ extension Engine {
         var ahead: Int?
         var behind: Int?
         var canDelete: Bool
+        /// Merged with "Squash and merge" or a rebase: git calls it unmerged, but every
+        /// change in it is already in the default branch. Optional for older engines.
+        var squashMerged: Bool?
+        /// Squash merged and nobody is using it: it can go once the person confirms it.
+        var canDeleteIfConfirmed: Bool?
 
         var id: String { repo + "\n" + name }
+        var isSquashMerged: Bool { squashMerged ?? false }
+        /// Only a confirmed deletion takes it, because git can't check it by itself.
+        var needsConfirmation: Bool { !canDelete && (canDeleteIfConfirmed ?? false) }
+        var canBeChosen: Bool { canDelete || needsConfirmation }
     }
 
     struct LinkedWorktree: Codable, Hashable, Identifiable {
@@ -252,6 +261,8 @@ extension Engine {
     struct BranchTarget: Codable, Hashable {
         var repo: String
         var name: String
+        /// The person confirmed deleting this squash merged branch.
+        var squashConfirmed: Bool = false
     }
 
     struct DeleteBranchesRequest: Codable {
@@ -288,6 +299,10 @@ extension Engine {
         var largeFileMinBytes: Int64
         var duplicateMinBytes: Int64
         var stepBudgetSecs: Int
+        /// The disk chosen on the large files page, or nil for the home folder.
+        var largeFilesRoot: String?
+        /// The disk chosen on the duplicates page, or nil for the home folder.
+        var duplicatesRoot: String?
     }
 
     /// The lists a full analysis hands to the pages. A list is missing when it wasn't asked
@@ -298,6 +313,40 @@ extension Engine {
         var branches: BranchesResult?
         var timedOut: [ReviewStep]
         var cancelled: Bool
+    }
+
+    // MARK: - What an uninstall removes besides the app
+
+    /// Removes what an app left outside the home folder, behind one password prompt.
+    struct SystemRemovalRequest: Codable {
+        var name: String
+        var fileStem: String
+        var bundleId: String
+        var items: [SystemLeftover]
+        var prompt: String
+    }
+
+    struct SystemRemovalResult: Codable {
+        var done: [String]
+        var failed: [String]
+        /// The person closed the password prompt. Nothing was removed.
+        var cancelled: Bool?
+    }
+
+    struct UnloadAgentsRequest: Codable {
+        var paths: [String]
+    }
+
+    struct UnloadAgentsResult: Codable {
+        var unloaded: [String]
+    }
+
+    struct EmptyFolderRequest: Codable {
+        var path: String
+    }
+
+    struct EmptyFolderResult: Codable {
+        var removed: Bool
     }
 
     // MARK: - Stopping long calls
@@ -420,16 +469,48 @@ extension Engine {
     /// a list that takes longer. Stops soon after `cancel`. Blocks, so call it off the main thread.
     static func reviewFindings(_ step: ReviewStep, devRoots: [String], rules list: [ExclusionRule],
                                largeFileMinBytes: Int64, duplicateMinBytes: Int64, budgetSeconds: Int,
+                               largeFilesRoot: String?, duplicatesRoot: String?,
                                cancel: ToolCancel, progress: @escaping (String) -> Void) -> ReviewFindings? {
         let request = ReviewRequest(lang: language, rules: rules(list), devRoots: devRoots, steps: [step],
                                     largeFileMinBytes: largeFileMinBytes, duplicateMinBytes: duplicateMinBytes,
-                                    stepBudgetSecs: budgetSeconds)
+                                    stepBudgetSecs: budgetSeconds, largeFilesRoot: largeFilesRoot,
+                                    duplicatesRoot: duplicatesRoot)
         let data = withExtendedLifetime(cancel) {
             callWithProgress(encodeRequest(request), progress) { request, callback, context in
                 allclean_review_findings(request, callback, context, cancel.token)
             }
         }
         return decodeResult(ReviewFindings.self, data)
+    }
+
+    /// Removes the chosen items an app left outside the home folder. macOS asks for the
+    /// administrator's password once, with `prompt`, and the items are deleted for good. The
+    /// engine refuses any item it doesn't find for this app itself. Blocks until the person
+    /// answers, so call it off the main thread.
+    static func removeSystemLeftovers(of app: InstalledApp, items: [SystemLeftover],
+                                      prompt: String) -> SystemRemovalResult {
+        let stem = URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent
+        let request = SystemRemovalRequest(name: app.name, fileStem: stem, bundleId: app.bundleId,
+                                           items: items, prompt: prompt)
+        let data = encodeRequest(request).withCString { allclean_remove_system_leftovers($0) }
+        return decodeResult(SystemRemovalResult.self, readResult(data))
+            ?? SystemRemovalResult(done: [], failed: items.map(\.path), cancelled: nil)
+    }
+
+    /// Stops the launch agents among `paths` (files in ~/Library/LaunchAgents), so they don't
+    /// keep running once they are in the Trash. Call it off the main thread.
+    @discardableResult
+    static func unloadLaunchAgents(_ paths: [String]) -> [String] {
+        let data = encodeRequest(UnloadAgentsRequest(paths: paths)).withCString { allclean_unload_launch_agents($0) }
+        return decodeResult(UnloadAgentsResult.self, readResult(data))?.unloaded ?? []
+    }
+
+    /// Removes the folder an uninstalled app sat in, like /Applications/Adobe X, if nothing but
+    /// a .DS_Store is left in it. Call it off the main thread.
+    @discardableResult
+    static func removeEmptyAppFolder(_ path: String) -> Bool {
+        let data = encodeRequest(EmptyFolderRequest(path: path)).withCString { allclean_remove_empty_app_folder($0) }
+        return decodeResult(EmptyFolderResult.self, readResult(data))?.removed ?? false
     }
 
     // MARK: - JSON helpers (same behaviour as the private ones in Engine.swift)

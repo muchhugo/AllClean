@@ -13,7 +13,10 @@ use crate::catalog;
 use crate::l10n::Lang;
 use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashRequest};
 use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
+use crate::model::{EmptyFolderRequest, SystemRemovalRequest, UnloadAgentsRequest};
+use crate::receipts::ReceiptRequest;
 use crate::review::ReviewRequest;
+use crate::space_watch::WatchRequest;
 use crate::startup::{SetStartupRequest, StartupRequest};
 use crate::trashes::{EmptyTrashesRequest, TrashesRequest};
 
@@ -182,6 +185,59 @@ pub unsafe extern "C" fn allclean_list_apps_cancellable(
     })
 }
 
+/// Removes what an app left outside the home folder (launch daemons, helper tools, its folder
+/// in /Library/Application Support, receipts) behind one administrator password prompt.
+/// `request_json` is a SystemRemovalRequest. Returns a SystemRemovalResult. Each item must
+/// still be one the uninstaller finds for that app, or it stays. Blocks until the person
+/// answers the prompt, so call it off the main thread.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_remove_system_leftovers(
+    request_json: *const c_char,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: SystemRemovalRequest =
+            serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::uninstaller::remove_system_leftovers(&request)))
+    })
+}
+
+/// Stops the person's launch agents among the given files in ~/Library/LaunchAgents, before
+/// an uninstall moves them to the Trash. `request_json` is an UnloadAgentsRequest. Returns an
+/// UnloadAgentsResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_unload_launch_agents(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: UnloadAgentsRequest =
+            serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::uninstaller::unload_launch_agents(&request)))
+    })
+}
+
+/// Removes the folder an uninstalled app sat in (like /Applications/Adobe X) once it holds
+/// nothing but a .DS_Store. `request_json` is an EmptyFolderRequest. Returns an
+/// EmptyFolderResult.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_remove_empty_app_folder(
+    request_json: *const c_char,
+) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: EmptyFolderRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::uninstaller::remove_empty_app_folder(&request)))
+    })
+}
+
 /// Finds big files in the home folder, or on another mounted disk given as `root`.
 /// `request_json` is a LargeFilesRequest. Returns a LargeFilesResult.
 ///
@@ -211,6 +267,49 @@ pub unsafe extern "C" fn allclean_move_to_trash(request_json: *const c_char) -> 
         let text = unsafe { read(request_json) }?;
         let request: TrashRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(to_c(&crate::move_to_trash(&request)))
+    })
+}
+
+/// Empties from the Trash only what one cleanup moved there. `request_json` is a
+/// ReceiptRequest with the receipt a TrashResult gave. Returns a ReceiptOutcome.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_empty_from_trash(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: ReceiptRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::empty_from_trash(request.receipt)))
+    })
+}
+
+/// Puts back where they were the items one cleanup moved to the Trash. `request_json` is a
+/// ReceiptRequest. Returns a ReceiptOutcome.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_put_back(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: ReceiptRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::put_back(request.receipt)))
+    })
+}
+
+/// What a check from the menu bar should post: a low space alert (once per episode) or a
+/// reminder to scan. `request_json` is a WatchRequest. Returns a WatchVerdict. Only reads
+/// the numbers given: it never scans or cleans.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_watch(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: WatchRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::space_watch::check(&request)))
     })
 }
 

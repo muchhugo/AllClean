@@ -218,7 +218,7 @@ struct UninstallerView: View {
     }
 
     private func uninstallButton(_ app: Engine.InstalledApp) -> String {
-        let amount = Fmt.bytes(app.size + tools.chosenLeftoverSize(of: app))
+        let amount = Fmt.bytes(app.size + tools.chosenLeftoverSize(of: app) + tools.chosenSystemSize(of: app))
         return tr("Desinstalar (\(amount))", "Uninstall (\(amount))", "Desinstalar (\(amount))")
     }
 
@@ -228,7 +228,10 @@ struct UninstallerView: View {
     private func uninstallMessage(_ app: Engine.InstalledApp) -> String {
         let count = tools.chosenLeftovers(of: app).count
         let kept = app.leftovers.count - count
-        let main = Removal.isPermanent ? Self.permanentMessage(count) : Self.trashMessage(count)
+        var main = Removal.isPermanent ? Self.permanentMessage(count) : Self.trashMessage(count)
+        if let outside = Self.systemMessage(tools.chosenSystemLeftovers(of: app).count) {
+            main += " " + outside
+        }
         guard kept > 0 else { return main }
         let rest = kept == 1
             ? tr("1 item desmarcado fica. Abra o app na lista para conferir.",
@@ -254,6 +257,22 @@ struct UninstallerView: View {
             return tr("O app e \(count) itens que ele guarda vão para a Lixeira. Você pode restaurá-los pelo Finder.",
                       "The app and \(count) items it keeps go to the Trash. You can restore them from the Finder.",
                       "La app y \(count) elementos que guarda van a la Papelera. Puedes restaurarlos desde el Finder.")
+        }
+    }
+
+    /// What happens to the ticked items outside the home folder, if any.
+    private static func systemMessage(_ count: Int) -> String? {
+        switch count {
+        case 0:
+            return nil
+        case 1:
+            return tr("O item marcado fora da sua pasta é apagado para sempre, e o macOS vai pedir a senha de administrador.",
+                      "The ticked item outside your home folder is deleted for good, and macOS will ask for the administrator password.",
+                      "El elemento marcado fuera de tu carpeta se borra para siempre, y macOS pedirá la contraseña de administrador.")
+        default:
+            return tr("Os \(count) itens marcados fora da sua pasta são apagados para sempre, e o macOS vai pedir a senha de administrador.",
+                      "The \(count) ticked items outside your home folder are deleted for good, and macOS will ask for the administrator password.",
+                      "Los \(count) elementos marcados fuera de tu carpeta se borran para siempre, y macOS pedirá la contraseña de administrador.")
         }
     }
 

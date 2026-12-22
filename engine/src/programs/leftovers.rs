@@ -180,7 +180,7 @@ pub(crate) fn windows(
             .as_deref()
             .map(last_part)
             .unwrap_or_default(),
-        bundle_id: String::new(),
+        ..AppIdentity::default()
     };
     let keys = Keys::of(&identity, program.publisher.as_deref());
     let free = |name: &str| {
@@ -390,6 +390,7 @@ pub(crate) fn linux(program: &Program, roots: &Roots, known: &KnownApps) -> Vec<
             .clone()
             .filter(|id| looks_like_bundle_id(id))
             .unwrap_or_default(),
+        ..AppIdentity::default()
     };
     let keys = Keys::of(&identity, None);
     let free = |name: &str| {

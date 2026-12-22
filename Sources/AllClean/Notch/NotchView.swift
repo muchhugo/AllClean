@@ -5,11 +5,10 @@ import SwiftUI
 struct NotchView: View {
     @ObservedObject var state: NotchState
     @EnvironmentObject private var model: AppModel
-    // The review groups' lists count in the total too.
-    @ObservedObject private var tools = ToolsModel.shared
-    @ObservedObject private var duplicates = DuplicatesModel.shared
 
-    private var total: Int64 { FreeableSpace.current.total }
+    /// What cleaning takes, as the Dock badge and the menu bar show it. The review groups are
+    /// the person's own files; the open strip shows them apart.
+    private var total: Int64 { model.total }
 
     private var radius: CGFloat { state.expanded ? Radius.floating : Radius.control }
 
@@ -28,9 +27,9 @@ struct NotchView: View {
             .padding(.horizontal, Space.m)
             .frame(height: state.notchSize.height)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(tr("AllClean, \(Fmt.bytes(total)) para liberar",
-                                   "AllClean, \(Fmt.bytes(total)) to free",
-                                   "AllClean, \(Fmt.bytes(total)) para liberar"))
+            .accessibilityLabel(tr("AllClean, \(Fmt.bytes(total)) para limpar",
+                                   "AllClean, \(Fmt.bytes(total)) to clean up",
+                                   "AllClean, \(Fmt.bytes(total)) para limpiar"))
 
             if state.expanded {
                 VStack(alignment: .leading, spacing: Space.l) {

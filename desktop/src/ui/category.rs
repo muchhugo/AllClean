@@ -14,6 +14,7 @@ use crate::app::{
 };
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, radius, space, text_size};
+use crate::tools::admin_clean;
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 
@@ -241,7 +242,7 @@ impl Root {
     }
 
     fn item_row(&self, item: &Item, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let choosable = !item.read_only;
+        let choosable = admin_clean::can_be_chosen(item);
         let checked = choosable && self.selected.contains(&item.path);
         let path = item.path.clone();
         let name = item.name.clone();
@@ -318,14 +319,14 @@ impl Root {
                             .child(shown_path),
                     }),
             )
-            .child(if choosable {
+            .child(if !item.read_only {
                 div()
                     .flex_none()
                     .text_size(px(text_size::CAPTION))
                     .text_color(tag_color)
                     .child(item.tag.clone())
             } else {
-                admin_hint(theme)
+                admin_hint(choosable, theme)
             })
             .child(
                 div()
@@ -573,8 +574,22 @@ fn orphans_note(has_read_only: bool, theme: &Theme) -> impl IntoElement {
         )
 }
 
-/// In place of the tag on an item AllClean only shows: why it can't be chosen.
-fn admin_hint(theme: &Theme) -> gpui::Div {
+/// In place of the tag on an item outside the person's own places: a lock, and whether a
+/// clean asks for the administrator password or can't take it at all.
+fn admin_hint(with_password: bool, theme: &Theme) -> gpui::Div {
+    let label = if with_password {
+        tr(
+            "Pede senha de administrador",
+            "Asks for the administrator password",
+            "Pide la contraseña de administrador",
+        )
+    } else {
+        tr(
+            "Pede administrador",
+            "Needs an administrator",
+            "Necesita administrador",
+        )
+    };
     div()
         .flex_none()
         .flex()
@@ -583,9 +598,5 @@ fn admin_hint(theme: &Theme) -> gpui::Div {
         .text_size(px(text_size::CAPTION))
         .text_color(theme.text_secondary)
         .child(kit::icon(Icon::Lock, 12.0, theme.text_tertiary))
-        .child(tr(
-            "Pede administrador",
-            "Needs an administrator",
-            "Necesita administrador",
-        ))
+        .child(label)
 }

@@ -1,8 +1,9 @@
 import Foundation
 
-/// What "can be freed" adds up to on the overview, in the sidebar and in the menu bar: the
-/// cleanup categories plus what the review groups found. The review part is never picked and
-/// never joins the one-click clean, so the screens show it apart, as something to look at first.
+/// What "can be freed" adds up to on the overview, in the sidebar and in the menu bar panel:
+/// the cleanup categories plus what the review groups found. The review part is never picked
+/// and never joins the one-click clean, so the screens show it apart, as something to look at
+/// first. The Dock badge, the menu bar figure and the notch show only the cleanup part.
 ///
 /// The same bytes can turn up in more than one list: an old installer in Downloads is also a
 /// large file, a repeated copy can be a large file too, and an app's caches are cleanup items

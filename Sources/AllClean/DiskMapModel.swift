@@ -162,9 +162,10 @@ final class DiskMapModel: ObservableObject {
         let done = Set(result.done)
         let freed = chosen.filter { done.contains($0.key) }.reduce(Int64(0)) { $0 + $1.value }
         let gone = done.union(result.missing ?? [])
-        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
-                                                    permanent: permanent, changed: done.count,
-                                                    missing: result.missing?.count ?? 0)
+        AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
+                                                             permanent: permanent, changed: done.count,
+                                                             missing: result.missing?.count ?? 0),
+                                         result: result, freed: freed)
         // The map itself is pruned there too, with every other page.
         RemovedPaths.announce(gone, sizes: chosen.filter { gone.contains($0.key) })
     }

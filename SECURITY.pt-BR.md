@@ -36,6 +36,16 @@ O que protege você, em palavras simples, e onde isso fica.
 - **Os outros programas são chamados pelo caminho completo, sem shell:** `/bin/launchctl` (itens de inicialização no Mac, com o rótulo do item conferido antes), `/usr/bin/sample` e `/usr/sbin/screencapture` (só nos testes automáticos do build no Mac). O git só é procurado em pastas absolutas do `PATH` (no Mac, só nos lugares de costume do Homebrew e do Xcode). No Linux, o `fc-match` e o `gsettings` são procurados pelo `PATH` para ler a fonte e as animações do desktop.
 - **O motor não derruba o app com entrada ruim.** Toda função do motor que recebe dados dos apps passa por uma trava que transforma um panic em mensagem de erro, e lê a entrada como JSON com o limite de profundidade do `serde_json`.
 
+### Limpar como administrador (Windows e Linux)
+
+Alguns lugares do sistema só um administrador pode limpar: no Windows, `Temp`, `Prefetch`, os downloads do Windows Update, o cache de otimização de entrega, os logs do CBS e os despejos de memória dentro da pasta do Windows; no Linux, o journal, `/var/tmp` e os caches de pacotes do APT, do DNF e do pacman. Quando você marca um deles, o AllClean pede a senha de administrador uma vez por limpeza (o aviso do UAC no Windows, o `pkexec` no Linux) e roda o próprio programa de novo num modo auxiliar pequeno (`engine/src/elevated/`). Fechar o pedido de senha não limpa nada.
+
+- O app escreve o que quer limpar num arquivo dentro de uma pasta nova que só você abre. O auxiliar só lê um arquivo assim (no Linux ele precisa ser seu, e a pasta fechada para todos os outros), de até 64 KB, num formato exato.
+- O auxiliar não confia em nada do arquivo. Cada lugar precisa ser exatamente um de uma lista curta escrita no programa, conferido de novo no disco como administrador: sem `..`, sem link ou junção no lugar ou em qualquer pasta acima dele. No Windows a lista parte da pasta do Windows que o sistema informa, nunca de uma variável de ambiente.
+- O que está dentro sai sem seguir links: um link sai como link, e as pastas são removidas por identificadores abertos, então trocar uma por um link no meio da limpeza não leva a remoção para outro lugar. A sua lista **Nunca apagar** continua valendo.
+- Os caches de pacotes e o journal são limpos pelas ferramentas do próprio sistema quando existem (`apt-get clean`, `dnf clean packages`, `paccache -rk2`, `journalctl --vacuum-time=7d`), procuradas só em `/usr/bin`, `/usr/sbin`, `/bin` e `/sbin`, do root, com o ambiente vazio. De `/var/tmp` só sai o que ninguém mexeu há 30 dias. Os downloads do Windows Update só saem com o serviço dele parado; o AllClean para e liga de novo, ou deixa a pasta como está se ele não parar.
+- O programa que ganha direitos de administrador é o que você roda. Numa instalação só para o seu usuário no Windows, o seu próprio usuário pode mudar esse arquivo, e então qualquer coisa que já rode como você também; instalar para todos os usuários deixa ele onde só administradores mudam. Num AppImage o auxiliar não consegue abrir (o root não lê os arquivos dele), então nada é limpo e o app avisa.
+
 ### Atualizações
 
 - A busca por versão nova lê um único endereço HTTPS, `api.github.com/repos/muchhugo/AllClean/releases/latest`, sem seguir redirecionamentos no Windows e no Linux e com limite de 2 MB na resposta.

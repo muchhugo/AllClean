@@ -4,8 +4,10 @@ import SwiftUI
 /// the app, its cache and its data, with a way to clear each one apart.
 /// Clearing the cache is the light step. Clearing the data is the strong one, so it says what
 /// goes and asks first. Everything goes to the Trash and the Protection rules still apply.
-/// Each file the app keeps has a tick. Files found only by the app's name start unticked and
-/// say so, so nothing goes that the person hasn't looked at.
+/// Each file the app keeps has a tick. Files found only by the app's name or its developer start
+/// unticked and say so, so nothing goes that the person hasn't looked at. What the app left
+/// outside the home folder is listed apart, unticked: it goes only with an uninstall, behind
+/// the administrator's password, and is deleted for good.
 struct AppDetailView: View {
     let appID: String
     /// Asks the page to confirm an uninstall once this sheet is closed.
@@ -27,6 +29,7 @@ struct AppDetailView: View {
                 StorageSummary(app: app)
                 actions(app)
                 files(app)
+                systemFiles(app)
             } else {
                 Text(tr("Este app não está mais na lista.", "This app is no longer listed.",
                         "Esta app ya no está en la lista."))
@@ -101,7 +104,7 @@ struct AppDetailView: View {
         let cache = app.cacheSize ?? 0
         let chosenCache = tools.chosenCacheSize(of: app)
         let chosenData = tools.chosenLeftovers(of: app)
-        let hasNameMatches = app.leftovers.contains(where: \.foundByName)
+        let hasNameMatches = app.leftovers.contains(where: \.needsLook)
         return VStack(alignment: .leading, spacing: Space.m) {
             if app.running {
                 Label(tr("Feche o \(app.name) para limpar ou desinstalar.",
@@ -166,10 +169,10 @@ struct AppDetailView: View {
             let blocked = app.running || tools.clearing != nil || tools.uninstalling != nil
             let chosen = tools.chosenLeftoverSize(of: app)
             VStack(alignment: .leading, spacing: Space.s) {
-                if app.leftovers.contains(where: \.foundByName) {
-                    Label(tr("Alguns itens foram achados pelo nome do app. Eles começam desmarcados: confira e marque os que quer remover.",
-                             "Some items were found by the app's name. They start unticked: check them and tick the ones to remove.",
-                             "Algunos elementos se encontraron por el nombre de la app. Empiezan sin marcar: revísalos y marca los que quieras borrar."),
+                if app.leftovers.contains(where: \.needsLook) {
+                    Label(tr("Alguns itens foram achados pelo nome do app ou pelo desenvolvedor dele. Eles começam desmarcados: confira e marque os que quer remover.",
+                             "Some items were found by the app's name or its developer. They start unticked: check them and tick the ones to remove.",
+                             "Algunos elementos se encontraron por el nombre de la app o por su desarrollador. Empiezan sin marcar: revísalos y marca los que quieras borrar."),
                           systemImage: "info.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -209,7 +212,53 @@ struct AppDetailView: View {
             }
             .onAppear {
                 // Items waiting for a tick are shown, so the person sees what stays.
-                if app.leftovers.contains(where: \.foundByName) { showFiles = true }
+                if app.leftovers.contains(where: \.needsLook) { showFiles = true }
+            }
+        }
+    }
+
+    /// What the app left outside the home folder, each with a tick that starts off. These go
+    /// only with an uninstall, after macOS asks for the administrator's password.
+    @ViewBuilder
+    private func systemFiles(_ app: Engine.InstalledApp) -> some View {
+        let items = app.systemLeftovers ?? []
+        if !items.isEmpty {
+            let blocked = app.running || tools.clearing != nil || tools.uninstalling != nil
+            let chosen = tools.chosenSystemSize(of: app)
+            VStack(alignment: .leading, spacing: Space.s) {
+                HStack(spacing: Space.s) {
+                    Label(tr("Precisa da senha de administrador", "Needs the administrator password",
+                             "Necesita la contraseña de administrador"),
+                          systemImage: "lock")
+                        .font(.callout.weight(.medium))
+                    Spacer(minLength: Space.s)
+                    Text(tr("\(Fmt.bytes(chosen)) marcados", "\(Fmt.bytes(chosen)) ticked",
+                            "\(Fmt.bytes(chosen)) marcados"))
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Text(tr("Ficam fora da sua pasta e só saem ao desinstalar. O macOS pede a senha uma vez e os itens marcados são apagados para sempre, sem passar pela Lixeira.",
+                        "They sit outside your home folder and only go with an uninstall. macOS asks for the password once, and the ticked items are deleted for good, skipping the Trash.",
+                        "Están fuera de tu carpeta y solo se van al desinstalar. macOS pide la contraseña una vez y los elementos marcados se borran para siempre, sin pasar por la Papelera."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    ForEach(items, id: \.path) { item in
+                        SystemLeftoverRow(item: item,
+                                          chosen: Binding(get: { tools.isSystemChosen(item, of: app) },
+                                                          set: { tools.setSystemChosen($0, item, of: app) }))
+                            .disabled(blocked)
+                            .contextMenu {
+                                if !item.isReceipt {
+                                    Button(tr("Mostrar no Finder", "Show in Finder", "Mostrar en el Finder")) {
+                                        model.revealInFinder(URL(fileURLWithPath: item.path))
+                                    }
+                                }
+                            }
+                    }
+                }
             }
         }
     }
@@ -341,6 +390,11 @@ private struct LeftoverRow: View {
                                 "Encontrado por el nombre de la app"))
                             .font(.caption2)
                             .foregroundStyle(.orange)
+                    } else if leftover.foundByTeam {
+                        Text(tr("Encontrado pelo desenvolvedor do app", "Found by the app's developer",
+                                "Encontrado por el desarrollador de la app"))
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
                     }
                 }
             }
@@ -350,6 +404,55 @@ private struct LeftoverRow: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// One item the app left outside the home folder, with its tick and what kind of item it is.
+private struct SystemLeftoverRow: View {
+    let item: Engine.SystemLeftover
+    @Binding var chosen: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Toggle(isOn: $chosen) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.isReceipt ? item.path : Fmt.tildePath(item.path))
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(kindLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.checkbox)
+            Spacer(minLength: Space.s)
+            if item.size > 0 {
+                Text(Fmt.bytes(item.size))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var kindLabel: String {
+        switch item.kind {
+        case "launchDaemon":
+            return tr("Serviço do sistema", "System service", "Servicio del sistema")
+        case "launchAgent":
+            return tr("Serviço que abre com a sessão", "Service that starts at login",
+                      "Servicio que se abre con la sesión")
+        case "helperTool":
+            return tr("Ferramenta auxiliar", "Helper tool", "Herramienta auxiliar")
+        case "appSupport":
+            return tr("Dados do app para todos os usuários", "App data for every user",
+                      "Datos de la app para todos los usuarios")
+        case "receipt":
+            return tr("Recibo de instalação", "Installation receipt", "Recibo de instalación")
+        default:
+            return tr("Arquivo do sistema", "System file", "Archivo del sistema")
         }
     }
 }
