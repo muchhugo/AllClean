@@ -101,6 +101,8 @@ pub enum Confirm {
     Worktrees,
     DeleteBranches,
     PermanentMode,
+    /// Everything ticked in every cleanup category, from the overview.
+    AllChosen,
     /// Shown once, the first time the window closes while the tray icon keeps AllClean running.
     TrayNotice,
 }
@@ -370,6 +372,12 @@ impl Root {
             })
             .cloned()
             .collect()
+    }
+
+    /// Everything ticked in the cleanup categories, by category, for the overview's
+    /// "review and clean" and its question.
+    pub fn chosen_by_category(&self) -> Vec<(Category, usize, u64)> {
+        crate::tools::freeable::chosen_by_category(&self.items, &self.selected)
     }
 
     pub fn chosen_in(&self, category: Category) -> (usize, u64) {
@@ -672,6 +680,7 @@ impl Root {
             Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
             Confirm::DeleteBranches => self.delete_chosen_branches(cx),
             Confirm::Items
+            | Confirm::AllChosen
             | Confirm::LargeFiles
             | Confirm::DiskMap
             | Confirm::Duplicates
@@ -686,6 +695,11 @@ impl Root {
                 Page::Category(category) => self.category_plan(category),
                 _ => CleanPlan::default(),
             },
+            Confirm::AllChosen => self.items_plan(
+                self.items
+                    .iter()
+                    .filter(|i| !i.read_only && self.selected.contains(&i.path)),
+            ),
             Confirm::LargeFiles => self.large.plan(),
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
@@ -698,8 +712,12 @@ impl Root {
     }
 
     fn category_plan(&self, category: Category) -> CleanPlan {
-        let targets = self
-            .chosen_items(category)
+        self.items_plan(self.chosen_items(category))
+    }
+
+    /// What cleaning `items` would remove, each as a target with its size.
+    fn items_plan<'a>(&self, items: impl Iterator<Item = &'a Item>) -> CleanPlan {
+        let targets = items
             .map(|i| {
                 let target = TrashTarget {
                     path: i.path.clone(),

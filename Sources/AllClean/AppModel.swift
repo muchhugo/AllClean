@@ -89,6 +89,20 @@ final class AppModel: ObservableObject {
 
     var safeCaches: [FoundItem] { items.filter { $0.isSafeCache } }
 
+    /// Every ticked item in every cleanup category. The review groups (large files,
+    /// duplicates, apps and branches) have their own lists and never join it.
+    var chosenItems: [FoundItem] { items.filter { selected.contains($0.id) } }
+
+    /// What `chosenItems` takes by category, in the sidebar's order, for the overview's
+    /// question. Categories with nothing ticked are left out.
+    var chosenByCategory: [(category: CleanCategory, count: Int, size: Int64)] {
+        CleanCategory.allCases.compactMap { category in
+            let chosen = items(in: category).filter { selected.contains($0.id) }
+            guard !chosen.isEmpty else { return nil }
+            return (category: category, count: chosen.count, size: chosen.reduce(Int64(0)) { $0 + $1.size })
+        }
+    }
+
     func isSelected(_ item: FoundItem) -> Bool { selected.contains(item.id) }
 
     func setSelected(_ item: FoundItem, _ on: Bool) {

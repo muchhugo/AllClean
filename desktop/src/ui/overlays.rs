@@ -6,7 +6,7 @@ use gpui::{
     SharedString, Window, deferred, div, prelude::*, px,
 };
 
-use crate::app::{Confirm, Root, file_manager, trash_name};
+use crate::app::{Confirm, Root, category_title, file_manager, trash_name};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, radius, space, text_size};
 use crate::tools::failures;
@@ -124,6 +124,7 @@ impl Root {
             Confirm::Worktrees => self.worktrees_question(),
             Confirm::DeleteBranches => self.delete_branches_question(),
             Confirm::TrayNotice => tray_notice(),
+            Confirm::AllChosen => self.all_chosen_question(),
             confirm => self.clean_question(confirm),
         };
         Some(self.dialog(question, theme, cx))
@@ -271,6 +272,31 @@ impl Root {
         }
     }
 
+    /// Everything ticked at once: the usual question, with each category and what it takes,
+    /// so the person reviews what goes before it goes.
+    fn all_chosen_question(&self) -> Question {
+        let details = self
+            .chosen_by_category()
+            .into_iter()
+            .map(|(category, count, size)| {
+                let items = i18n::count(
+                    count,
+                    ("item", "itens"),
+                    ("item", "items"),
+                    ("elemento", "elementos"),
+                );
+                (
+                    category_title(category),
+                    format!("{} · {items}", i18n::bytes(size)),
+                )
+            })
+            .collect();
+        Question {
+            details,
+            ..self.clean_question(Confirm::AllChosen)
+        }
+    }
+
     /// Emptying deletes for good, so the question says so plainly and wears the warning color.
     fn empty_trashes_question(&self) -> Question {
         let (bins, items, size) = self.trashes.chosen_total();
@@ -381,6 +407,9 @@ impl Root {
                                 .text_color(theme.text_secondary)
                                 .child(question.message),
                         )
+                        .when(!question.details.is_empty(), |d| {
+                            d.child(details_list(question.details, theme))
+                        })
                         .child(
                             div()
                                 .pt(px(space::M))
@@ -553,6 +582,34 @@ pub(super) struct Question {
     pub icon: Option<Icon>,
     /// The words on the button that keeps things as they are, when "Cancel" doesn't fit.
     pub cancel: Option<String>,
+    /// Lines under the message, each a name and an amount, like a category and its size.
+    pub details: Vec<(String, String)>,
+}
+
+/// The lines of a question's `details`, the name on the left and the amount on the right.
+fn details_list(details: Vec<(String, String)>, theme: &Theme) -> impl IntoElement {
+    div()
+        .id("confirm-details")
+        .max_h(px(220.0))
+        .overflow_y_scroll()
+        .border_t_1()
+        .border_b_1()
+        .border_color(theme.separator)
+        .py(px(space::XS))
+        .children(details.into_iter().map(|(name, amount)| {
+            div()
+                .py(px(space::XS))
+                .flex()
+                .justify_between()
+                .gap(px(space::M))
+                .child(div().min_w_0().truncate().child(name))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(theme.text_secondary)
+                        .child(amount),
+                )
+        }))
 }
 
 /// Said once, the first time the window closes while the tray icon is on.

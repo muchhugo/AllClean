@@ -18,9 +18,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use allclean_engine::{DuplicateGroup, Item, LargeFile};
+use allclean_engine::{Category, DuplicateGroup, Item, LargeFile};
 
-use crate::app::Root;
+use crate::app::{CATEGORIES, Root};
 use crate::settings::ScanGroup;
 use crate::tools::deep_scan::GroupState;
 
@@ -119,6 +119,28 @@ pub fn cleanable_size<'a>(items: impl IntoIterator<Item = &'a Item>) -> u64 {
         .sum()
 }
 
+/// What cleaning everything ticked takes, by cleanup category, in the order the categories
+/// show: how many items and their size. Read-only items are only shown, and categories with
+/// nothing ticked are left out. The scan groups (large files, duplicates, branches) have
+/// their own lists, so they are never part of it.
+pub fn chosen_by_category(
+    items: &[Item],
+    selected: &HashSet<String>,
+) -> Vec<(Category, usize, u64)> {
+    CATEGORIES
+        .into_iter()
+        .map(|category| {
+            let chosen = items
+                .iter()
+                .filter(|i| i.category == category && !i.read_only && selected.contains(&i.path));
+            chosen.fold((category, 0, 0), |(c, n, size), i| {
+                (c, n + 1, size + i.size)
+            })
+        })
+        .filter(|(_, count, _)| *count > 0)
+        .collect()
+}
+
 /// True when `path`, or a folder it sits in, was counted.
 fn covers(counted: &HashSet<&str>, path: &str) -> bool {
     Path::new(path)
@@ -192,6 +214,38 @@ mod tests {
             wasted: size * (files.len() as u64 - 1),
             files,
         }
+    }
+
+    #[test]
+    fn everything_ticked_is_split_by_category() {
+        let mut browser = item("/home/a/.cache/browser", 30);
+        browser.category = Category::Browsers;
+        let mut shown_only = item("/var/cache/thing", 500);
+        shown_only.category = Category::Browsers;
+        shown_only.read_only = true;
+        let mut unticked = item("/home/a/proj/target", 700);
+        unticked.category = Category::Developer;
+        let items = [
+            item("/home/a/.cache/x", 100),
+            browser,
+            item("/home/a/.cache/y", 20),
+            shown_only,
+            unticked,
+        ];
+        let selected: HashSet<String> = [
+            "/home/a/.cache/x",
+            "/home/a/.cache/y",
+            "/home/a/.cache/browser",
+            "/var/cache/thing",
+            "/home/a/movie.mkv",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(
+            chosen_by_category(&items, &selected),
+            [(Category::System, 2, 120), (Category::Browsers, 1, 30)]
+        );
     }
 
     #[test]
