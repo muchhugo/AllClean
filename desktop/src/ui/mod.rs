@@ -92,7 +92,7 @@ impl Render for Root {
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.open_settings(SettingsTab::General, cx)
             }))
-            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| this.request_quit(cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.confirm.is_some() {
                     this.dismiss_confirm(window, cx);

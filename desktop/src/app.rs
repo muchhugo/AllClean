@@ -171,6 +171,8 @@ pub struct Root {
     pub volumes_loading: bool,
     pub trashing: bool,
     pub confirm: Option<Confirm>,
+    /// Quit was asked while something was being cleaned: it happens when that ends.
+    quit_pending: bool,
 
     pub update: UpdateStatus,
     pub update_checked: Option<SystemTime>,
@@ -281,6 +283,7 @@ impl Root {
             volumes_loading: false,
             trashing: false,
             confirm: None,
+            quit_pending: false,
             update: UpdateStatus::NotChecked,
             update_checked: None,
             update_dismissed: false,
@@ -983,6 +986,40 @@ impl Root {
         cx.notify();
     }
 
+    // Quitting
+
+    /// Something on disk is being moved or deleted: a cleanup, emptying the trash bins,
+    /// or deleting branches.
+    pub fn writing(&self) -> bool {
+        self.trashing || self.trashes.emptying || self.branches.deleting
+    }
+
+    /// Quits now, or as soon as the cleanup under way ends, so nothing is left half done.
+    pub fn request_quit(&mut self, cx: &mut Context<Self>) {
+        match quit_step(self.writing(), self.quit_pending) {
+            QuitStep::Now => cx.quit(),
+            QuitStep::Wait => {
+                self.quit_pending = true;
+                self.show_toast(
+                    tr(
+                        "O AllClean fecha assim que a limpeza terminar.",
+                        "AllClean will quit as soon as the cleanup ends.",
+                        "AllClean se cerrará en cuanto termine la limpieza.",
+                    ),
+                    cx,
+                );
+            }
+            QuitStep::AlreadyWaiting => {}
+        }
+    }
+
+    /// Quits if a quit was waiting for the work that just ended.
+    fn quit_if_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.quit_pending && !self.writing() {
+            cx.quit();
+        }
+    }
+
     pub fn tray_running(&self) -> bool {
         self.tray.is_some()
     }
@@ -1082,8 +1119,8 @@ impl Root {
                     match events.try_recv() {
                         Ok(tray::Event::Open) => open = true,
                         Ok(tray::Event::Quit) => {
-                            cx.update(|cx| cx.quit());
-                            return;
+                            // Waits for a cleanup under way; the icon stays until then.
+                            let _ = this.update(cx, |this, cx| this.request_quit(cx));
                         }
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => {
@@ -1192,12 +1229,34 @@ impl Root {
                     Err(TryRecvError::Empty) => continue,
                 };
                 if let Some(done) = done.take() {
-                    this.update(cx, |this, cx| done(this, result, cx)).ok();
+                    this.update(cx, |this, cx| {
+                        done(this, result, cx);
+                        this.quit_if_waiting(cx);
+                    })
+                    .ok();
                 }
                 return;
             }
         })
         .detach();
+    }
+}
+
+/// What a request to quit does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuitStep {
+    Now,
+    /// Wait for the cleanup under way, and say so.
+    Wait,
+    /// Already waiting: say nothing again.
+    AlreadyWaiting,
+}
+
+fn quit_step(writing: bool, pending: bool) -> QuitStep {
+    match (writing, pending) {
+        (false, _) => QuitStep::Now,
+        (true, false) => QuitStep::Wait,
+        (true, true) => QuitStep::AlreadyWaiting,
     }
 }
 
@@ -1448,6 +1507,14 @@ mod tests {
             }
             assert!(message.contains('1'), "{message}");
         }
+    }
+
+    #[test]
+    fn quitting_waits_for_a_cleanup_under_way() {
+        assert_eq!(quit_step(false, false), QuitStep::Now);
+        assert_eq!(quit_step(true, false), QuitStep::Wait);
+        assert_eq!(quit_step(true, true), QuitStep::AlreadyWaiting);
+        assert_eq!(quit_step(false, true), QuitStep::Now);
     }
 
     #[test]

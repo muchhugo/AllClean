@@ -76,10 +76,11 @@ fn main() {
             // With the tray icon on, closing the window keeps AllClean running there.
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
-                    let keep = cx.global::<Main>().root.read(cx).tray_running();
+                    let root = cx.global::<Main>().root.clone();
+                    let keep = root.read(cx).tray_running();
                     cx.global_mut::<Main>().window = None;
                     if !keep {
-                        cx.quit();
+                        root.update(cx, |root, cx| root.request_quit(cx));
                     }
                 }
             })
