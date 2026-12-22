@@ -443,7 +443,7 @@ final class ToolsModel: ObservableObject {
     /// would list them, so they can't be picked and don't count.
     func markProtected(by rules: [ExclusionRule]) {
         guard largeFiles.contains(where: { !$0.protected && NeverDelete.protects(rules, $0.path) }) else { return }
-        largeFiles = largeFiles.map { file in
+        largeFiles = largeFiles.map { file -> Engine.LargeFile in
             var copy = file
             if NeverDelete.protects(rules, file.path) { copy.protected = true }
             return copy
@@ -467,4 +467,3 @@ final class ToolsModel: ObservableObject {
         }
     }
 }
-
