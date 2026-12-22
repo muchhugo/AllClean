@@ -1,23 +1,20 @@
 import Foundation
 
-/// The toast after a cleanup. When things went to the Trash, it offers two buttons: empty from
-/// the Trash only what this cleanup moved there, or put it all back. The engine keeps the list
+/// The buttons on the toast after a cleanup, when things went to the Trash: empty from the
+/// Trash only what this cleanup moved there, or put it all back. The engine keeps the list
 /// for the session and never touches anything else in the Trash.
 @MainActor
 enum CleanupToast {
-    static func show(_ message: String, receipt: Engine.Receipt?, freed: Int64) {
-        guard let receipt, receipt.count > 0 else {
-            AppModel.shared.toast = message
-            return
-        }
-        AppModel.shared.showToast(message, actions: [
+    static func actions(for receipt: Engine.Receipt?, freed: Int64) -> [AppModel.ToastAction] {
+        guard let receipt, receipt.count > 0 else { return [] }
+        return [
             AppModel.ToastAction(title: tr("Esvaziar da Lixeira", "Empty from Trash", "Vaciar de la Papelera")) {
                 CleanupToast.emptyFromTrash(receipt, freed: freed)
             },
             AppModel.ToastAction(title: tr("Desfazer", "Undo", "Deshacer")) {
                 CleanupToast.putBack(receipt)
             },
-        ])
+        ]
     }
 
     private static func emptyFromTrash(_ receipt: Engine.Receipt, freed: Int64) {

@@ -110,8 +110,10 @@ pub fn clean(
 /// Deletes a file or folder for good, as much of it as the system lets go. Files that are
 /// open or locked stay, and so do the folders holding them. Links are removed, never followed,
 /// and another disk mounted inside is never entered: it stays, and so does the folder.
+/// When something stays, the error is the first one a file gave, which says why.
 pub fn remove_what_can_go(path: &Path) -> io::Result<()> {
     let device = fsutil::device_of_path(path);
+    let mut first_error = None;
     for entry in walkdir::WalkDir::new(path)
         .follow_links(false)
         .follow_root_links(false)
@@ -123,12 +125,12 @@ pub fn remove_what_can_go(path: &Path) -> io::Result<()> {
         let p = entry.path();
         if entry.file_type().is_dir() {
             let _ = std::fs::remove_dir(p);
-        } else {
-            let _ = remove_file_or_link(p);
+        } else if let Err(error) = remove_file_or_link(p) {
+            first_error.get_or_insert(error);
         }
     }
     if fsutil::exists(path) {
-        Err(io::Error::other("some files are in use"))
+        Err(first_error.unwrap_or_else(|| io::Error::other("some files are in use")))
     } else {
         Ok(())
     }

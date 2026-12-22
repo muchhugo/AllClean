@@ -187,6 +187,30 @@ pub struct TrashResult {
     /// later in this session. Absent when deleting for good, or when nothing went.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt: Option<crate::receipts::Receipt>,
+    /// Why each path in `failed` or `refused` stayed, when the engine can tell. Missing
+    /// from older engines, and a path without an entry has no known reason.
+    #[serde(default)]
+    pub reasons: BTreeMap<String, FailReason>,
+}
+
+/// Why an item a cleanup asked for stayed where it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FailReason {
+    /// Another program has it open or locked.
+    InUse,
+    /// The system did not let AllClean remove it.
+    NoPermission,
+    /// It is in "never delete", or holds something that is.
+    Protected,
+    /// It is outside the places AllClean cleans.
+    OutsidePlaces,
+    /// A worktree that got work since the scan, or that git keeps locked.
+    WorktreeChanged,
+    /// The copy to keep is gone or changed, so this one stays.
+    KeptCopyGone,
+    /// The system refused it for another reason.
+    Other,
 }
 
 impl TrashResult {

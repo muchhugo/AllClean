@@ -29,6 +29,10 @@ final class AppModel: ObservableObject {
     }
     /// Buttons on the toast, like Undo.
     @Published private(set) var toastActions: [ToastAction] = []
+    /// What the last cleanup left where it was, and why, for the toast's "Ver detalhes".
+    @Published private(set) var cleanupFailures: [CleanupFailure] = []
+    /// The list of `cleanupFailures` is open.
+    @Published var showingCleanupFailures = false
     @Published var hasFullDiskAccess = true
     @Published var scanFailed = false
     /// When the running scan started, for the elapsed time on the overview.
@@ -50,6 +54,24 @@ final class AppModel: ObservableObject {
     func showToast(_ text: String, actions: [ToastAction]) {
         toast = text
         toastActions = actions
+    }
+
+    /// The toast after any removal. When something stayed, it offers "Ver detalhes", which
+    /// lists each item that stayed and why. When things went to the Trash and `freed` is
+    /// known, it also offers to empty just those from the Trash, or to put them back.
+    func showCleanupToast(_ text: String, result: Engine.TrashResult, freed: Int64? = nil) {
+        var actions: [ToastAction] = []
+        let failures = result.failures
+        if !failures.isEmpty {
+            cleanupFailures = failures
+            actions.append(ToastAction(title: tr("Ver detalhes", "See details", "Ver detalles")) {
+                AppModel.shared.showingCleanupFailures = true
+            })
+        }
+        if let freed {
+            actions += CleanupToast.actions(for: result.receipt, freed: freed)
+        }
+        showToast(text, actions: actions)
     }
 
     /// Runs one of the toast's buttons and closes the toast.
@@ -75,6 +97,20 @@ final class AppModel: ObservableObject {
     }
 
     var safeCaches: [FoundItem] { items.filter { $0.isSafeCache } }
+
+    /// Every ticked item in every cleanup category. The review groups (large files,
+    /// duplicates, apps and branches) have their own lists and never join it.
+    var chosenItems: [FoundItem] { items.filter { selected.contains($0.id) } }
+
+    /// What `chosenItems` takes by category, in the sidebar's order, for the overview's
+    /// question. Categories with nothing ticked are left out.
+    var chosenByCategory: [(category: CleanCategory, count: Int, size: Int64)] {
+        CleanCategory.allCases.compactMap { category in
+            let chosen = items(in: category).filter { selected.contains($0.id) }
+            guard !chosen.isEmpty else { return nil }
+            return (category: category, count: chosen.count, size: chosen.reduce(Int64(0)) { $0 + $1.size })
+        }
+    }
 
     func isSelected(_ item: FoundItem) -> Bool { selected.contains(item.id) }
 
@@ -273,7 +309,7 @@ final class AppModel: ObservableObject {
 
         let message = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
                                           changed: done.count, missing: result.missing?.count ?? 0)
-        CleanupToast.show(message, receipt: result.receipt, freed: freed)
+        showCleanupToast(message, result: result, freed: freed)
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"), message)
         // Old Downloads may also be large files or copies, and app caches count in the app
         // suggestions, so every page drops what went and the apps are measured again.
@@ -401,11 +437,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The badge shows the same total as the overview, review groups included.
+    /// The badge shows only what cleaning takes. Large files, duplicates and apps to review
+    /// are the person's own things, so a figure that held them would read as junk.
     func updateDockBadge() {
-        let freeable = FreeableSpace.current.total
-        let show = SettingsStore.shared.showDockBadge && freeable > 0
-        NSApp?.dockTile.badgeLabel = show ? Fmt.short(freeable) : nil
+        let cleanup = total
+        let show = SettingsStore.shared.showDockBadge && cleanup > 0
+        NSApp?.dockTile.badgeLabel = show ? Fmt.short(cleanup) : nil
     }
 }
 

@@ -318,10 +318,11 @@ final class ToolsModel: ObservableObject {
                 let model = ToolsModel.shared
                 let done = Set(result.done)
                 let freed = chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-                CleanupToast.show(Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
-                                                      permanent: permanent, changed: done.count,
-                                                      missing: result.missing?.count ?? 0),
-                                  receipt: result.receipt, freed: freed)
+                AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed,
+                                                                     notMoved: Removal.notRemoved(result),
+                                                                     permanent: permanent, changed: done.count,
+                                                                     missing: result.missing?.count ?? 0),
+                                                 result: result, freed: freed)
                 model.clearing = nil
                 let gone = done.union(result.missing ?? [])
                 let sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
@@ -399,10 +400,11 @@ final class ToolsModel: ObservableObject {
                 let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
                 let gone = done.union(result.missing ?? [])
                 model.removingLargeFiles = false
-                CleanupToast.show(Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
-                                                      permanent: permanent, changed: done.count,
-                                                      missing: result.missing?.count ?? 0),
-                                  receipt: result.receipt, freed: freed)
+                AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed,
+                                                                     notMoved: Removal.notRemoved(result),
+                                                                     permanent: permanent, changed: done.count,
+                                                                     missing: result.missing?.count ?? 0),
+                                                 result: result, freed: freed)
                 let sizes = RemovedPaths.sizes(of: movable, in: gone, path: { $0.path }, size: { $0.size })
                 RemovedPaths.announce(gone, sizes: sizes)
             }
@@ -423,13 +425,14 @@ final class ToolsModel: ObservableObject {
         lastOpened = dates
     }
 
-    /// Takes the large files a full analysis found in the home folder, of any age. The pickers
-    /// follow, so they say what the list shows. A search the page started itself wins.
-    func adoptScannedLargeFiles(_ items: [Engine.LargeFile]) {
+    /// Takes the large files a full analysis found, of any age, on the disk the page had
+    /// chosen. The age picker follows, so it says what the list shows. A search the page
+    /// started itself wins.
+    func adoptScannedLargeFiles(_ items: [Engine.LargeFile], searched place: String) {
         guard largeFilesPhase != .loading, !removingLargeFiles else { return }
         largeFiles = items
-        largeFilesPlace = DiskChoice.home
-        largeFilesSearchedPlace = DiskChoice.home
+        // The disk chosen on the page stays chosen: the scan looked there.
+        largeFilesSearchedPlace = place
         largeFilesMinAgeDays = 0
         largeFilesPhase = .loaded
     }

@@ -215,7 +215,7 @@ final class BranchesModel: ObservableObject {
         if let missing = result.missing, !missing.isEmpty {
             message += " " + Removal.missingMessage(missing.count)
         }
-        AppModel.shared.toast = message
+        AppModel.shared.showCleanupToast(message, result: result)
         // Clean worktrees are cleanup items too (Developer), so every page drops them.
         RemovedPaths.announce(gone)
         // Branches that were checked out in those worktrees may be free to delete now.

@@ -278,9 +278,9 @@ impl Root {
             )
         } else {
             tr(
-                "Ao iniciar com o computador, o AllClean fica só na bandeja até você abrir. O ícone mostra quanto dá para liberar.",
-                "When it starts with the computer, AllClean waits in the tray until you open it. The icon shows how much you can free.",
-                "Al iniciar con el equipo, AllClean espera en la bandeja hasta que lo abras. El icono muestra cuánto puedes liberar.",
+                "Ao iniciar com o computador, o AllClean fica só na bandeja até você abrir. O ícone mostra quanto dá para limpar.",
+                "When it starts with the computer, AllClean waits in the tray until you open it. The icon shows how much there is to clean up.",
+                "Al iniciar con el equipo, AllClean espera en la bandeja hasta que lo abras. El icono muestra cuánto hay para limpiar.",
             )
         };
         div()

@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use allclean_engine::{
-    Category, Item, ScanRequest, TrashRequest, TrashTarget, Volume, move_to_trash, scan_cancellable,
+    Category, Item, ScanRequest, TrashRequest, TrashResult, TrashTarget, Volume, move_to_trash,
+    scan_cancellable,
 };
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, ScrollHandle, Subscription,
@@ -30,6 +31,7 @@ use crate::tools::branches::{self, Branches};
 use crate::tools::deep_scan::DeepScan;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
+use crate::tools::failures::{self, Failure};
 use crate::tools::large_files::LargeFiles;
 use crate::tools::receipt::CleanupReceipt;
 use crate::tools::startup::Startup;
@@ -47,9 +49,6 @@ pub const CATEGORIES: [Category; 6] = [
     Category::OldFiles,
 ];
 
-const TOAST_SECONDS: u64 = 5;
-/// A toast with buttons waits longer, so there's time to reach them.
-const TOAST_WITH_BUTTONS_SECONDS: u64 = 12;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// A check that failed (no network, GitHub busy) is tried again sooner.
 const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
@@ -103,6 +102,10 @@ pub enum Confirm {
     Worktrees,
     DeleteBranches,
     PermanentMode,
+    /// Everything ticked in every cleanup category, from the overview.
+    AllChosen,
+    /// Shown once, the first time the window closes while the tray icon keeps AllClean running.
+    TrayNotice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -195,6 +198,12 @@ pub struct Root {
     /// What the cleanup behind the toast moved to the Trash, while its buttons can still
     /// empty it from the Trash or put it back.
     pub toast_receipt: Option<CleanupReceipt>,
+    /// The toast offers "See details", the list of what the last cleanup left.
+    pub toast_details: bool,
+    /// What the last cleanup left where it was, and why.
+    pub failures: Vec<Failure>,
+    /// The list of `failures` is open.
+    pub showing_failures: bool,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
     /// This desktop can show a tray icon at all.
@@ -307,6 +316,9 @@ impl Root {
             toast: None,
             toast_id: 0,
             toast_receipt: None,
+            toast_details: false,
+            failures: Vec::new(),
+            showing_failures: false,
             disk: None,
             tray: None,
             tray_supported: tray::available(),
@@ -366,6 +378,12 @@ impl Root {
             })
             .cloned()
             .collect()
+    }
+
+    /// Everything ticked in the cleanup categories, by category, for the overview's
+    /// "review and clean" and its question.
+    pub fn chosen_by_category(&self) -> Vec<(Category, usize, u64)> {
+        crate::tools::freeable::chosen_by_category(&self.items, &self.selected)
     }
 
     pub fn chosen_in(&self, category: Category) -> (usize, u64) {
@@ -633,7 +651,10 @@ impl Root {
     /// Tab and Shift+Tab. With a question on screen they only move between its two
     /// buttons, so the keyboard never reaches the page behind it.
     pub fn move_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm.is_some() {
+        if self.showing_failures {
+            // The list has one button: the keyboard stays on it.
+            window.focus(&self.dialog_focus, cx);
+        } else if self.confirm.is_some() {
             let next = if self.dialog_focus.is_focused(window) {
                 &self.dialog_accept
             } else {
@@ -661,9 +682,11 @@ impl Root {
         window.focus(&self.focus, cx);
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
+            Confirm::TrayNotice => window.remove_window(),
             Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
             Confirm::DeleteBranches => self.delete_chosen_branches(cx),
             Confirm::Items
+            | Confirm::AllChosen
             | Confirm::LargeFiles
             | Confirm::DiskMap
             | Confirm::Duplicates
@@ -678,19 +701,29 @@ impl Root {
                 Page::Category(category) => self.category_plan(category),
                 _ => CleanPlan::default(),
             },
+            Confirm::AllChosen => self.items_plan(
+                self.items
+                    .iter()
+                    .filter(|i| !i.read_only && self.selected.contains(&i.path)),
+            ),
             Confirm::LargeFiles => self.large.plan(),
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
             Confirm::Worktrees => self.branches.plan(),
-            Confirm::EmptyTrashes | Confirm::DeleteBranches | Confirm::PermanentMode => {
-                CleanPlan::default()
-            }
+            Confirm::EmptyTrashes
+            | Confirm::DeleteBranches
+            | Confirm::PermanentMode
+            | Confirm::TrayNotice => CleanPlan::default(),
         }
     }
 
     fn category_plan(&self, category: Category) -> CleanPlan {
-        let targets = self
-            .chosen_items(category)
+        self.items_plan(self.chosen_items(category))
+    }
+
+    /// What cleaning `items` would remove, each as a target with its size.
+    fn items_plan<'a>(&self, items: impl Iterator<Item = &'a Item>) -> CleanPlan {
+        let targets = items
             .map(|i| {
                 let target = TrashTarget {
                     path: i.path.clone(),
@@ -761,11 +794,7 @@ impl Root {
                         result.missing.len(),
                     )
                 };
-                let receipt = result.receipt.map(|receipt| CleanupReceipt {
-                    receipt,
-                    bytes: freed,
-                });
-                this.show_toast_with_receipt(message, receipt, cx);
+                this.show_cleanup_toast(message, &result, freed, cx);
                 if confirm == Confirm::Worktrees {
                     // A branch that was checked out there may be free to delete now.
                     this.load_branches(cx);
@@ -1068,6 +1097,21 @@ impl Root {
         self.tray.is_some()
     }
 
+    /// Asked by the window before it closes. With the tray icon on, the first close says once
+    /// that AllClean keeps running there, and the window closes from that notice. Every
+    /// other close goes ahead.
+    pub fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.tray_running() || !self.settings.take_tray_notice() {
+            return true;
+        }
+        self.settings.save();
+        self.showing_failures = false;
+        self.confirm = Some(Confirm::TrayNotice);
+        window.focus(&self.dialog_accept, cx);
+        cx.notify();
+        false
+    }
+
     pub fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {
         self.settings.check_for_updates = !self.settings.check_for_updates;
         self.settings.save();
@@ -1193,9 +1237,9 @@ impl Root {
         .detach();
     }
 
-    /// The same total as the overview, scan groups included, or the last one saved.
+    /// What cleaning would take now, without the scan groups, or the last one saved.
     fn tray_summary(&self) -> Option<String> {
-        let current = (!self.never_scanned()).then(|| self.freeable().total());
+        let current = (!self.never_scanned()).then(|| self.freeable().tray());
         tray::summary(current, self.settings.last_scan)
     }
 
@@ -1221,7 +1265,7 @@ impl Root {
             return;
         };
         let summary = ScanSummary {
-            total: self.freeable().total(),
+            total: self.freeable().tray(),
             scanned_at: scanned
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -1237,34 +1281,49 @@ impl Root {
     }
 
     pub fn show_toast(&mut self, message: String, cx: &mut Context<Self>) {
-        self.show_toast_with_receipt(message, None, cx);
+        self.put_toast(message, false, None, cx);
     }
 
-    /// A toast that, with a receipt, offers to empty from the Trash what the cleanup moved
-    /// there, or to put it back. It stays longer, so there's time to reach the buttons.
-    pub fn show_toast_with_receipt(
+    /// The toast after a cleanup. When something stayed, it offers "See details", which
+    /// lists each item that stayed and why. When things went to the Trash, it offers to
+    /// empty from the Trash just those, or to put them back.
+    fn show_cleanup_toast(
         &mut self,
         message: String,
+        result: &TrashResult,
+        freed: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.failures = failures::of(result);
+        let details = !self.failures.is_empty();
+        let receipt = result.receipt.clone().map(|receipt| CleanupReceipt {
+            receipt,
+            bytes: freed,
+        });
+        self.put_toast(message, details, receipt, cx);
+    }
+
+    fn put_toast(
+        &mut self,
+        message: String,
+        details: bool,
         receipt: Option<CleanupReceipt>,
         cx: &mut Context<Self>,
     ) {
         self.toast_id += 1;
         let id = self.toast_id;
+        let buttons = usize::from(details) + if receipt.is_some() { 2 } else { 0 };
+        let time = failures::toast_time(&message, buttons);
         self.toast = Some(message);
-        let seconds = if receipt.is_some() {
-            TOAST_WITH_BUTTONS_SECONDS
-        } else {
-            TOAST_SECONDS
-        };
+        self.toast_details = details;
         self.toast_receipt = receipt;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(seconds))
-                .await;
+            cx.background_executor().timer(time).await;
             this.update(cx, |this, cx| {
                 if this.toast_id == id {
                     this.toast = None;
+                    this.toast_details = false;
                     this.toast_receipt = None;
                     cx.notify();
                 }
@@ -1272,6 +1331,22 @@ impl Root {
             .ok();
         })
         .detach();
+    }
+
+    /// Opens the list of what the last cleanup left, from the toast's button.
+    pub fn open_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toast = None;
+        self.toast_details = false;
+        self.toast_receipt = None;
+        self.showing_failures = true;
+        window.focus(&self.dialog_focus, cx);
+        cx.notify();
+    }
+
+    pub fn close_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.showing_failures = false;
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// Runs `work` on its own thread. `progress` gets the latest line now and then;

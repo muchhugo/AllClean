@@ -6,7 +6,7 @@ use crate::catalog::{self, Roots};
 use crate::fsutil;
 use crate::git;
 use crate::guard::Guard;
-use crate::model::{TrashRequest, TrashResult, TrashTarget};
+use crate::model::{FailReason, TrashRequest, TrashResult, TrashTarget};
 use crate::options::Exclusions;
 use crate::receipts::{Bin, Recorder, SystemBin};
 use crate::sweep;
@@ -104,10 +104,73 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
     move_with(request, &system_trash, &SystemBin)
 }
 
+/// Turns what the Trash said into an I/O error whose kind keeps the cause, so the reason
+/// an item stayed can be told.
+fn trash_error(error: trash::Error) -> io::Error {
+    match error {
+        trash::Error::Os { code, description } if cfg!(windows) => {
+            io::Error::new(windows_error_kind(code as u32), description)
+        }
+        trash::Error::CouldNotAccess { target } => {
+            io::Error::new(io::ErrorKind::PermissionDenied, target)
+        }
+        // The Mac's NSFileManager: "you don't have permission" is Cocoa error 513 or 257.
+        trash::Error::Unknown { description }
+            if description.contains("Code=513") || description.contains("Code=257") =>
+        {
+            io::Error::new(io::ErrorKind::PermissionDenied, description)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        trash::Error::FileSystem { source, .. } => source,
+        other => io::Error::other(other.to_string()),
+    }
+}
+
+/// What a Windows error code from the Recycle Bin means for the person: a file another
+/// program holds, a place they may not change, or something else.
+fn windows_error_kind(code: u32) -> io::ErrorKind {
+    const ACCESS_DENIED: u32 = 0x8007_0005;
+    const SHARING_VIOLATION: u32 = 0x8007_0020;
+    const LOCK_VIOLATION: u32 = 0x8007_0021;
+    const COPY_REQUIRES_ELEVATION: u32 = 0x8027_0002;
+    const COPY_ACCESS_DENIED_SRC: u32 = 0x8027_0021;
+    const COPY_SHARING_VIOLATION_SRC: u32 = 0x8027_0027;
+    match code {
+        SHARING_VIOLATION | LOCK_VIOLATION | COPY_SHARING_VIOLATION_SRC => {
+            io::ErrorKind::ResourceBusy
+        }
+        ACCESS_DENIED | COPY_ACCESS_DENIED_SRC | COPY_REQUIRES_ELEVATION => {
+            io::ErrorKind::PermissionDenied
+        }
+        _ => io::ErrorKind::Other,
+    }
+}
+
+/// Why a removal the system refused failed, as the person should hear it.
+fn failure_reason(error: &io::Error) -> FailReason {
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION, from deleting for good on Windows.
+    let windows_in_use = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => FailReason::NoPermission,
+        io::ErrorKind::ResourceBusy | io::ErrorKind::ExecutableFileBusy => FailReason::InUse,
+        _ if windows_in_use => FailReason::InUse,
+        _ => FailReason::Other,
+    }
+}
+
+/// Why the guard keeps `path`: protected by "never delete", or outside the cleanable places.
+fn refusal_reason(guard: &Guard, path: &Path) -> FailReason {
+    if guard.is_protected(path) {
+        FailReason::Protected
+    } else {
+        FailReason::OutsidePlaces
+    }
+}
+
 /// Moves `path` to this computer's Trash. Gives back where it went when the system says.
 #[cfg(not(target_os = "macos"))]
 fn system_trash(path: &Path) -> io::Result<Option<PathBuf>> {
-    context().delete(path).map_err(io::Error::other)?;
+    context().delete(path).map_err(trash_error)?;
     Ok(None)
 }
 
@@ -121,14 +184,18 @@ fn system_trash(path: &Path) -> io::Result<Option<PathBuf>> {
     };
     let Some(text) = full.to_str() else {
         // Not UTF-8: moved the usual way, without knowing where it went.
-        context().delete(path).map_err(io::Error::other)?;
+        context().delete(path).map_err(trash_error)?;
         return Ok(None);
     };
     let url = NSURL::fileURLWithPath(&NSString::from_str(text));
     let mut landed = None;
     NSFileManager::defaultManager()
         .trashItemAtURL_resultingItemURL_error(&url, Some(&mut landed))
-        .map_err(|e| io::Error::other(e.to_string()))?;
+        .map_err(|e| {
+            trash_error(trash::Error::Unknown {
+                description: e.to_string(),
+            })
+        })?;
     Ok(landed
         .and_then(|url| url.path())
         .map(|p| PathBuf::from(p.to_string())))
@@ -157,7 +224,7 @@ fn move_with(
         // and entries in use or not ours are skipped without making the clean fail.
         if let Some(place) = catalog::swept_place(&swept, path) {
             if guard.is_protected(path) {
-                result.refused.push(item.path.clone());
+                refuse(&mut result, item, FailReason::Protected);
                 continue;
             }
             if is_missing(path) {
@@ -181,8 +248,12 @@ fn move_with(
             result.done.push(item.path.clone());
             continue;
         }
-        if !guard.allows(path) || guard.holds_protected(path) {
-            result.refused.push(item.path.clone());
+        if !guard.allows(path) {
+            refuse(&mut result, item, refusal_reason(&guard, path));
+            continue;
+        }
+        if guard.holds_protected(path) {
+            refuse(&mut result, item, FailReason::Protected);
             continue;
         }
         if is_missing(path) {
@@ -191,22 +262,29 @@ fn move_with(
             repos.extend(item.git_repo.as_deref().map(PathBuf::from));
             continue;
         }
-        if !worktree_may_go(item) || !kept_copy_is_there(item) {
-            result.refused.push(item.path.clone());
+        if !worktree_may_go(item) {
+            refuse(&mut result, item, FailReason::WorktreeChanged);
+            continue;
+        }
+        if !kept_copy_is_there(item) {
+            refuse(&mut result, item, FailReason::KeptCopyGone);
             continue;
         }
         let removed = if request.permanent {
-            delete_for_good(path).is_ok()
+            delete_for_good(path)
         } else {
-            to_trash(path).is_ok()
+            to_trash(path)
         };
-        if removed {
-            result.done.push(item.path.clone());
-        } else if is_missing(path) {
-            result.missing.push(item.path.clone());
-        } else {
-            result.failed.push(item.path.clone());
-            continue;
+        match removed {
+            Ok(()) => result.done.push(item.path.clone()),
+            Err(_) if is_missing(path) => result.missing.push(item.path.clone()),
+            Err(error) => {
+                result.failed.push(item.path.clone());
+                result
+                    .reasons
+                    .insert(item.path.clone(), failure_reason(&error));
+                continue;
+            }
         }
         if request.permanent {
             repos.extend(item.git_repo.as_deref().map(PathBuf::from));
@@ -219,6 +297,12 @@ fn move_with(
         result.receipt = recorder.finish();
     }
     result
+}
+
+/// Leaves `item` where it is, saying why.
+fn refuse(result: &mut TrashResult, item: &TrashTarget, reason: FailReason) {
+    result.refused.push(item.path.clone());
+    result.reasons.insert(item.path.clone(), reason);
 }
 
 #[cfg(test)]
@@ -795,5 +879,107 @@ mod tests {
         let res = move_to_trash(&req);
         assert!(res.done.is_empty());
         assert_eq!(res.refused.len(), 2);
+    }
+
+    /// A home folder of its own with one cache folder in it, a cleanable place.
+    fn home_with_cache(name: &str) -> (PathBuf, PathBuf, TrashRequest) {
+        let home = std::env::temp_dir().join(format!("allclean-{name}-{}", std::process::id()));
+        let cache = home.join("Library/Caches/com.example.reason");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("blob.bin"), b"x").unwrap();
+        let request = TrashRequest {
+            items: vec![TrashTarget {
+                path: cache.to_string_lossy().into_owned(),
+                ..TrashTarget::default()
+            }],
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        (home, cache, request)
+    }
+
+    #[test]
+    fn a_failed_move_says_why() {
+        let (home, cache, request) = home_with_cache("reason-failed");
+        let key = cache.to_string_lossy().into_owned();
+        let bin = crate::receipts::tests::FakeBin::new(&home.join("bin"));
+        for (kind, reason) in [
+            (io::ErrorKind::ResourceBusy, FailReason::InUse),
+            (io::ErrorKind::PermissionDenied, FailReason::NoPermission),
+            (io::ErrorKind::Other, FailReason::Other),
+        ] {
+            let res = move_with(&request, &|_| Err(io::Error::from(kind)), &bin);
+            assert_eq!(res.failed, vec![key.clone()]);
+            assert_eq!(res.reasons.get(&key), Some(&reason), "{kind:?}");
+        }
+        assert!(cache.exists());
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_refused_item_says_why() {
+        let (home, cache, request) = home_with_cache("reason-refused");
+        let key = |p: &Path| p.to_string_lossy().into_owned();
+        let outside = home.join("Library/Keychains/keep.db");
+        std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
+        std::fs::write(&outside, b"keep").unwrap();
+        let copy = cache.join("copy.bin");
+        std::fs::write(&copy, b"x").unwrap();
+        let protected = TrashRequest {
+            rules: vec![crate::model::Rule {
+                kind: crate::model::RuleKind::Path,
+                value: key(&cache),
+                note: String::new(),
+            }],
+            ..request.clone()
+        };
+        let reason = |request: &TrashRequest, path: &Path| {
+            move_to_trash(request).reasons.get(&key(path)).copied()
+        };
+        assert_eq!(reason(&protected, &cache), Some(FailReason::Protected));
+        let elsewhere = TrashRequest {
+            items: vec![TrashTarget {
+                path: key(&outside),
+                ..TrashTarget::default()
+            }],
+            ..request.clone()
+        };
+        assert_eq!(
+            reason(&elsewhere, &outside),
+            Some(FailReason::OutsidePlaces)
+        );
+        let orphan_copy = TrashRequest {
+            items: vec![TrashTarget {
+                path: key(&copy),
+                duplicate_of: Some(key(&cache.join("gone.bin"))),
+                ..TrashTarget::default()
+            }],
+            ..request.clone()
+        };
+        assert_eq!(reason(&orphan_copy, &copy), Some(FailReason::KeptCopyGone));
+        assert!(cache.exists() && outside.exists() && copy.exists());
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn windows_codes_read_as_in_use_or_no_permission() {
+        assert_eq!(windows_error_kind(0x8007_0020), io::ErrorKind::ResourceBusy);
+        assert_eq!(windows_error_kind(0x8027_0027), io::ErrorKind::ResourceBusy);
+        assert_eq!(
+            windows_error_kind(0x8007_0005),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(windows_error_kind(0x8027_0001), io::ErrorKind::Other);
+    }
+
+    #[test]
+    fn reasons_travel_as_words_and_older_results_still_read() {
+        let mut result = TrashResult::default();
+        result.reasons.insert("/x".into(), FailReason::NoPermission);
+        let wire = serde_json::to_value(&result).unwrap();
+        assert_eq!(wire["reasons"]["/x"], "noPermission");
+        let older: TrashResult = serde_json::from_str(r#"{"done":[],"failed":["/x"]}"#).unwrap();
+        assert!(older.reasons.is_empty());
     }
 }

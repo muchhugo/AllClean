@@ -104,6 +104,14 @@ enum Engine {
         /// What went to the Trash, to empty just that from the Trash or put it back later.
         /// Absent when deleting for good, when nothing went, and from older engines.
         var receipt: Receipt?
+        /// Why each path in `failed` or `refused` stayed, as the engine's codes ("inUse",
+        /// "noPermission", …). Missing from older engines.
+        var reasons: [String: String]?
+
+        /// Every path that stayed, in the order the engine reported them, with its reason.
+        var failures: [CleanupFailure] {
+            (failed + (refused ?? [])).map { CleanupFailure(path: $0, reason: reasons?[$0]) }
+        }
     }
 
     /// One cleanup's items in the Trash. Only the engine knows which items they are.
