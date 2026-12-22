@@ -5,7 +5,7 @@ use allclean_engine::Category;
 use allclean_engine::trashes::{TrashBin, TrashKind};
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
 
-use crate::app::{Confirm, Phase, Root};
+use crate::app::{Confirm, Phase, Root, trash_bins_title, trash_name_en, trash_name_es};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
 use crate::ui::category::{BAR_ROOM, ROW_HEIGHT, SIZE_COLUMN, floating_bar};
@@ -23,11 +23,17 @@ impl Root {
                 kit::page_header(
                     Icon::Recycle,
                     tint,
-                    tr("Lixeiras", "Trash bins", "Papeleras"),
+                    trash_bins_title(),
                     tr(
                         "A Lixeira de cada disco e o que ainda ocupa espaço nela.",
-                        "The trash of each disk and the space it still takes.",
-                        "La papelera de cada disco y el espacio que todavía ocupa.",
+                        &format!(
+                            "The {} of each disk and the space it still takes.",
+                            trash_name_en()
+                        ),
+                        &format!(
+                            "La {} de cada disco y el espacio que todavía ocupa.",
+                            trash_name_es().to_lowercase()
+                        ),
                     ),
                     theme,
                 )

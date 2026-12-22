@@ -28,7 +28,7 @@ use gpui::{
 
 use crate::app::{
     CATEGORIES, Page, Phase, Root, SettingsTab, category_icon, category_title, group_icon,
-    group_page,
+    group_page, startup_title, trash_bins_title,
 };
 use crate::i18n::{self, tr};
 use crate::settings::ScanGroup;
@@ -225,7 +225,7 @@ impl Root {
                 "nav-trashes",
                 Page::Trashes,
                 Icon::Recycle,
-                tr("Lixeiras", "Trash bins", "Papeleras"),
+                trash_bins_title(),
                 self.trashes.total(),
                 theme,
                 cx,
@@ -234,7 +234,7 @@ impl Root {
                 "nav-startup",
                 Page::Startup,
                 Icon::Power,
-                tr("Itens de login", "Login items", "Elementos de inicio"),
+                startup_title(),
                 0,
                 theme,
                 cx,

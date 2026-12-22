@@ -1235,21 +1235,35 @@ pub fn clean_message(
     };
     if left > 0 {
         message.push(' ');
-        message.push_str(&if permanent {
-            tr(
-                &format!("{left} itens não puderam ser apagados."),
-                &format!("{left} items couldn't be deleted."),
-                &format!("{left} elementos no se pudieron borrar."),
-            )
-        } else {
-            tr(
-                &format!("{left} itens não puderam ser movidos."),
-                &format!("{left} items couldn't be moved."),
-                &format!("{left} elementos no se pudieron mover."),
-            )
-        });
+        message.push_str(&not_cleaned(left, permanent));
     }
     with_missing(message, missing)
+}
+
+/// "1 item não pôde ser movido." / "3 itens não puderam ser movidos.", in every language.
+fn not_cleaned(left: usize, permanent: bool) -> String {
+    match (left == 1, permanent) {
+        (true, true) => tr(
+            "1 item não pôde ser apagado.",
+            "1 item couldn't be deleted.",
+            "1 elemento no se pudo borrar.",
+        ),
+        (true, false) => tr(
+            "1 item não pôde ser movido.",
+            "1 item couldn't be moved.",
+            "1 elemento no se pudo mover.",
+        ),
+        (false, true) => tr(
+            &format!("{left} itens não puderam ser apagados."),
+            &format!("{left} items couldn't be deleted."),
+            &format!("{left} elementos no se pudieron borrar."),
+        ),
+        (false, false) => tr(
+            &format!("{left} itens não puderam ser movidos."),
+            &format!("{left} items couldn't be moved."),
+            &format!("{left} elementos no se pudieron mover."),
+        ),
+    }
 }
 
 fn with_missing(mut message: String, missing: usize) -> String {
@@ -1287,6 +1301,24 @@ pub fn trash_name_es() -> &'static str {
     } else {
         "Papelera"
     }
+}
+
+/// The title of the page that lists every trash: "Recycle Bins" on Windows.
+pub fn trash_bins_title() -> String {
+    if cfg!(windows) {
+        tr("Lixeiras", "Recycle Bins", "Papeleras de reciclaje")
+    } else {
+        tr("Lixeiras", "Trash bins", "Papeleras")
+    }
+}
+
+/// What Windows and Linux desktops call the programs that open at sign-in.
+pub fn startup_title() -> String {
+    tr(
+        "Aplicativos de inicialização",
+        "Startup apps",
+        "Aplicaciones de inicio",
+    )
 }
 
 pub fn trash_name() -> String {
@@ -1402,6 +1434,18 @@ mod tests {
         assert!(message.contains('3'), "{message}");
         assert!(!message.contains("2 MB"), "{message}");
         assert!(!message.contains('≈'), "{message}");
+    }
+
+    #[test]
+    fn one_item_left_is_never_counted_in_plural() {
+        // Other tests switch the language, so check the plural in every language.
+        for permanent in [false, true] {
+            let message = clean_message(0, 1, permanent, 0, 0);
+            for plural in ["1 itens", "1 items", "1 elementos"] {
+                assert!(!message.contains(plural), "{message}");
+            }
+            assert!(message.contains('1'), "{message}");
+        }
     }
 
     #[test]
