@@ -1,6 +1,9 @@
+use std::collections::HashSet;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+use crate::file_id;
 
 pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
@@ -70,7 +73,8 @@ pub fn allocated(meta: &Metadata) -> u64 {
     }
 }
 
-/// Total size on disk and the newest change inside. Links are not followed.
+/// Total size on disk and the newest change inside. Links are not followed, and a file
+/// with several names inside (hard links, as pnpm and some package stores make) counts once.
 pub fn measure(target: &Path) -> (u64, Option<SystemTime>) {
     measure_until(target, &|| false)
 }
@@ -87,6 +91,7 @@ pub fn measure_until(target: &Path, stop: &dyn Fn() -> bool) -> (u64, Option<Sys
     }
     let mut total = 0u64;
     let mut newest = top.modified().ok();
+    let mut seen_links = HashSet::new();
     for (index, entry) in walkdir::WalkDir::new(target)
         .min_depth(1)
         .follow_links(false)
@@ -98,7 +103,7 @@ pub fn measure_until(target: &Path, stop: &dyn Fn() -> bool) -> (u64, Option<Sys
             break;
         }
         let Ok(meta) = entry.metadata() else { continue };
-        if meta.is_file() {
+        if meta.is_file() && first_name(&meta, &mut seen_links) {
             total += allocated(&meta);
         }
         if let Ok(m) = meta.modified()
@@ -108,6 +113,11 @@ pub fn measure_until(target: &Path, stop: &dyn Fn() -> bool) -> (u64, Option<Sys
         }
     }
     (total, newest)
+}
+
+/// False for another name of a file already counted (a hard link to it).
+fn first_name(meta: &Metadata, seen: &mut HashSet<(u64, u64)>) -> bool {
+    file_id::hard_link_key(meta).is_none_or(|key| seen.insert(key))
 }
 
 pub fn days_since(date: Option<SystemTime>, now: SystemTime) -> i64 {
@@ -165,6 +175,24 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn hard_links_inside_count_once() {
+        let dir =
+            std::env::temp_dir().join(format!("allclean-measure-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("store")).unwrap();
+        fs::write(dir.join("store/blob"), vec![7u8; 64 * 1024]).unwrap();
+        let one = measure(&dir.join("store/blob")).0;
+        // pnpm-style: the same file linked into several projects inside one folder.
+        for name in ["a", "b", "c", "d"] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+            fs::hard_link(dir.join("store/blob"), dir.join(name).join("blob")).unwrap();
+        }
+        assert_eq!(measure(&dir).0, one);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn real_path_keeps_missing_parts_and_plain_windows_form() {

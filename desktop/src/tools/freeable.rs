@@ -9,7 +9,8 @@
 //! itself takes next to no space.
 //!
 //! Still counted twice, as not worth the cost to find: copies that the file system cloned,
-//! which share their blocks on disk, and hard links to the same file.
+//! which share their blocks on disk, and hard links to one file that sit in two different
+//! items (inside one item the engine counts a file once).
 
 use std::collections::HashSet;
 use std::path::Path;

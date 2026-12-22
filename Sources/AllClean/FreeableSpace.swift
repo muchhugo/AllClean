@@ -13,7 +13,8 @@ import Foundation
 /// takes next to no space.
 ///
 /// Still counted twice, as not worth the cost to find: copies that APFS cloned, which share
-/// their blocks on disk, and hard links to the same file.
+/// their blocks on disk, and hard links to one file that sit in two different items (inside
+/// one item the engine counts a file once).
 struct FreeableSpace {
     /// The cleanup categories, as their pages list them. The one-click clean takes only the
     /// safe caches among them.
