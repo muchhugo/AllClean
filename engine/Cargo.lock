@@ -9,6 +9,7 @@ dependencies = [
  "dirs",
  "glob",
  "libc",
+ "objc2-foundation",
  "plist",
  "serde",
  "serde_json",

@@ -338,10 +338,12 @@ enum ToolDate {
 /// How long the toast over the bottom of the window stays, and how VoiceOver hears it.
 enum Toast {
     /// About 15 characters a second, between 4 and 12 seconds. A toast with a button, like Undo,
-    /// stays at least 8 seconds, so there's time to reach it.
-    static func seconds(_ text: String, hasAction: Bool) -> Double {
+    /// stays at least 8 seconds, so there's time to reach it, and one with two buttons or more
+    /// the full 12, so there's time to choose.
+    static func seconds(_ text: String, actions: Int) -> Double {
         let reading = Double(text.count) / 15
-        return min(12, max(hasAction ? 8 : 4, reading))
+        let shortest: Double = actions == 0 ? 4 : actions == 1 ? 8 : 12
+        return min(12, max(shortest, reading))
     }
 
     /// Reads the toast out with VoiceOver, which doesn't notice text that just shows up.

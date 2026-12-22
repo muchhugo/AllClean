@@ -604,6 +604,7 @@ impl Root {
                 )
             },
             permanent,
+            ..Question::default()
         }
     }
 
@@ -629,6 +630,7 @@ impl Root {
                 &format!("Borrar {what}"),
             ),
             permanent: true,
+            ..Question::default()
         }
     }
 }
