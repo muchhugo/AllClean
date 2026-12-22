@@ -22,7 +22,10 @@ final class AppModel: ObservableObject {
     /// A short message over the bottom of the window. Setting it takes away the button of the
     /// message before; `showToast(_:action:)` adds one.
     @Published var toast: String? {
-        didSet { toastAction = nil }
+        didSet {
+            toastAction = nil
+            if let toast { Toast.announce(toast) }
+        }
     }
     /// A button on the toast, like Undo.
     @Published private(set) var toastAction: ToastAction?
@@ -201,9 +204,9 @@ final class AppModel: ObservableObject {
                              "Puedes liberar \(all): \(cleanup) de limpieza y \(review) para revisar."))
         } else {
             Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
-                          tr("Dá para liberar \(Fmt.bytes(total)) em \(items.count) itens.",
-                             "You can free \(Fmt.bytes(total)) in \(items.count) items.",
-                             "Puedes liberar \(Fmt.bytes(total)) en \(items.count) elementos."))
+                          tr("Dá para liberar \(Fmt.bytes(total)) em \(Removal.Noun.items.counted(items.count)).",
+                             "You can free \(Fmt.bytes(total)) in \(Removal.Noun.items.counted(items.count)).",
+                             "Puedes liberar \(Fmt.bytes(total)) en \(Removal.Noun.items.counted(items.count))."))
         }
     }
 

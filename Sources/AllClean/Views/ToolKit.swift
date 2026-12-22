@@ -98,7 +98,7 @@ struct DiskPicker: View {
 enum Removal {
     /// What a page calls the things it removes, in the singular and the plural.
     enum Noun {
-        case files, items, copies, worktrees, caches
+        case files, items, copies, worktrees, caches, groups
 
         func word(_ count: Int) -> String {
             let one = count == 1
@@ -108,8 +108,12 @@ enum Removal {
             case .copies: return one ? tr("cópia", "copy", "copia") : tr("cópias", "copies", "copias")
             case .worktrees: return one ? "worktree" : "worktrees"
             case .caches: return one ? tr("cache", "cache", "caché") : tr("caches", "caches", "cachés")
+            case .groups: return one ? tr("grupo", "group", "grupo") : tr("grupos", "groups", "grupos")
             }
         }
+
+        /// The number and the word, like "1 item" or "3 itens".
+        func counted(_ count: Int) -> String { "\(count) \(word(count))" }
     }
 
     static var isPermanent: Bool { SettingsStore.shared.deleteForGood }
@@ -331,12 +335,27 @@ enum ToolDate {
     }
 }
 
-/// How long the toast over the bottom of the window stays.
+/// How long the toast over the bottom of the window stays, and how VoiceOver hears it.
 enum Toast {
     /// About 15 characters a second, between 4 and 12 seconds. A toast with a button, like Undo,
     /// stays at least 8 seconds, so there's time to reach it.
     static func seconds(_ text: String, hasAction: Bool) -> Double {
         let reading = Double(text.count) / 15
         return min(12, max(hasAction ? 8 : 4, reading))
+    }
+
+    /// Reads the toast out with VoiceOver, which doesn't notice text that just shows up.
+    @MainActor
+    static func announce(_ text: String) {
+        guard let app = NSApp else { return }
+        let element: Any
+        if let window = app.keyWindow ?? app.mainWindow {
+            element = window
+        } else {
+            element = app
+        }
+        NSAccessibility.post(element: element, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 }

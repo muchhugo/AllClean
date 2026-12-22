@@ -192,9 +192,11 @@ struct AppDetailView: View {
                     .padding(.top, Space.xs)
                 } label: {
                     HStack(spacing: Space.s) {
-                        Text(tr("Ver os \(app.leftovers.count) itens que ele guarda",
-                                "See the \(app.leftovers.count) items it keeps",
-                                "Ver los \(app.leftovers.count) elementos que guarda"))
+                        Text(app.leftovers.count == 1
+                             ? tr("Ver o item que ele guarda", "See the item it keeps", "Ver el elemento que guarda")
+                             : tr("Ver os \(app.leftovers.count) itens que ele guarda",
+                                  "See the \(app.leftovers.count) items it keeps",
+                                  "Ver los \(app.leftovers.count) elementos que guarda"))
                             .foregroundStyle(.secondary)
                         Spacer(minLength: Space.s)
                         Text(tr("\(Fmt.bytes(chosen)) marcados", "\(Fmt.bytes(chosen)) ticked",

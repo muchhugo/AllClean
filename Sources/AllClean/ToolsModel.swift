@@ -164,8 +164,11 @@ final class ToolsModel: ObservableObject {
                 model.progressText = ""
                 if let items {
                     Notifier.post(tr("Busca concluída", "Search finished", "Búsqueda terminada"),
-                                  tr("\(items.count) arquivos grandes encontrados.", "\(items.count) large files found.",
-                                     "\(items.count) archivos grandes encontrados."))
+                                  items.count == 1
+                                      ? tr("1 arquivo grande encontrado.", "1 large file found.",
+                                           "1 archivo grande encontrado.")
+                                      : tr("\(items.count) arquivos grandes encontrados.", "\(items.count) large files found.",
+                                           "\(items.count) archivos grandes encontrados."))
                 }
             }
         }

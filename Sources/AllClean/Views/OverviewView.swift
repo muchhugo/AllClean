@@ -228,9 +228,11 @@ struct OverviewView: View {
                       "The \(scan) \(when) found no caches or junk to clean.",
                       "El \(scan) \(when) no encontró cachés ni basura que limpiar.")
         }
-        return tr("\(count) itens em \(kinds) grupos · \(scan) \(when), em \(model.lastScanSeconds) s",
-                  "\(count) items in \(kinds) groups · \(scan) \(when), in \(model.lastScanSeconds) s",
-                  "\(count) elementos en \(kinds) grupos · \(scan) \(when), en \(model.lastScanSeconds) s")
+        let found = Removal.Noun.items.counted(count)
+        let groups = Removal.Noun.groups.counted(kinds)
+        return tr("\(found) em \(groups) · \(scan) \(when), em \(model.lastScanSeconds) s",
+                  "\(found) in \(groups) · \(scan) \(when), in \(model.lastScanSeconds) s",
+                  "\(found) en \(groups) · \(scan) \(when), en \(model.lastScanSeconds) s")
     }
 
     /// A failed scan leaves the last results on screen, so the notice says where they came from.
@@ -635,8 +637,10 @@ struct CategoryRing: View {
         }
         .animation(.easeOut(duration: 0.15), value: lit)
         .accessibilityElement()
-        .accessibilityLabel(Text(tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
-                                    "\(model.items.count) elementos encontrados")))
+        .accessibilityLabel(Text(model.items.count == 1
+                                 ? tr("1 item encontrado", "1 item found", "1 elemento encontrado")
+                                 : tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
+                                      "\(model.items.count) elementos encontrados")))
     }
 
     private static func width(of slice: Slice) -> CGFloat {
