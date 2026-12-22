@@ -1,9 +1,18 @@
 import SwiftUI
 
 enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
-    case system, browsers, ai, orphans, developer, oldFiles
+    case system, browsers, ai, orphans, developer, oldFiles, privacy
 
     var id: String { rawValue }
+
+    /// The categories that hold space to free: the overview's chart and cards, the menu bar and
+    /// the scan animation. Privacy is about what browsers remember, so it isn't one of them.
+    static let spaceCategories: [CleanCategory] = [.system, .browsers, .ai, .orphans, .developer, .oldFiles]
+
+    /// The categories in the sidebar: Privacy only when it is turned on in Settings.
+    static func shown(privacy: Bool) -> [CleanCategory] {
+        privacy ? spaceCategories + [.privacy] : spaceCategories
+    }
 
     var title: String {
         switch self {
@@ -13,6 +22,7 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
         case .orphans: return tr("Apps removidos", "Removed apps", "Apps eliminadas")
         case .developer: return tr("Desenvolvimento", "Developer", "Desarrollo")
         case .oldFiles: return tr("Arquivos antigos", "Old files", "Archivos antiguos")
+        case .privacy: return tr("Privacidade", "Privacy", "Privacidad")
         }
     }
 
@@ -42,6 +52,10 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
             return tr("Instaladores e arquivos grandes esquecidos em Downloads.",
                       "Installers and big forgotten files in Downloads.",
                       "Instaladores y archivos grandes olvidados en Descargas.")
+        case .privacy:
+            return tr("Histórico, cookies e itens recentes. Nada vem marcado, e senhas e favoritos sempre ficam.",
+                      "History, cookies and recent items. Nothing comes ticked, and passwords and bookmarks always stay.",
+                      "Historial, cookies y elementos recientes. Nada viene marcado, y las contraseñas y los marcadores siempre se quedan.")
         }
     }
 
@@ -53,6 +67,7 @@ enum CleanCategory: String, CaseIterable, Identifiable, Codable, Hashable {
         case .orphans: return "app.dashed"
         case .developer: return "hammer"
         case .oldFiles: return "clock.arrow.circlepath"
+        case .privacy: return "eye.slash"
         }
     }
 }
@@ -88,6 +103,11 @@ struct FoundItem: Identifiable, Hashable {
     var appIcon: String? = nil
     /// Why a place is worth a look before it goes, shown in place of its path.
     var note: String? = nil
+    /// Only shown, never ticked or cleaned: a privacy item whose browser is open.
+    var readOnly: Bool = false
+    /// For a privacy item: what cleaning it takes away, said before it goes
+    /// ("You'll be signed out of every site in Google Chrome").
+    var privacyLoss: String? = nil
 
     var displayPath: String { Fmt.tildePath(url.path) }
 }

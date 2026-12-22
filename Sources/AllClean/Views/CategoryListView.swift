@@ -45,6 +45,26 @@ struct CategoryListView: View {
     private var chosenSize: Int64 { chosen.reduce(0) { $0 + $1.size } }
     private var hiddenChosenCount: Int { all.filter { model.isSelected($0) }.count - chosen.count }
 
+    /// What the chosen privacy items take away, browser by browser, said before they go.
+    private var privacyLosses: [String] {
+        var losses: [String] = []
+        for loss in chosen.compactMap(\.privacyLoss) where !losses.contains(loss) {
+            losses.append(loss)
+        }
+        return losses
+    }
+
+    private var confirmMessage: String {
+        let removal = Removal.isPermanent
+            ? tr("Os itens selecionados serão apagados agora, sem passar pela Lixeira. Não dá para desfazer.",
+                 "The selected items will be deleted now, skipping the Trash. This can't be undone.",
+                 "Los elementos seleccionados se borrarán ahora, sin pasar por la Papelera. No se puede deshacer.")
+            : tr("Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder. O espaço em disco será liberado quando a Lixeira for esvaziada.",
+                 "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied.",
+                 "Los elementos seleccionados se moverán a la Papelera. Puedes restaurarlos desde el Finder. El espacio en disco se libera cuando se vacía la Papelera.")
+        return (privacyLosses + [removal]).joined(separator: " ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -72,18 +92,19 @@ struct CategoryListView: View {
             isPresented: $confirming,
             titleVisibility: .visible
         ) {
-            Button(Removal.confirmButton(size: chosenSize), role: Removal.confirmRole) {
+            Button(Removal.confirmButton(size: chosenSize),
+                   role: category == .privacy ? ButtonRole.destructive : Removal.confirmRole) {
                 model.moveToTrash(chosen)
             }
-            Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
+            if category == .privacy {
+                // History and cookies: the safe answer is the default, so Return cancels.
+                Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
+            }
         } message: {
-            Text(Removal.isPermanent
-                 ? tr("Os itens selecionados serão apagados agora, sem passar pela Lixeira. Não dá para desfazer.",
-                      "The selected items will be deleted now, skipping the Trash. This can't be undone.",
-                      "Los elementos seleccionados se borrarán ahora, sin pasar por la Papelera. No se puede deshacer.")
-                 : tr("Os itens selecionados serão movidos à Lixeira. Você pode restaurá-los pelo Finder. O espaço em disco será liberado quando a Lixeira for esvaziada.",
-                      "The selected items will be moved to the Trash. You can restore them from the Finder. The disk space is freed when the Trash is emptied.",
-                      "Los elementos seleccionados se moverán a la Papelera. Puedes restaurarlos desde el Finder. El espacio en disco se libera cuando se vacía la Papelera."))
+            Text(confirmMessage)
         }
     }
 
@@ -95,11 +116,13 @@ struct CategoryListView: View {
                     filterPicker
                 }
                 Spacer(minLength: 0)
-                if !visible.isEmpty {
-                    let allOn = visible.allSatisfy { model.isSelected($0) }
+                // Items that are only shown (a browser open now) can't be ticked.
+                let choosable = visible.filter { !$0.readOnly }
+                if !choosable.isEmpty {
+                    let allOn = choosable.allSatisfy { model.isSelected($0) }
                     Button(allOn ? tr("Desmarcar todos", "Deselect all", "Desmarcar todo")
                                  : tr("Marcar todos", "Select all", "Marcar todo")) {
-                        for item in visible { model.setSelected(item, !allOn) }
+                        for item in choosable { model.setSelected(item, !allOn) }
                     }
                     .secondaryButton()
                 }
@@ -219,10 +242,12 @@ struct ItemRow: View {
             ))
             .toggleStyle(.checkbox)
             .labelsHidden()
+            .disabled(item.readOnly)
             .accessibilityLabel(Text(item.name))
 
             summary
                 .togglesOnClick { model.setSelected(item, !model.isSelected(item)) }
+                .opacity(item.readOnly ? 0.6 : 1)
 
             Button {
                 model.protect(item)

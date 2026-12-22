@@ -73,6 +73,25 @@ struct CleanupModeSection: View {
     }
 }
 
+/// The switch for the Privacy category, off unless turned on, with what it removes said
+/// before it is on. The same switch as on Windows and Linux.
+struct PrivacySection: View {
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        Section {
+            Toggle(tr("Mostrar limpeza de privacidade", "Show privacy cleanup", "Mostrar limpieza de privacidad"),
+                   isOn: $settings.showPrivacyCleanup)
+        } header: {
+            Text(tr("Privacidade", "Privacy", "Privacidad"))
+        } footer: {
+            Text(tr("Mostra uma categoria com o histórico e os cookies dos navegadores e as listas de itens recentes. Limpar os cookies tira você de todos os sites naquele navegador. Nada vem marcado, só dá para limpar com o navegador fechado, e senhas salvas, favoritos, extensões e preenchimento automático nunca saem. No Firefox, o histórico fica junto com os favoritos, então ele só pode ser apagado pelo próprio Firefox. O histórico do Safari só aparece com o Acesso Total ao Disco.",
+                    "Shows a category with the browsers' history and cookies and the lists of recent items. Clearing cookies signs you out of every site in that browser. Nothing comes ticked, a browser must be closed to be cleaned, and saved passwords, bookmarks, extensions and autofill never go. Firefox keeps its history together with the bookmarks, so only Firefox itself can clear it. Safari's history only shows with Full Disk Access.",
+                    "Muestra una categoría con el historial y las cookies de los navegadores y las listas de elementos recientes. Borrar las cookies cierra tu sesión en todos los sitios de ese navegador. Nada viene marcado, el navegador tiene que estar cerrado para limpiarlo, y las contraseñas guardadas, los marcadores, las extensiones y el autocompletado nunca se borran. Firefox guarda su historial junto con los marcadores, así que solo Firefox puede borrarlo. El historial de Safari solo aparece con el Acceso total al disco."))
+        }
+    }
+}
+
 /// Opening AllClean when the Mac starts. The same switch as on Windows and Linux.
 struct StartAtLoginSection: View {
     @ObservedObject private var login = LaunchAtLogin.shared
@@ -113,6 +132,7 @@ struct GeneralSettings: View {
     var body: some View {
         Form {
             CleanupModeSection()
+            PrivacySection()
             StartAtLoginSection()
             Section(tr("Aparência", "Appearance", "Apariencia")) {
                 Picker(tr("Tema", "Theme", "Tema"), selection: $settings.appearance) {

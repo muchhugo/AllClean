@@ -58,8 +58,9 @@ final class AppModel: ObservableObject {
     // MARK: - Totals
 
     /// What the cleanup categories hold. `FreeableSpace` adds the review groups for the
-    /// "can be freed" total.
-    var total: Int64 { items.reduce(0) { $0 + $1.size } }
+    /// "can be freed" total. Privacy items are about what browsers remember, not space, so
+    /// they never count.
+    var total: Int64 { items.filter { $0.category != .privacy }.reduce(0) { $0 + $1.size } }
 
     func items(in category: CleanCategory) -> [FoundItem] {
         items.filter { $0.category == category }
@@ -73,8 +74,17 @@ final class AppModel: ObservableObject {
 
     func isSelected(_ item: FoundItem) -> Bool { selected.contains(item.id) }
 
+    /// An item that is only shown (a browser open now) can't be ticked.
     func setSelected(_ item: FoundItem, _ on: Bool) {
-        if on { selected.insert(item.id) } else { selected.remove(item.id) }
+        if on && !item.readOnly { selected.insert(item.id) } else { selected.remove(item.id) }
+    }
+
+    /// The Privacy category was turned off: what it listed leaves the lists and the selection.
+    func dropPrivacyItems() {
+        let gone = Set(items.filter { $0.category == .privacy }.map(\.id))
+        guard !gone.isEmpty else { return }
+        items.removeAll { gone.contains($0.id) }
+        selected.subtract(gone)
     }
 
     // MARK: - Scan
@@ -235,17 +245,21 @@ final class AppModel: ObservableObject {
                        "Espera a que termine el análisis para limpiar.")
             return
         }
+        let list = list.filter { !$0.readOnly }
         guard !isCleaning, !list.isEmpty else { return }
         isCleaning = true
         // Worktrees with work not in a commit are only listed when Settings allow it.
         let changesAccepted = !SettingsStore.shared.skipDirtyWorktrees
         let targets = list.map {
-            Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path, changesAccepted: changesAccepted)
+            Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path, changesAccepted: changesAccepted,
+                               privacy: $0.category == .privacy)
         }
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
+        // A browser opened since the scan keeps its history and cookies: the engine checks.
+        let running = runningApps
         Task.detached(priority: .userInitiated) {
-            let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent)
+            let result = Engine.moveToTrash(targets, rules: rules, permanent: permanent, running: running)
             await MainActor.run { AppModel.shared.finishMove(list, result: result, permanent: permanent) }
         }
     }

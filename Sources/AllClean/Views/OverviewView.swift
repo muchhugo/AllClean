@@ -219,8 +219,8 @@ struct OverviewView: View {
 
     /// What the last scan found, with its mode, so the person knows how far it looked.
     private var summaryLine: String {
-        let count = model.items.count
-        let kinds = CleanCategory.allCases.filter { model.total(in: $0) > 0 }.count
+        let count = model.items.filter { $0.category != .privacy }.count
+        let kinds = CleanCategory.spaceCategories.filter { model.total(in: $0) > 0 }.count
         let when = model.lastScan.map { Fmt.relative($0) } ?? ""
         let scan = (model.lastScanMode ?? .quick).scanName
         if count == 0 {
@@ -584,7 +584,7 @@ struct CategoryRing: View {
 
     /// One arc per kind or group that holds something, with a thin gap between arcs.
     private var arcs: [Arc] {
-        let cleanup = CleanCategory.allCases.map { (Slice.category($0), model.total(in: $0)) }
+        let cleanup = CleanCategory.spaceCategories.map { (Slice.category($0), model.total(in: $0)) }
         let toReview = ReviewGroup.allCases.map { (Slice.review($0), review[$0] ?? 0) }
         let parts = (cleanup + toReview).filter { $0.1 > 0 }
         let sum = Double(max(parts.reduce(Int64(0)) { $0 + $1.1 }, 1))
@@ -800,12 +800,12 @@ private struct CardGrid: View {
     var body: some View {
         let findings: [ReviewGroup: ReviewFinding?] =
             Dictionary(uniqueKeysWithValues: ReviewGroup.allCases.map { ($0, $0.finding) })
-        let categorySizes: [Int64] = CleanCategory.allCases.map { model.total(in: $0) }
+        let categorySizes: [Int64] = CleanCategory.spaceCategories.map { model.total(in: $0) }
         let reviewSizes: [Int64] = findings.values.map { $0?.bytes ?? 0 }
         let scale = (categorySizes + reviewSizes).max() ?? 0
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.m), GridItem(.flexible())],
                          spacing: Space.m) {
-            ForEach(CleanCategory.allCases) { category in
+            ForEach(CleanCategory.spaceCategories) { category in
                 CategoryCard(category: category,
                              size: model.total(in: category),
                              count: model.items(in: category).count,

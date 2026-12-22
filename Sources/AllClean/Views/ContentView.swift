@@ -218,6 +218,7 @@ struct ContentView: View {
 struct SidebarView: View {
     @Binding var selection: SidebarItem?
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         // The list and the footer share a plain stack, so the list ends above the footer and its
@@ -229,6 +230,12 @@ struct SidebarView: View {
             list
             footer
         }
+        .onChange(of: settings.showPrivacyCleanup) {
+            // Turned off while its page is open: the page goes with the category.
+            if !settings.showPrivacyCleanup && selection == .category(.privacy) {
+                selection = .overview
+            }
+        }
     }
 
     private var list: some View {
@@ -236,7 +243,7 @@ struct SidebarView: View {
             OverviewSidebarRow()
                 .tag(SidebarItem.overview)
             Section(tr("Limpeza", "Cleanup", "Limpieza")) {
-                ForEach(CleanCategory.allCases) { category in
+                ForEach(CleanCategory.shown(privacy: settings.showPrivacyCleanup)) { category in
                     row(.category(category), title: category.title, symbol: category.symbol,
                         size: model.total(in: category))
                 }
