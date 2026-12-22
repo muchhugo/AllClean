@@ -21,7 +21,9 @@ use crate::app_icons::AppIcons;
 use crate::autostart;
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
-use crate::settings::{Appearance, CleanupMode, Language, ScanGroup, ScanMode, Settings};
+use crate::settings::{
+    Appearance, CleanupMode, Language, ScanGroup, ScanMode, ScanSummary, Settings,
+};
 use crate::system;
 use crate::theme::Theme;
 use crate::tools::branches::{self, Branches};
@@ -46,6 +48,10 @@ pub const CATEGORIES: [Category; 6] = [
 
 const TOAST_SECONDS: u64 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// A check that failed (no network, GitHub busy) is tried again sooner.
+const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
+/// How often the app looks whether a check is due.
+const UPDATE_TICK: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(80);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -185,6 +191,8 @@ pub struct Root {
     toast_id: u64,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
+    /// This desktop can show a tray icon at all.
+    pub tray_supported: bool,
     /// Counts icons shown, so a stale listener can't clear a newer icon.
     tray_generation: u64,
     /// The step of the first-launch presentation on screen, if it is open.
@@ -292,6 +300,7 @@ impl Root {
             toast_id: 0,
             disk: None,
             tray: None,
+            tray_supported: tray::available(),
             tray_generation: 0,
             tour: (!settings_done).then_some(0),
             tour_focus: cx.focus_handle(),
@@ -961,6 +970,9 @@ impl Root {
     }
 
     pub fn toggle_tray(&mut self, cx: &mut Context<Self>) {
+        if !self.tray_supported {
+            return;
+        }
         self.settings.show_tray = !self.settings.show_tray;
         self.settings.save();
         self.apply_tray(cx);
@@ -1027,6 +1039,10 @@ impl Root {
     pub fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {
         self.settings.check_for_updates = !self.settings.check_for_updates;
         self.settings.save();
+        if self.settings.check_for_updates {
+            // Turned on: look now instead of at the next scheduled check.
+            self.check_for_update(cx);
+        }
         cx.notify();
     }
 
@@ -1071,20 +1087,23 @@ impl Root {
         }
     }
 
+    /// Checks at launch and then whenever [`update_due`] says so.
     fn schedule_update_checks(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
-                let wanted = this
+                let alive = this
                     .update(cx, |this, cx| {
-                        if this.settings.check_for_updates {
+                        if this.settings.check_for_updates
+                            && update_due(&this.update, this.update_checked, SystemTime::now())
+                        {
                             this.check_for_update(cx);
                         }
                     })
                     .is_ok();
-                if !wanted {
+                if !alive {
                     break;
                 }
-                cx.background_executor().timer(UPDATE_EVERY).await;
+                cx.background_executor().timer(UPDATE_TICK).await;
             }
         })
         .detach();
@@ -1100,7 +1119,7 @@ impl Root {
         if self.tray.is_some() {
             return;
         }
-        let Some((tray, events)) = Tray::start(self.tray_total()) else {
+        let Some((tray, events)) = Tray::start(self.tray_summary()) else {
             return;
         };
         self.tray = Some(tray);
@@ -1142,26 +1161,42 @@ impl Root {
         .detach();
     }
 
-    /// The same total as the overview, scan groups included.
-    fn tray_total(&self) -> String {
-        if self.never_scanned() {
-            String::new()
-        } else {
-            i18n::bytes(self.freeable().total())
-        }
+    /// The same total as the overview, scan groups included, or the last one saved.
+    fn tray_summary(&self) -> Option<String> {
+        let current = (!self.never_scanned()).then(|| self.freeable().total());
+        tray::summary(current, self.settings.last_scan)
     }
 
     // Shared
 
     pub(crate) fn after_change(&mut self, cx: &mut Context<Self>) {
         self.refresh_disk();
-        self.update_tray();
+        self.totals_changed();
         cx.notify();
     }
 
-    pub(crate) fn update_tray(&self) {
+    /// Keeps the tray and the saved summary in step with what is on screen.
+    pub(crate) fn totals_changed(&mut self) {
+        self.remember_scan();
         if let Some(tray) = &self.tray {
-            tray.set_total(self.tray_total());
+            tray.set_summary(self.tray_summary());
+        }
+    }
+
+    /// Saves this session's total, so the tray can show it after the next start.
+    fn remember_scan(&mut self) {
+        let Some(scanned) = self.last_scan else {
+            return;
+        };
+        let summary = ScanSummary {
+            total: self.freeable().total(),
+            scanned_at: scanned
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+        };
+        if self.settings.last_scan != Some(summary) {
+            self.settings.last_scan = Some(summary);
+            self.settings.save();
         }
     }
 
@@ -1240,6 +1275,18 @@ impl Root {
         })
         .detach();
     }
+}
+
+/// Whether the update check should run again: 6 hours after the last answer, or 15 minutes
+/// after a check that failed.
+fn update_due(status: &UpdateStatus, checked: Option<SystemTime>, now: SystemTime) -> bool {
+    let wait = match status {
+        UpdateStatus::Checking => return false,
+        UpdateStatus::Failed => UPDATE_RETRY,
+        _ => UPDATE_EVERY,
+    };
+    // A clock moved back past the last check counts as due, so checks never stop.
+    checked.is_none_or(|at| now.duration_since(at).map_or(true, |since| since >= wait))
 }
 
 /// What a request to quit does.
@@ -1507,6 +1554,18 @@ mod tests {
             }
             assert!(message.contains('1'), "{message}");
         }
+    }
+
+    #[test]
+    fn a_failed_update_check_is_tried_again_sooner() {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let later = |minutes: u64| at + Duration::from_secs(minutes * 60);
+        assert!(update_due(&UpdateStatus::NotChecked, None, at));
+        assert!(!update_due(&UpdateStatus::Failed, Some(at), later(14)));
+        assert!(update_due(&UpdateStatus::Failed, Some(at), later(15)));
+        assert!(!update_due(&UpdateStatus::UpToDate, Some(at), later(15)));
+        assert!(update_due(&UpdateStatus::UpToDate, Some(at), later(6 * 60)));
+        assert!(!update_due(&UpdateStatus::Checking, None, later(6 * 60)));
     }
 
     #[test]
