@@ -222,6 +222,16 @@ final class BranchesModel: ObservableObject {
         load(quietly: true)
     }
 
+    /// Drops worktrees and repositories that a new "never delete" rule covers, as the engine
+    /// would leave them out.
+    func dropProtected(by rules: [ExclusionRule]) {
+        guard !working else { return }
+        worktrees.removeAll { NeverDelete.protects(rules, $0.path) }
+        selectedWorktrees = selectedWorktrees.filter { !NeverDelete.protects(rules, $0) }
+        branches.removeAll { NeverDelete.protects(rules, $0.repo) }
+        selectedBranches = selectedBranches.intersection(branches.map(\.id))
+    }
+
     /// Drops worktrees removed here or from another page, and the branches of a repository
     /// whose folder was removed, so the lists don't offer them again.
     func forget(removed: Set<String>) {

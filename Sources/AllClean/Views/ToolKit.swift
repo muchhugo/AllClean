@@ -330,3 +330,13 @@ enum ToolDate {
         return Fmt.day(Date(timeIntervalSince1970: seconds))
     }
 }
+
+/// How long the toast over the bottom of the window stays.
+enum Toast {
+    /// About 15 characters a second, between 4 and 12 seconds. A toast with a button, like Undo,
+    /// stays at least 8 seconds, so there's time to reach it.
+    static func seconds(_ text: String, hasAction: Bool) -> Double {
+        let reading = Double(text.count) / 15
+        return min(12, max(hasAction ? 8 : 4, reading))
+    }
+}

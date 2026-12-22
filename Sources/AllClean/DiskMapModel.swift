@@ -180,6 +180,23 @@ final class DiskMapModel: ObservableObject {
         if reachable < trail.count { trail = Array(trail.prefix(reachable)) }
     }
 
+    /// Shows places that a new "never delete" rule covers as protected, as the engine would map
+    /// them, and unpicks them.
+    func markProtected(by rules: [ExclusionRule]) {
+        guard let root, !removing else { return }
+        self.root = Self.marked(root, by: rules)
+        selection = selection.filter { !NeverDelete.protects(rules, $0.key) }
+    }
+
+    private static func marked(_ node: Engine.DiskNode, by rules: [ExclusionRule]) -> Engine.DiskNode {
+        var copy = node
+        if !node.isOther && !node.protected && NeverDelete.protects(rules, node.path) {
+            copy.protected = true
+        }
+        copy.children = node.children.map { marked($0, by: rules) }
+        return copy
+    }
+
     /// The tree without the removed paths, with the sizes above them made smaller.
     private static func pruned(_ node: Engine.DiskNode, removing paths: Set<String>) -> Engine.DiskNode {
         var copy = node

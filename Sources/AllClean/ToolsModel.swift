@@ -436,6 +436,17 @@ final class ToolsModel: ObservableObject {
         largeFiles.removeAll { RemovedPaths.covers(removed, $0.path) }
     }
 
+    /// Shows large files that a new "never delete" rule covers as protected, as the engine
+    /// would list them, so they can't be picked and don't count.
+    func markProtected(by rules: [ExclusionRule]) {
+        guard largeFiles.contains(where: { !$0.protected && NeverDelete.protects(rules, $0.path) }) else { return }
+        largeFiles = largeFiles.map { file in
+            var copy = file
+            if NeverDelete.protects(rules, file.path) { copy.protected = true }
+            return copy
+        }
+    }
+
     /// Drops apps whose bundle was removed from another page, like the disk map, so the
     /// uninstaller and the suggestions don't offer them again.
     func forgetApps(removed: Set<String>) {

@@ -102,6 +102,25 @@ final class DuplicatesModel: ObservableObject {
         selected = selected.filter { !RemovedPaths.covers(removed, $0) }
     }
 
+    /// Shows copies that a new "never delete" rule covers as protected, as the engine would list
+    /// them, and unpicks them.
+    func markProtected(by rules: [ExclusionRule]) {
+        guard !removing else { return }
+        var changed = false
+        let updated = groups.map { group -> Engine.DuplicateGroup in
+            var copy = group
+            for index in copy.files.indices
+            where !copy.files[index].protected && NeverDelete.protects(rules, copy.files[index].path) {
+                copy.files[index].protected = true
+                changed = true
+            }
+            return copy
+        }
+        guard changed else { return }
+        groups = updated
+        selected = selected.filter { !NeverDelete.protects(rules, $0) }
+    }
+
     /// Stops the running search. The last results, if any, stay on screen.
     func cancel() {
         guard phase == .loading else { return }

@@ -19,13 +19,38 @@ final class AppModel: ObservableObject {
     @Published var progressText = ""
     @Published var lastScan: Date?
     @Published var lastScanSeconds: Int = 0
-    @Published var toast: String?
+    /// A short message over the bottom of the window. Setting it takes away the button of the
+    /// message before; `showToast(_:action:)` adds one.
+    @Published var toast: String? {
+        didSet { toastAction = nil }
+    }
+    /// A button on the toast, like Undo.
+    @Published private(set) var toastAction: ToastAction?
     @Published var hasFullDiskAccess = true
     @Published var scanFailed = false
     /// When the running scan started, for the elapsed time on the overview.
     @Published var scanStarted: Date?
 
     private init() {}
+
+    // MARK: - Toast
+
+    struct ToastAction {
+        let title: String
+        let perform: () -> Void
+    }
+
+    func showToast(_ text: String, action: ToastAction) {
+        toast = text
+        toastAction = action
+    }
+
+    /// Runs the toast's button and closes the toast.
+    func performToastAction() {
+        let action = toastAction
+        toast = nil
+        action?.perform()
+    }
 
     // MARK: - Totals
 
@@ -275,16 +300,47 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Drops the items a new "never delete" rule covers, so they leave the lists at once.
+    func dropProtected(by rules: [ExclusionRule]) {
+        items.removeAll { NeverDelete.protects(rules, $0.id) }
+        selected = selected.filter { !NeverDelete.protects(rules, $0) }
+    }
+
+    /// Adds the item to "never delete" and takes it off the list. The toast can undo both.
     func protect(_ item: FoundItem) {
         let date = Fmt.day(Date())
-        SettingsStore.shared.protect(path: item.url.path,
-                                     note: tr("Adicionado por você em \(date)", "Added by you on \(date)",
-                                              "Añadido por ti el \(date)"))
+        let settings = SettingsStore.shared
+        let rulesBefore = settings.rules
+        let index = items.firstIndex { $0.id == item.id }
+        let wasSelected = selected.contains(item.id)
+        let scan = lastScan
+        // Adding the rule takes the item, and anything else it covers, off every list.
+        settings.protect(path: item.url.path,
+                         note: tr("Adicionado por você em \(date)", "Added by you on \(date)",
+                                  "Añadido por ti el \(date)"))
+        let added = settings.rules.filter { !rulesBefore.contains($0) }
         items.removeAll { $0.id == item.id }
         selected.remove(item.id)
         updateDockBadge()
-        toast = tr("\(item.name) não vai mais aparecer.", "\(item.name) won't show up again.",
-                   "\(item.name) ya no volverá a aparecer.")
+        showToast(tr("\(item.name) não vai mais aparecer.", "\(item.name) won't show up again.",
+                     "\(item.name) ya no volverá a aparecer."),
+                  action: ToastAction(title: tr("Desfazer", "Undo", "Deshacer")) {
+                      AppModel.shared.unprotect(item, removing: added, at: index, selected: wasSelected, scan: scan)
+                  })
+    }
+
+    /// Takes back what `protect` did: the rule it added goes, and the item comes back where it
+    /// was, unless a new scan has replaced the list since.
+    private func unprotect(_ item: FoundItem, removing added: [ExclusionRule], at index: Int?, selected wasSelected: Bool,
+                           scan: Date?) {
+        SettingsStore.shared.rules.removeAll { added.contains($0) }
+        if lastScan == scan && !items.contains(where: { $0.id == item.id }) {
+            items.insert(item, at: min(index ?? items.count, items.count))
+            if wasSelected { selected.insert(item.id) }
+            updateDockBadge()
+        }
+        toast = tr("\(item.name) voltou para a lista.", "\(item.name) is back on the list.",
+                   "\(item.name) volvió a la lista.")
     }
 
     func revealInFinder(_ item: FoundItem) {
