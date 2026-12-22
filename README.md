@@ -143,6 +143,8 @@ Review leftover folders before removing them: a match is an estimate, and these 
 
 Browser bookmarks, passwords and history stay. So do worktrees with uncommitted changes and `node_modules` folders used in the last 60 days.
 
+**Privacy** is an extra category, off until you turn on **Show privacy cleanup** in Settings. It lists, per browser profile, the history and the cookies of Chrome, Edge, Brave, Vivaldi, Opera, Chromium and Arc (Mac), Firefox's cookies and cache, Safari's history (Mac, with Full Disk Access) and the system's lists of recent items. Nothing in it comes checked, an open browser's items can't be chosen, and clearing cookies signs you out of every site in that browser, which the question before cleaning says by name. Saved passwords, bookmarks, extensions and autofill never go. Firefox keeps its history in the same file as the bookmarks, so only Firefox itself can clear it.
+
 ## Tools
 
 | Tool | macOS | Windows | Linux |
