@@ -168,7 +168,7 @@ enum Removal {
     /// The toast after a removal.
     static func doneMessage(freed: Int64, notMoved: Int, permanent: Bool, changed: Int, missing: Int) -> String {
         let amount = Fmt.bytes(freed)
-        var message = changed == 0
+        let message = changed == 0
             ? tr("Nenhum item foi removido.", "Nothing was removed.", "No se quitó ningún elemento.")
             : permanent
                 ? tr("Exclusão permanente concluída (≈ \(amount)).",
@@ -177,17 +177,24 @@ enum Removal {
                 : tr("≈ \(amount) foram para a Lixeira. O espaço volta quando você esvaziá-la.",
                      "≈ \(amount) moved to the Trash. The space comes back when you empty it.",
                      "≈ \(amount) se movieron a la Papelera. El espacio vuelve al vaciarla.")
+        let extra = problems(notMoved: notMoved, missing: missing)
+        return extra.isEmpty ? message : message + " " + extra
+    }
+
+    /// What didn't go as asked: paths already gone and paths that stayed. Empty when all went.
+    static func problems(notMoved: Int, missing: Int) -> String {
+        var parts: [String] = []
         if missing > 0 {
-            message += " " + missingMessage(missing)
+            parts.append(missingMessage(missing))
         }
         if notMoved == 1 {
-            message += " " + tr("1 item não pôde ser removido.", "1 item couldn't be removed.",
-                                "1 elemento no se pudo quitar.")
+            parts.append(tr("1 item não pôde ser removido.", "1 item couldn't be removed.",
+                            "1 elemento no se pudo quitar."))
         } else if notMoved > 1 {
-            message += " " + tr("\(notMoved) itens não puderam ser removidos.", "\(notMoved) items couldn't be removed.",
-                                "\(notMoved) elementos no se pudieron quitar.")
+            parts.append(tr("\(notMoved) itens não puderam ser removidos.", "\(notMoved) items couldn't be removed.",
+                            "\(notMoved) elementos no se pudieron quitar."))
         }
-        return message
+        return parts.joined(separator: " ")
     }
 
     static func missingMessage(_ count: Int) -> String {
