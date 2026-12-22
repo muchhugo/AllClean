@@ -37,6 +37,9 @@ final class ToolsModel: ObservableObject {
     @Published private(set) var tickedByName: [String: Set<String>] = [:]
     /// Leftovers named after the bundle id that the person unticked, by app path. They start ticked.
     @Published private(set) var untickedByID: [String: Set<String>] = [:]
+    /// Items outside the home folder that the person ticked, by app path. They start unticked,
+    /// since removing them asks for the administrator's password and deletes them for good.
+    @Published private(set) var tickedSystem: [String: Set<String>] = [:]
 
     enum AppFilter: Hashable { case all, suggested }
 
@@ -180,8 +183,10 @@ final class ToolsModel: ObservableObject {
     /// What the engine did with an app and with its leftovers.
     private struct UninstallOutcome {
         let app: Engine.TrashResult
-        /// Nil when the app stayed, so its data was never touched.
+        /// Nil when the app stayed, so its data was never touched, or when nothing was ticked.
         let leftovers: Engine.TrashResult?
+        /// What became of the ticked items outside the home folder. Nil when none were ticked.
+        let system: Engine.SystemRemovalResult?
     }
 
     /// Removes the app and its ticked leftovers off the main thread, so a big app like Xcode
@@ -201,10 +206,13 @@ final class ToolsModel: ObservableObject {
         }
         uninstalling = app.id
         let chosen = chosenLeftovers(of: app)
+        let system = chosenSystemLeftovers(of: app)
+        let prompt = Self.passwordPrompt(app)
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {
-            let outcome = ToolsModel.removeApp(app, leftovers: chosen, rules: rules, permanent: permanent)
+            let outcome = ToolsModel.removeApp(app, leftovers: chosen, system: system, prompt: prompt,
+                                               rules: rules, permanent: permanent)
             await MainActor.run {
                 ToolsModel.shared.finishUninstall(app, leftovers: chosen, outcome: outcome, permanent: permanent)
             }
@@ -212,17 +220,36 @@ final class ToolsModel: ObservableObject {
     }
 
     /// The app goes first. Its data follows only once the app itself is in the Trash, so an app
-    /// that can't be moved never loses its data. Blocks, so it runs off the main thread.
+    /// that can't be moved never loses its data. Its launch agents are stopped before their
+    /// files go, the folder it sat in goes if nothing else is left there, and the ticked items
+    /// outside the home folder go last, behind one password prompt. Blocks (the prompt waits for
+    /// the person), so it runs off the main thread.
     nonisolated private static func removeApp(_ app: Engine.InstalledApp, leftovers: [Engine.Leftover],
+                                              system: [Engine.SystemLeftover], prompt: String,
                                               rules: [ExclusionRule], permanent: Bool) -> UninstallOutcome {
         let first = Engine.moveToTrash([Engine.TrashTarget(path: app.path, gitRepo: nil)], rules: rules,
                                        permanent: false)
-        guard first.done.contains(app.path), !leftovers.isEmpty else {
-            return UninstallOutcome(app: first, leftovers: nil)
+        guard first.done.contains(app.path) else {
+            return UninstallOutcome(app: first, leftovers: nil, system: nil)
         }
-        let rest = Engine.moveToTrash(leftovers.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
+        if let folder = app.vendorFolder {
+            Engine.removeEmptyAppFolder(folder)
+        }
+        var rest: Engine.TrashResult?
+        if !leftovers.isEmpty {
+            Engine.unloadLaunchAgents(leftovers.map(\.path))
+            rest = Engine.moveToTrash(leftovers.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
                                       rules: rules, permanent: permanent)
-        return UninstallOutcome(app: first, leftovers: rest)
+        }
+        let outside = system.isEmpty ? nil : Engine.removeSystemLeftovers(of: app, items: system, prompt: prompt)
+        return UninstallOutcome(app: first, leftovers: rest, system: outside)
+    }
+
+    /// The line macOS shows in its password prompt.
+    private static func passwordPrompt(_ app: Engine.InstalledApp) -> String {
+        tr("O AllClean quer apagar os arquivos que o \(app.name) deixou fora da sua pasta.",
+           "AllClean wants to delete the files \(app.name) left outside your home folder.",
+           "AllClean quiere borrar los archivos que \(app.name) dejó fuera de tu carpeta.")
     }
 
     private func finishUninstall(_ app: Engine.InstalledApp, leftovers chosen: [Engine.Leftover],
@@ -235,9 +262,12 @@ final class ToolsModel: ObservableObject {
             let freed = chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
             apps.removeAll { $0.id == app.id }
             forgetChoices(of: app)
-            AppModel.shared.toast = Self.uninstallMessage(app, freedLeftovers: freed, removedLeftovers: done.count,
-                                                          notRemoved: rest.map(Removal.notRemoved) ?? 0,
-                                                          missing: rest?.missing?.count ?? 0, permanent: permanent)
+            let message = Self.uninstallMessage(app, freedLeftovers: freed, removedLeftovers: done.count,
+                                                notRemoved: rest.map(Removal.notRemoved) ?? 0,
+                                                missing: rest?.missing?.count ?? 0, permanent: permanent)
+            AppModel.shared.toast = [message, outcome.system.flatMap(Self.systemMessage)]
+                .compactMap { $0 }
+                .joined(separator: " ")
             var sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
             sizes[app.path] = app.size
             RemovedPaths.announce(gone.union([app.path]), sizes: sizes, remeasureApps: false)
@@ -282,6 +312,42 @@ final class ToolsModel: ObservableObject {
         return problems.isEmpty ? message : message + " " + problems
     }
 
+    /// What became of the items outside the home folder, when it is worth saying.
+    private static func systemMessage(_ result: Engine.SystemRemovalResult) -> String? {
+        if result.cancelled == true {
+            return tr("Os itens fora da sua pasta ficaram, porque a senha não foi informada.",
+                      "The items outside your home folder stayed, since no password was given.",
+                      "Los elementos fuera de tu carpeta se quedaron, porque no se dio la contraseña.")
+        }
+        switch result.failed.count {
+        case 0:
+            return removedOutsideMessage(result.done.count)
+        case 1:
+            return tr("1 item fora da sua pasta não pôde ser apagado.",
+                      "1 item outside your home folder couldn't be deleted.",
+                      "No se pudo borrar 1 elemento fuera de tu carpeta.")
+        default:
+            return tr("\(result.failed.count) itens fora da sua pasta não puderam ser apagados.",
+                      "\(result.failed.count) items outside your home folder couldn't be deleted.",
+                      "No se pudieron borrar \(result.failed.count) elementos fuera de tu carpeta.")
+        }
+    }
+
+    private static func removedOutsideMessage(_ count: Int) -> String? {
+        switch count {
+        case 0:
+            return nil
+        case 1:
+            return tr("1 item fora da sua pasta foi apagado para sempre.",
+                      "1 item outside your home folder was deleted for good.",
+                      "1 elemento fuera de tu carpeta se borró para siempre.")
+        default:
+            return tr("\(count) itens fora da sua pasta foram apagados para sempre.",
+                      "\(count) items outside your home folder were deleted for good.",
+                      "\(count) elementos fuera de tu carpeta se borraron para siempre.")
+        }
+    }
+
     /// What clearing an app's storage takes away, like Android's "Clear cache" and "Clear storage".
     enum ClearKind {
         /// Only its caches. Logins and settings stay.
@@ -311,7 +377,9 @@ final class ToolsModel: ObservableObject {
         clearing = app.id
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
+        let stopsAgents = kind == .data
         Task.detached(priority: .userInitiated) {
+            if stopsAgents { Engine.unloadLaunchAgents(chosen.map(\.path)) }
             let result = Engine.moveToTrash(chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
                                             rules: rules, permanent: permanent)
             await MainActor.run {
@@ -336,13 +404,13 @@ final class ToolsModel: ObservableObject {
     /// Whether a leftover goes with the app. Those named after its bundle id start ticked,
     /// those found only by its name start unticked.
     func isChosen(_ leftover: Engine.Leftover, of app: Engine.InstalledApp) -> Bool {
-        leftover.foundByName
+        leftover.needsLook
             ? tickedByName[app.id, default: []].contains(leftover.path)
             : !untickedByID[app.id, default: []].contains(leftover.path)
     }
 
     func setChosen(_ chosen: Bool, _ leftover: Engine.Leftover, of app: Engine.InstalledApp) {
-        if leftover.foundByName {
+        if leftover.needsLook {
             Self.mark(leftover.path, in: &tickedByName, for: app.id, to: chosen)
         } else {
             Self.mark(leftover.path, in: &untickedByID, for: app.id, to: !chosen)
@@ -362,7 +430,7 @@ final class ToolsModel: ObservableObject {
     func chosenCaches(of app: Engine.InstalledApp) -> [Engine.Leftover] {
         (app.caches ?? []).filter { cache in
             let holder = app.leftovers.first { cache.path == $0.path || cache.path.hasPrefix($0.path + "/") }
-            return holder.map { isChosen($0, of: app) } ?? !cache.foundByName
+            return holder.map { isChosen($0, of: app) } ?? !cache.needsLook
         }
     }
 
@@ -370,9 +438,28 @@ final class ToolsModel: ObservableObject {
         chosenCaches(of: app).reduce(Int64(0)) { $0 + $1.size }
     }
 
+    /// Whether an item outside the home folder goes with the app. They all start unticked.
+    func isSystemChosen(_ item: Engine.SystemLeftover, of app: Engine.InstalledApp) -> Bool {
+        tickedSystem[app.id, default: []].contains(item.path)
+    }
+
+    func setSystemChosen(_ chosen: Bool, _ item: Engine.SystemLeftover, of app: Engine.InstalledApp) {
+        Self.mark(item.path, in: &tickedSystem, for: app.id, to: chosen)
+    }
+
+    /// The items outside the home folder that go when the app is uninstalled.
+    func chosenSystemLeftovers(of app: Engine.InstalledApp) -> [Engine.SystemLeftover] {
+        (app.systemLeftovers ?? []).filter { isSystemChosen($0, of: app) }
+    }
+
+    func chosenSystemSize(of app: Engine.InstalledApp) -> Int64 {
+        chosenSystemLeftovers(of: app).reduce(Int64(0)) { $0 + $1.size }
+    }
+
     private func forgetChoices(of app: Engine.InstalledApp) {
         tickedByName[app.id] = nil
         untickedByID[app.id] = nil
+        tickedSystem[app.id] = nil
     }
 
     private static func mark(_ path: String, in map: inout [String: Set<String>], for appID: String, to member: Bool) {
@@ -461,9 +548,15 @@ final class ToolsModel: ObservableObject {
     }
 
     /// Checked again right before uninstalling, since the list may be minutes old.
+    /// The app is open, or a helper or agent of it is (an id that starts with the app's id).
+    /// An app without a bundle id is matched by where it is.
     func isRunning(_ app: Engine.InstalledApp) -> Bool {
-        NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier?.caseInsensitiveCompare(app.bundleId) == .orderedSame
+        let id = app.bundleId.lowercased()
+        let path = URL(fileURLWithPath: app.path).standardizedFileURL.path
+        return NSWorkspace.shared.runningApplications.contains { running in
+            if let url = running.bundleURL, url.standardizedFileURL.path == path { return true }
+            guard !id.isEmpty, let other = running.bundleIdentifier?.lowercased() else { return false }
+            return other == id || other.hasPrefix(id + ".")
         }
     }
 }
