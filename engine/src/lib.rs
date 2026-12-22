@@ -23,6 +23,7 @@ pub mod git;
 pub mod guard;
 pub mod l10n;
 pub mod large_files;
+pub mod linux_tools;
 pub mod model;
 pub mod options;
 pub mod receipts;
