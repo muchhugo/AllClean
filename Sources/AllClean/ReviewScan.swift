@@ -117,11 +117,11 @@ final class ReviewScan: ObservableObject {
         case .apps(let result, let lastOpened):
             ToolsModel.shared.adoptScannedApps(result, lastOpened: lastOpened)
             status = .done
-        case .largeFiles(let items):
-            ToolsModel.shared.adoptScannedLargeFiles(items)
+        case .largeFiles(let items, let place):
+            ToolsModel.shared.adoptScannedLargeFiles(items, searched: place)
             status = .done
-        case .duplicates(let result):
-            DuplicatesModel.shared.adoptScanned(result)
+        case .duplicates(let result, let place):
+            DuplicatesModel.shared.adoptScanned(result, searched: place)
             status = .done
         case .branches(let result):
             BranchesModel.shared.adoptScanned(result)
@@ -156,10 +156,15 @@ final class ReviewScan: ObservableObject {
         let devRoots: [String]
         let largeFileMinBytes: Int64
         let duplicateMinBytes: Int64
+        /// The disk each page has chosen, `DiskChoice.home` or a disk's root. A scan looks
+        /// there too, so it never sends a page back to the home folder.
+        let largeFilesPlace: String
+        let duplicatesPlace: String
         let running: Engine.Running
         let budgetSeconds: Int
 
-        /// The pages' own minimum sizes, so the lists match what a search on the page finds.
+        /// The pages' own minimum sizes and disks, so the lists match what a search on the
+        /// page finds.
         @MainActor
         static func current(budgetSeconds: Int) -> Inputs {
             let settings = SettingsStore.shared
@@ -167,6 +172,8 @@ final class ReviewScan: ObservableObject {
                           devRoots: settings.devRoots,
                           largeFileMinBytes: ToolsModel.shared.minLargeFileSize,
                           duplicateMinBytes: DuplicatesModel.shared.minSize,
+                          largeFilesPlace: ToolsModel.shared.largeFilesPlace,
+                          duplicatesPlace: DuplicatesModel.shared.place,
                           running: AppModel.shared.runningApps,
                           budgetSeconds: budgetSeconds)
         }
@@ -175,8 +182,8 @@ final class ReviewScan: ObservableObject {
     /// What one group brought back.
     private enum Outcome {
         case apps(Engine.AppsResult, lastOpened: [String: Date])
-        case largeFiles([Engine.LargeFile])
-        case duplicates(Engine.DuplicatesResult)
+        case largeFiles([Engine.LargeFile], place: String)
+        case duplicates(Engine.DuplicatesResult, place: String)
         case branches(Engine.BranchesResult)
         case timedOut
         case failed
@@ -193,14 +200,16 @@ final class ReviewScan: ObservableObject {
                                                    largeFileMinBytes: inputs.largeFileMinBytes,
                                                    duplicateMinBytes: inputs.duplicateMinBytes,
                                                    budgetSeconds: inputs.budgetSeconds,
+                                                   largeFilesRoot: DiskChoice.root(inputs.largeFilesPlace),
+                                                   duplicatesRoot: DiskChoice.root(inputs.duplicatesPlace),
                                                    cancel: cancel, progress: progress)
         else { return .failed }
         if findings.cancelled { return .cancelled }
         if findings.timedOut.contains(step) { return .timedOut }
         let outcome: Outcome?
         switch group {
-        case .largeFiles: outcome = findings.largeFiles.map { .largeFiles($0.items) }
-        case .duplicates: outcome = findings.duplicates.map { .duplicates($0) }
+        case .largeFiles: outcome = findings.largeFiles.map { .largeFiles($0.items, place: inputs.largeFilesPlace) }
+        case .duplicates: outcome = findings.duplicates.map { .duplicates($0, place: inputs.duplicatesPlace) }
         case .branches: outcome = findings.branches.map { .branches($0) }
         case .suggestedApps: outcome = nil
         }

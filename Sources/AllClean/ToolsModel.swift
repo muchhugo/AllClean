@@ -421,13 +421,14 @@ final class ToolsModel: ObservableObject {
         lastOpened = dates
     }
 
-    /// Takes the large files a full analysis found in the home folder, of any age. The pickers
-    /// follow, so they say what the list shows. A search the page started itself wins.
-    func adoptScannedLargeFiles(_ items: [Engine.LargeFile]) {
+    /// Takes the large files a full analysis found, of any age, on the disk the page had
+    /// chosen. The age picker follows, so it says what the list shows. A search the page
+    /// started itself wins.
+    func adoptScannedLargeFiles(_ items: [Engine.LargeFile], searched place: String) {
         guard largeFilesPhase != .loading, !removingLargeFiles else { return }
         largeFiles = items
-        largeFilesPlace = DiskChoice.home
-        largeFilesSearchedPlace = DiskChoice.home
+        // The disk chosen on the page stays chosen: the scan looked there.
+        largeFilesSearchedPlace = place
         largeFilesMinAgeDays = 0
         largeFilesPhase = .loaded
     }

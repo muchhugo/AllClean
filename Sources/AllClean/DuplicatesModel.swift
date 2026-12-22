@@ -84,16 +84,16 @@ final class DuplicatesModel: ObservableObject {
                          "\(Fmt.bytes(result.wastedBytes)) en copias repetidas."))
     }
 
-    /// Takes the groups a full analysis found in the home folder. A search the page started
-    /// itself wins, and nothing changes while copies are being removed.
-    func adoptScanned(_ result: Engine.DuplicatesResult) {
+    /// Takes the groups a full analysis found on the disk the page had chosen. A search the
+    /// page started itself wins, and nothing changes while copies are being removed.
+    func adoptScanned(_ result: Engine.DuplicatesResult, searched place: String) {
         guard phase != .loading, !removing else { return }
         groups = result.groups.filter { $0.files.count > 1 }
         wastedBytes = result.wastedBytes
         truncated = result.truncated
         clonedBytes = result.clonedBytes ?? 0
-        place = DiskChoice.home
-        searchedPlace = DiskChoice.home
+        // The disk chosen on the page stays chosen: the scan looked there.
+        searchedPlace = place
         selected = []
         phase = .loaded
     }
