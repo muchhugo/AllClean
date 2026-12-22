@@ -25,6 +25,14 @@ walkdir = "2.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1.10.5"
+# Already used by `trash`: asked directly so the move says where the item went.
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSFileManager",
+    "NSString",
+    "NSURL",
+] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

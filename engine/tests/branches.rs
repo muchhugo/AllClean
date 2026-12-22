@@ -279,3 +279,228 @@ fn bad_json_is_an_error_not_a_crash() {
     assert!(call(allclean_list_branches, "{nope")["error"].is_string());
     assert!(call(allclean_delete_branches, "nope")["error"].is_string());
 }
+
+fn commit_at(dir: &Path, file: &str, content: &str, date: &str) {
+    fs::write(dir.join(file), content).unwrap();
+    git(dir, &["add", file]);
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .arg("-C")
+        .arg(dir)
+        .args(["commit", "-q", "-m", &format!("change {file}")])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn sandbox(name: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!("startup-branches-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+    base
+}
+
+/// Pushes `name`, deletes it on the remote and prunes it, as after a merged pull request.
+fn push_and_delete_remote(repo: &Path, name: &str) {
+    git(repo, &["push", "-q", "-u", "origin", name]);
+    git(repo, &["push", "-q", "origin", "--delete", name]);
+    git(repo, &["fetch", "-q", "--prune"]);
+}
+
+fn delete_request(home: &Path, repo: &Path, names: &[(&str, bool)]) -> String {
+    let branches: Vec<Value> = names
+        .iter()
+        .map(|(name, confirmed)| {
+            json!({ "repo": repo.to_string_lossy(), "name": name, "squashConfirmed": confirmed })
+        })
+        .collect();
+    json!({ "home": home.to_string_lossy(), "devRoots": ["~/Projects"], "branches": branches })
+        .to_string()
+}
+
+fn deleted_names(result: &Value) -> Vec<String> {
+    result["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["deleted"] == true)
+        .map(|r| r["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Branches merged with "Squash and merge" or a rebase merge are told apart, and deleted
+/// only when the person confirmed each one.
+#[test]
+fn squash_merged_branches_go_only_when_confirmed() {
+    if !git_found() {
+        return;
+    }
+    let base = sandbox("squash");
+    let home = base.join("home");
+    let repo = home.join("Projects/app");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    commit(&repo, "readme");
+    let remote = base.join("remote.git");
+    git(&base, &["init", "-q", "--bare", remote.to_str().unwrap()]);
+    git(
+        &repo,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&repo, &["push", "-q", "-u", "origin", "main"]);
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+
+    // Two commits, squashed into one on main.
+    git(&repo, &["checkout", "-q", "-b", "squashed"]);
+    commit(&repo, "a");
+    commit(&repo, "b");
+    push_and_delete_remote(&repo, "squashed");
+    // One commit, replayed on main after another change (a rebase merge).
+    git(&repo, &["checkout", "-q", "-b", "rebased", "main"]);
+    commit(&repo, "c");
+    push_and_delete_remote(&repo, "rebased");
+    // Squashed too, but a commit was added afterwards.
+    git(&repo, &["checkout", "-q", "-b", "more-work", "main"]);
+    commit(&repo, "d");
+    push_and_delete_remote(&repo, "more-work");
+    // Its remote branch is gone, but it was never merged.
+    git(&repo, &["checkout", "-q", "-b", "abandoned", "main"]);
+    commit(&repo, "e");
+    push_and_delete_remote(&repo, "abandoned");
+    // Squash merged, but checked out right now in a worktree.
+    git(&repo, &["checkout", "-q", "-b", "busy", "main"]);
+    commit(&repo, "f");
+    push_and_delete_remote(&repo, "busy");
+
+    git(&repo, &["checkout", "-q", "main"]);
+    commit(&repo, "unrelated");
+    for branch in ["squashed", "more-work", "busy"] {
+        git(&repo, &["merge", "-q", "--squash", branch]);
+        git(&repo, &["commit", "-q", "-m", &format!("{branch} (#1)")]);
+    }
+    git(&repo, &["cherry-pick", "rebased"]);
+    git(&repo, &["push", "-q", "origin", "main"]);
+    git(&repo, &["checkout", "-q", "more-work"]);
+    commit(&repo, "later");
+    git(&repo, &["checkout", "-q", "main"]);
+    let wt = base.join("busy-wt");
+    git(
+        &repo,
+        &["worktree", "add", "-q", wt.to_str().unwrap(), "busy"],
+    );
+
+    let request = json!({ "home": home.to_string_lossy(), "devRoots": ["~/Projects"] });
+    let listed = call(allclean_list_branches, &request.to_string());
+    for name in ["squashed", "rebased"] {
+        let b = branch(&listed, name);
+        assert_eq!(b["merged"], false, "{name}");
+        assert_eq!(b["squashMerged"], true, "{name}");
+        assert_eq!(b["canDelete"], false, "{name}: git's -d would refuse it");
+        assert_eq!(b["canDeleteIfConfirmed"], true, "{name}");
+    }
+    for name in ["more-work", "abandoned"] {
+        assert_eq!(branch(&listed, name)["squashMerged"], false, "{name}");
+        assert_eq!(
+            branch(&listed, name)["canDeleteIfConfirmed"],
+            false,
+            "{name}"
+        );
+    }
+    let busy = branch(&listed, "busy");
+    assert_eq!(busy["squashMerged"], true);
+    assert_eq!(busy["canDeleteIfConfirmed"], false, "checked out");
+
+    // Not confirmed: nothing goes.
+    let result = call(
+        allclean_delete_branches,
+        &delete_request(&home, &repo, &[("squashed", false), ("rebased", false)]),
+    );
+    assert!(deleted_names(&result).is_empty(), "{result}");
+
+    // After the listing, more work lands on the branch: the check before deleting sees it.
+    git(&repo, &["checkout", "-q", "rebased"]);
+    commit(&repo, "after-listing");
+    git(&repo, &["checkout", "-q", "main"]);
+
+    let result = call(
+        allclean_delete_branches,
+        &delete_request(
+            &home,
+            &repo,
+            &[
+                ("squashed", true),
+                ("rebased", true),
+                ("more-work", true),
+                ("abandoned", true),
+                ("busy", true),
+            ],
+        ),
+    );
+    assert_eq!(deleted_names(&result), ["squashed"], "{result}");
+    let left = git(&repo, &["branch", "--format=%(refname:short)"]);
+    let left: Vec<&str> = left.lines().collect();
+    assert_eq!(left, ["abandoned", "busy", "main", "more-work", "rebased"]);
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// Without origin/HEAD, the default branch is the newest of the usual names: a develop
+/// ahead of an old main, or a trunk when there is nothing else.
+#[test]
+fn the_default_branch_can_be_develop_or_trunk() {
+    if !git_found() {
+        return;
+    }
+    let base = sandbox("default");
+    let home = base.join("home");
+    let flow = home.join("Projects/flow");
+    fs::create_dir_all(&flow).unwrap();
+    git(&flow, &["init", "-q"]);
+    commit_at(&flow, "readme", "1", "2024-01-01T10:00:00");
+    git(&flow, &["checkout", "-q", "-b", "develop"]);
+    git(&flow, &["checkout", "-q", "-b", "feature"]);
+    commit_at(&flow, "feature", "2", "2024-02-01T10:00:00");
+    git(&flow, &["checkout", "-q", "develop"]);
+    git(&flow, &["merge", "-q", "--ff-only", "feature"]);
+    commit_at(&flow, "next", "3", "2024-03-01T10:00:00");
+
+    let solo = home.join("Projects/solo");
+    fs::create_dir_all(&solo).unwrap();
+    git(&solo, &["init", "-q"]);
+    commit_at(&solo, "readme", "1", "2024-01-01T10:00:00");
+    git(&solo, &["branch", "-m", "trunk"]);
+    git(&solo, &["branch", "done"]);
+
+    let request = json!({ "home": home.to_string_lossy(), "devRoots": ["~/Projects"] });
+    let listed = call(allclean_list_branches, &request.to_string());
+    let in_repo = |repo: &Path, name: &str| -> Value {
+        listed["branches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["repo"] == repo.to_string_lossy().as_ref() && b["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {listed}"))
+            .clone()
+    };
+    let feature = in_repo(&flow, "feature");
+    assert_eq!(feature["defaultBranch"], "develop");
+    assert_eq!(feature["merged"], true);
+    assert_eq!(feature["canDelete"], true);
+    let done = in_repo(&solo, "done");
+    assert_eq!(done["defaultBranch"], "trunk");
+    assert_eq!(done["canDelete"], true);
+    let _ = fs::remove_dir_all(&base);
+}

@@ -1,10 +1,16 @@
 //! Old git branches and worktrees in the project folders, and deleting branches that are
 //! already merged.
 //!
-//! A branch is only ever deleted with `git branch -d` (never `-D`), so git itself refuses
-//! anything that is not merged. Before that, each branch is checked again against a fresh
-//! listing: merged into the repo's default branch, not the current branch, not checked out
-//! in any worktree, and not the default branch itself. A deleted branch does not go to the
+//! A merged branch is deleted with `git branch -d`, so git itself refuses anything that is
+//! not merged. Before that, each branch is checked again against a fresh listing: merged
+//! into the repo's default branch, not the current branch, not checked out in any worktree,
+//! and not the default branch itself.
+//!
+//! A branch merged with GitHub's "Squash and merge" (or a rebase merge) has none of its
+//! commits in the default branch, so git calls it unmerged. It is told apart when its
+//! remote branch is gone and every change in it is already in the default branch. Such a
+//! branch is only deleted (with `git branch -D`) when the person confirmed it, and only
+//! after the same check runs again right before. A deleted branch does not go to the
 //! Trash; its commits stay reachable only through git's reflog for a while.
 
 use std::collections::{HashMap, HashSet};
@@ -23,6 +29,9 @@ use crate::options::Exclusions;
 const SEARCH_DEPTH: u32 = 4;
 /// Branch names that are a repo's main line, never offered even when merged.
 const MAIN_LINES: &[&str] = &["main", "master", "develop", "development", "dev", "trunk"];
+/// Names tried for the default branch when `origin/HEAD` is not set, after the repo's
+/// `init.defaultBranch`.
+const DEFAULT_NAMES: &[&str] = &["main", "master", "develop", "trunk"];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -65,6 +74,14 @@ pub struct Branch {
     pub behind: Option<u32>,
     /// Merged, not current, not checked out anywhere and not a main line.
     pub can_delete: bool,
+    /// Merged with "Squash and merge" or a rebase: its remote branch is gone and every
+    /// change in it is already in the default branch, though its commits are not.
+    #[serde(default)]
+    pub squash_merged: bool,
+    /// Squash merged, not current, not checked out anywhere and not a main line: it can be
+    /// deleted once the person confirms it, because git can't check it by itself.
+    #[serde(default)]
+    pub can_delete_if_confirmed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,6 +113,9 @@ pub struct BranchesResult {
 pub struct BranchTarget {
     pub repo: String,
     pub name: String,
+    /// The person confirmed deleting this branch though git calls it unmerged, because it
+    /// was squash merged. Without it such a branch is refused.
+    pub squash_confirmed: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -146,7 +166,8 @@ pub fn list_branches(request: &BranchesRequest) -> BranchesResult {
     result
 }
 
-/// Deletes merged branches with `git branch -d`, each checked against a fresh listing first.
+/// Deletes merged branches with `git branch -d`, and confirmed squash merged ones with
+/// `git branch -D`, each checked against a fresh listing first.
 pub fn delete_branches(request: &DeleteBranchesRequest) -> DeleteBranchesResult {
     let repos = find_repos(&request.dev_roots, &request.rules, request.home.as_deref());
     let now = SystemTime::now();
@@ -196,16 +217,28 @@ fn check_and_delete(
         .iter()
         .find(|b| b.name == target.name)
         .ok_or("no such branch")?;
-    if !branch.can_delete {
-        return Err(refusal(branch).into());
-    }
-    let said = git::change_in(repo, &["branch", "-d", "--", &target.name])?;
+    let flag = if branch.can_delete {
+        "-d"
+    } else if branch.can_delete_if_confirmed && target.squash_confirmed {
+        // The listing may be a while old by now: look again right before deleting, since
+        // git's `-D` checks nothing.
+        let still = default_ref(repo).is_some_and(|d| is_squash_merged(repo, &d, &target.name));
+        if !still {
+            return Err("its changes are no longer all in the default branch".into());
+        }
+        "-D"
+    } else {
+        return Err(refusal(branch, target.squash_confirmed).into());
+    };
+    let said = git::change_in(repo, &["branch", flag, "--", &target.name])?;
     branches.retain(|b| b.name != target.name);
     Ok(said)
 }
 
-fn refusal(branch: &Branch) -> &'static str {
-    if branch.is_current {
+fn refusal(branch: &Branch, squash_confirmed: bool) -> &'static str {
+    if branch.can_delete_if_confirmed && !squash_confirmed {
+        "it was merged with squash, so deleting it must be confirmed"
+    } else if branch.is_current {
         "it is the current branch"
     } else if branch.checked_out {
         "it is checked out in a worktree"
@@ -264,7 +297,9 @@ fn walk(dir: &Path, depth: u32, exclusions: &Exclusions, repos: &mut Vec<PathBuf
     }
 }
 
-/// The branch everything is compared with: `origin/HEAD`, else a local main or master.
+/// The branch everything is compared with: `origin/HEAD` when it is set. Otherwise, of the
+/// repo's `init.defaultBranch` and the usual names, here or on origin, the one with the
+/// newest commit, so a develop that moves ahead of a stale main is the one used.
 fn default_ref(repo: &Path) -> Option<String> {
     let remote = git::read_in(
         repo,
@@ -272,16 +307,110 @@ fn default_ref(repo: &Path) -> Option<String> {
     )
     .map(|t| t.trim().to_string())
     .filter(|r| r.starts_with("refs/remotes/") && ref_exists(repo, r));
-    remote.or_else(|| {
-        ["refs/heads/main", "refs/heads/master"]
-            .into_iter()
-            .find(|r| ref_exists(repo, r))
-            .map(str::to_string)
-    })
+    remote.or_else(|| newest_ref(repo, &default_candidates(repo)))
+}
+
+/// Full ref names to try, best first: each name as a local branch, then on origin.
+fn default_candidates(repo: &Path) -> Vec<String> {
+    let configured = git::read_in(repo, &["config", "--get", "init.defaultBranch"])
+        .map(|t| t.trim().to_string())
+        .filter(|n| git::is_safe_branch_name(n));
+    let mut names: Vec<String> = configured.into_iter().collect();
+    for name in DEFAULT_NAMES {
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    names
+        .iter()
+        .flat_map(|n| {
+            [
+                format!("refs/heads/{n}"),
+                format!("refs/remotes/origin/{n}"),
+            ]
+        })
+        .collect()
+}
+
+/// Of `candidates`, the one that exists with the newest commit; the first one on a tie.
+fn newest_ref(repo: &Path, candidates: &[String]) -> Option<String> {
+    let mut args = vec![
+        "for-each-ref",
+        "--format=%(refname)%00%(committerdate:unix)",
+    ];
+    args.extend(candidates.iter().map(String::as_str));
+    let text = git::read_in(repo, &args)?;
+    let dates: HashMap<&str, i64> = text
+        .lines()
+        .filter_map(|line| {
+            let (name, date) = line.split_once('\0')?;
+            Some((name, date.trim().parse().ok()?))
+        })
+        .collect();
+    candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| Some((dates.get(c.as_str())?, std::cmp::Reverse(i), c)))
+        .max()
+        .map(|(_, _, c)| c.clone())
 }
 
 fn ref_exists(repo: &Path, full_ref: &str) -> bool {
     git::read_in(repo, &["rev-parse", "--verify", "--quiet", full_ref]).is_some()
+}
+
+/// True when every change in `branch` is already in `default` though its commits are not,
+/// as after "Squash and merge" or a rebase merge: either each of its commits has a twin in
+/// `default` (`git cherry` marks all with "-"), or every file it changed since it left
+/// `default` is the same there now. Anything git can't answer counts as not merged.
+fn is_squash_merged(repo: &Path, default: &str, branch: &str) -> bool {
+    let full = format!("refs/heads/{branch}");
+    every_commit_has_a_twin(repo, default, &full) || every_change_is_in(repo, default, &full)
+}
+
+fn every_commit_has_a_twin(repo: &Path, default: &str, full: &str) -> bool {
+    let Some(text) = git::read_in(repo, &["cherry", default, full]) else {
+        return false;
+    };
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    !lines.is_empty() && lines.iter().all(|l| l.starts_with("- "))
+}
+
+fn every_change_is_in(repo: &Path, default: &str, full: &str) -> bool {
+    let Some(base) = git::read_in(repo, &["merge-base", default, full]) else {
+        return false;
+    };
+    let Some(changed) = changed_files(repo, base.trim(), full) else {
+        return false;
+    };
+    let Some(different) = changed_files(repo, default, full) else {
+        return false;
+    };
+    !changed.is_empty() && changed.is_disjoint(&different)
+}
+
+/// The paths whose content differs between two commits, or None when git can't say.
+fn changed_files(repo: &Path, from: &str, to: &str) -> Option<HashSet<String>> {
+    let text = git::read_in(
+        repo,
+        &[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            from,
+            to,
+            "--",
+        ],
+    )?;
+    Some(
+        text.split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
 }
 
 fn short_ref(full_ref: &str) -> &str {
@@ -372,6 +501,12 @@ fn repo_branches(repo: &Path, worktrees: &[git::Worktree], now: SystemTime) -> V
             let counts = default
                 .as_deref()
                 .and_then(|d| behind_ahead(repo, d, &line.name));
+            let squash_merged = !is_merged
+                && line.upstream_gone
+                && counts.is_some_and(|(_, ahead)| ahead > 0)
+                && default
+                    .as_deref()
+                    .is_some_and(|d| is_squash_merged(repo, d, &line.name));
             Branch {
                 repo: repo.to_string_lossy().into_owned(),
                 age_days: age(line.committed, now).unwrap_or(0),
@@ -390,6 +525,8 @@ fn repo_branches(repo: &Path, worktrees: &[git::Worktree], now: SystemTime) -> V
                 behind: counts.map(|c| c.0),
                 ahead: counts.map(|c| c.1),
                 can_delete: is_merged && !checked_out && !main_line,
+                squash_merged,
+                can_delete_if_confirmed: squash_merged && !checked_out && !main_line,
                 name: line.name,
             }
         })

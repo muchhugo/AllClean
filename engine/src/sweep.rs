@@ -110,25 +110,31 @@ pub fn clean(
 /// Deletes a file or folder for good, as much of it as the system lets go. Files that are
 /// open or locked stay, and so do the folders holding them. Links are removed, never followed,
 /// and another disk mounted inside is never entered: it stays, and so does the folder.
+/// When something stays, the error is the first one a file gave, which says why.
 pub fn remove_what_can_go(path: &Path) -> io::Result<()> {
     let device = fsutil::device_of_path(path);
-    for entry in walkdir::WalkDir::new(path)
+    // Folders come before their contents here, so leaving out another disk skips just that
+    // folder. (Asking walkdir for contents first would make the skip land on the folder
+    // holding it and leave its later files behind.) Going backwards empties each folder
+    // before removing it.
+    let entries: Vec<walkdir::DirEntry> = walkdir::WalkDir::new(path)
         .follow_links(false)
         .follow_root_links(false)
-        .contents_first(true)
         .into_iter()
         .filter_entry(|e| fsutil::on_device(e, device))
         .flatten()
-    {
+        .collect();
+    let mut first_error = None;
+    for entry in entries.iter().rev() {
         let p = entry.path();
         if entry.file_type().is_dir() {
             let _ = std::fs::remove_dir(p);
-        } else {
-            let _ = remove_file_or_link(p);
+        } else if let Err(error) = remove_file_or_link(p) {
+            first_error.get_or_insert(error);
         }
     }
     if fsutil::exists(path) {
-        Err(io::Error::other("some files are in use"))
+        Err(first_error.unwrap_or_else(|| io::Error::other("some files are in use")))
     } else {
         Ok(())
     }
@@ -368,13 +374,21 @@ mod tests {
     fn deleting_for_good_never_enters_another_disk() {
         let dir = sandbox("mounted-delete");
         write(&dir.join("job/mnt/photo.jpg"), 10);
-        write(&dir.join("job/log.txt"), 10);
+        write(&dir.join("job/mnt/album/cover.jpg"), 10);
+        // The order a folder lists its files in depends on the file system, so there are
+        // enough neighbours for some to come after the mounted folder.
+        let logs: Vec<PathBuf> = (0..32)
+            .map(|i| dir.join(format!("job/log-{i}.txt")))
+            .collect();
+        logs.iter().for_each(|log| write(log, 10));
         let removed = fsutil::other_device::mounted_at(&dir.join("job/mnt"), || {
             remove_what_can_go(&dir.join("job"))
         });
         assert!(removed.is_err(), "the folder stays around the other disk");
         assert!(dir.join("job/mnt/photo.jpg").exists());
-        assert!(!dir.join("job/log.txt").exists(), "the rest still goes");
+        assert!(dir.join("job/mnt/album/cover.jpg").exists());
+        let left: Vec<_> = logs.iter().filter(|log| log.exists()).collect();
+        assert!(left.is_empty(), "the rest still goes: {left:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 

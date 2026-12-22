@@ -69,17 +69,15 @@ struct AppCommands: Commands {
     }
 }
 
-/// The menu bar icon and the total next to it. Its own view, so only it redraws when the total changes.
+/// The menu bar icon and what cleaning takes next to it. Its own view, so only it redraws when
+/// the figure changes. The review groups stay out: they are the person's own files.
 private struct MenuBarLabel: View {
     @ObservedObject var model: AppModel
-    // The review groups' lists count in the total too.
-    @ObservedObject private var tools = ToolsModel.shared
-    @ObservedObject private var duplicates = DuplicatesModel.shared
 
     var body: some View {
-        let total = FreeableSpace.current.total
+        let cleanup = model.total
         Image(nsImage: BrandImage.menuBar)
-        if total > 0 { Text(Fmt.short(total)) }
+        if cleanup > 0 { Text(Fmt.short(cleanup)) }
     }
 }
 
@@ -119,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppModel.shared.scan(mode: env["ALLCLEAN_SCAN_MODE"].flatMap(ScanMode.init(rawValue:)))
         }
         Updater.shared.start()
+        SpaceWatch.shared.start()
         NotchController.shared.refresh()
         AppModel.shared.refreshFullDiskAccess()
     }

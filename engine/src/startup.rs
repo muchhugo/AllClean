@@ -1,10 +1,15 @@
 //! What starts with the computer, and turning one item on or off.
 //!
 //! Nothing is ever deleted here. Turning an item off is always reversible and done
-//! the way the system itself does it: `launchctl disable` on a Mac, the
-//! StartupApproved values Task Manager writes on Windows, and a `Hidden=true`
-//! override in `~/.config/autostart` on Linux. Items that belong to the whole
-//! system are listed for information only.
+//! the way the system itself does it: `launchctl disable` on a Mac (and `bootout`, so the
+//! agent stops now), the StartupApproved values Task Manager writes on Windows, and on
+//! Linux a `Hidden=true` override in `~/.config/autostart` or `systemctl --user disable`.
+//! Items that belong to the whole system, and Windows scheduled tasks, are listed for
+//! information only.
+
+pub mod runner;
+pub mod schtasks;
+pub mod systemd;
 
 use std::path::{Path, PathBuf};
 
@@ -36,6 +41,10 @@ pub enum StartupKind {
     StartupFolder,
     /// Linux: a `.desktop` file in an autostart folder.
     Autostart,
+    /// Linux: a unit of the person's own systemd manager.
+    SystemdUnit,
+    /// Windows: a scheduled task that runs when someone signs in.
+    ScheduledTask,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,9 +401,41 @@ pub mod xdg {
     }
 }
 
-/// launchd on a Mac: what can be read without the system.
+/// launchd on a Mac: what can be read without the system, and the commands that change it.
 pub mod launchd {
     use std::collections::HashMap;
+    use std::path::Path;
+
+    use super::runner::Runner;
+
+    pub const LAUNCHCTL: &str = "/bin/launchctl";
+
+    /// Turns the person's agent on or off for the next sign-in, then loads or unloads it
+    /// now, so turning one off also stops the program it runs. Only the first step must
+    /// work: an agent that was not loaded, or already was, keeps its new state.
+    pub fn set_agent(
+        runner: &dyn Runner,
+        uid: u32,
+        label: &str,
+        plist: &Path,
+        enabled: bool,
+    ) -> Result<(), String> {
+        if !is_safe_label(label) {
+            return Err("unexpected label".into());
+        }
+        let domain = format!("gui/{uid}");
+        let service = format!("{domain}/{label}");
+        if enabled {
+            runner.run(LAUNCHCTL, &["enable", &service])?;
+            if let Some(path) = plist.to_str() {
+                let _ = runner.run(LAUNCHCTL, &["bootstrap", &domain, path]);
+            }
+        } else {
+            runner.run(LAUNCHCTL, &["disable", &service])?;
+            let _ = runner.run(LAUNCHCTL, &["bootout", &service]);
+        }
+        Ok(())
+    }
 
     /// Labels may only hold these characters before they go into a launchctl argument.
     pub fn is_safe_label(label: &str) -> bool {
@@ -500,6 +541,7 @@ pub mod windows {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod platform {
+    use super::runner::SystemRunner;
     use super::*;
     use crate::apps::InstalledApps;
     use crate::model::RunningApps;
@@ -515,8 +557,9 @@ mod platform {
 
     pub fn list(request: &StartupRequest) -> StartupResult {
         let (user, system) = dirs(request.home.as_deref(), request.system_dirs.as_deref());
-        let apps = InstalledApps::load(&RunningApps::default(), &home_of(request.home.as_deref()));
-        let items = xdg::entries(&user, &system)
+        let home = home_of(request.home.as_deref());
+        let apps = InstalledApps::load(&RunningApps::default(), &home);
+        let mut items: Vec<StartupItem> = xdg::entries(&user, &system)
             .iter()
             .map(|e| {
                 let icon = e
@@ -527,6 +570,14 @@ mod platform {
                 xdg::to_item(e, icon)
             })
             .collect();
+        // systemd's user manager belongs to the person running AllClean, never to another
+        // home folder given for a test.
+        if request.home.is_none()
+            && let Some(systemctl) = systemd::systemctl()
+        {
+            let icon = |name: &str| apps.icon_for(name);
+            items.extend(systemd::items(&SystemRunner, systemctl, &home, &icon));
+        }
         StartupResult {
             items,
             supported: true,
@@ -534,6 +585,10 @@ mod platform {
     }
 
     pub fn set(request: &SetStartupRequest, item: &StartupItem) -> Result<(), String> {
+        if let Some(unit) = systemd::unit_of(&item.id) {
+            let systemctl = systemd::systemctl().ok_or("systemctl was not found")?;
+            return systemd::set(&SystemRunner, systemctl, unit, request.enabled);
+        }
         let (user, system) = dirs(request.home.as_deref(), request.system_dirs.as_deref());
         let file_name = xdg::file_name_of(&item.id).ok_or("unknown item")?;
         let entry = xdg::entries(&user, &system)
@@ -547,14 +602,14 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use std::collections::HashMap;
-    use std::process::{Command, Stdio};
 
+    use super::launchd::LAUNCHCTL;
+    use super::runner::{Runner, SystemRunner};
     use super::*;
     use crate::apps::InstalledApps;
     use crate::fsutil;
     use crate::model::RunningApps;
 
-    const LAUNCHCTL: &str = "/bin/launchctl";
     const PREFIX: &str = "launchd:";
 
     struct Place {
@@ -596,21 +651,9 @@ mod platform {
         unsafe { libc::getuid() }
     }
 
-    fn launchctl(args: &[&str]) -> Result<String, String> {
-        let out = Command::new(LAUNCHCTL)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        }
-    }
-
     fn overrides(domain: &str) -> HashMap<String, bool> {
-        launchctl(&["print-disabled", domain])
+        SystemRunner
+            .run(LAUNCHCTL, &["print-disabled", domain])
             .map(|t| launchd::parse_disabled(&t))
             .unwrap_or_default()
     }
@@ -702,14 +745,9 @@ mod platform {
         if item.scope != StartupScope::User {
             return Err("system items are read-only".into());
         }
-        let path = item.id.strip_prefix(PREFIX).ok_or("unknown item")?;
-        let job = read_job(Path::new(path)).ok_or("unreadable item")?;
-        if !launchd::is_safe_label(&job.label) {
-            return Err("unexpected label".into());
-        }
-        let action = if request.enabled { "enable" } else { "disable" };
-        let target = format!("gui/{}/{}", uid(), job.label);
-        launchctl(&[action, &target]).map(|_| ())
+        let path = Path::new(item.id.strip_prefix(PREFIX).ok_or("unknown item")?);
+        let job = read_job(path).ok_or("unreadable item")?;
+        launchd::set_agent(&SystemRunner, uid(), &job.label, path, request.enabled)
     }
 }
 
@@ -717,6 +755,7 @@ mod platform {
 mod platform {
     use std::time::SystemTime;
 
+    use super::runner::SystemRunner;
     use super::*;
     use crate::apps::InstalledApps;
     use crate::fsutil;
@@ -883,11 +922,28 @@ mod platform {
         items
     }
 
+    /// Scheduled tasks that run at sign-in, from Windows' own schtasks program.
+    fn task_items(apps: &InstalledApps) -> Vec<StartupItem> {
+        let env = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+        let schtasks = crate::catalog::windows_folder(env("SystemRoot"), env("windir"))
+            .join(r"System32\schtasks.exe");
+        let Some(schtasks) = schtasks.to_str() else {
+            return Vec::new();
+        };
+        let me = std::env::var("USERNAME").unwrap_or_default();
+        let icon = |name: &str| apps.icon_for(name);
+        schtasks::items(&SystemRunner, schtasks, &me, &icon)
+    }
+
     pub fn list(request: &StartupRequest) -> StartupResult {
         let home = home_of(request.home.as_deref());
         let apps = InstalledApps::load(&RunningApps::default(), &home);
         let mut items = run_items(&apps);
         items.extend(folder_items(&home, &apps));
+        // Tasks belong to this computer, never to another home folder given for a test.
+        if request.home.is_none() {
+            items.extend(task_items(&apps));
+        }
         StartupResult {
             items,
             supported: true,
@@ -966,6 +1022,37 @@ mod tests {
             launchd::app_of("/Applications/Zoom.app/Contents/MacOS/zoom").as_deref(),
             Some("/Applications/Zoom.app")
         );
+    }
+
+    #[test]
+    fn turning_an_agent_off_also_stops_it_and_on_also_loads_it() {
+        use super::runner::fake::FakeRunner;
+        let plist = Path::new("/Users/ana/Library/LaunchAgents/com.example.agent.plist");
+        let runner = FakeRunner::default()
+            .answer("/bin/launchctl disable", Ok(""))
+            .answer("/bin/launchctl enable", Ok(""))
+            .answer(
+                "/bin/launchctl bootout",
+                Err("Boot-out failed: 3: No such process"),
+            )
+            .answer("/bin/launchctl bootstrap", Ok(""));
+        launchd::set_agent(&runner, 501, "com.example.agent", plist, false).unwrap();
+        launchd::set_agent(&runner, 501, "com.example.agent", plist, true).unwrap();
+        assert_eq!(
+            *runner.calls.borrow(),
+            [
+                "/bin/launchctl disable gui/501/com.example.agent",
+                "/bin/launchctl bootout gui/501/com.example.agent",
+                "/bin/launchctl enable gui/501/com.example.agent",
+                "/bin/launchctl bootstrap gui/501 /Users/ana/Library/LaunchAgents/com.example.agent.plist",
+            ]
+        );
+
+        // When launchd refuses the change itself, the agent is left running as it was.
+        let refusing = FakeRunner::default().answer("/bin/launchctl disable", Err("denied"));
+        assert!(launchd::set_agent(&refusing, 501, "com.example.agent", plist, false).is_err());
+        assert_eq!(refusing.calls.borrow().len(), 1);
+        assert!(launchd::set_agent(&refusing, 501, "-x", plist, false).is_err());
     }
 
     #[test]

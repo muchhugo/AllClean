@@ -180,6 +180,7 @@ dependencies = [
  "dirs 7.0.0",
  "glob",
  "libc",
+ "objc2-foundation 0.3.2",
  "plist",
  "serde",
  "serde_json",
