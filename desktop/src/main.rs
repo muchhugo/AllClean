@@ -166,6 +166,11 @@ pub fn show_window(cx: &mut App) {
             Theme::refresh(appearance, window, cx);
             window.refresh();
         });
+        // The first close with the tray icon on says once that AllClean stays there.
+        let asked = root.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            asked.update(cx, |root, cx| root.window_may_close(window, cx))
+        });
         let main = cx.global_mut::<Main>();
         main.window = Some(window.window_handle());
         main._appearance = Some(subscription);

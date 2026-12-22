@@ -101,6 +101,8 @@ pub enum Confirm {
     Worktrees,
     DeleteBranches,
     PermanentMode,
+    /// Shown once, the first time the window closes while the tray icon keeps AllClean running.
+    TrayNotice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -666,6 +668,7 @@ impl Root {
         window.focus(&self.focus, cx);
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
+            Confirm::TrayNotice => window.remove_window(),
             Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
             Confirm::DeleteBranches => self.delete_chosen_branches(cx),
             Confirm::Items
@@ -687,9 +690,10 @@ impl Root {
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
             Confirm::Worktrees => self.branches.plan(),
-            Confirm::EmptyTrashes | Confirm::DeleteBranches | Confirm::PermanentMode => {
-                CleanPlan::default()
-            }
+            Confirm::EmptyTrashes
+            | Confirm::DeleteBranches
+            | Confirm::PermanentMode
+            | Confirm::TrayNotice => CleanPlan::default(),
         }
     }
 
@@ -1067,6 +1071,21 @@ impl Root {
 
     pub fn tray_running(&self) -> bool {
         self.tray.is_some()
+    }
+
+    /// Asked by the window before it closes. With the tray icon on, the first close says once
+    /// that AllClean keeps running there, and the window closes from that notice. Every
+    /// other close goes ahead.
+    pub fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.tray_running() || !self.settings.take_tray_notice() {
+            return true;
+        }
+        self.settings.save();
+        self.showing_failures = false;
+        self.confirm = Some(Confirm::TrayNotice);
+        window.focus(&self.dialog_accept, cx);
+        cx.notify();
+        false
     }
 
     pub fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {

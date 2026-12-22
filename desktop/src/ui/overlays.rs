@@ -123,6 +123,7 @@ impl Root {
             Confirm::EmptyTrashes => self.empty_trashes_question(),
             Confirm::Worktrees => self.worktrees_question(),
             Confirm::DeleteBranches => self.delete_branches_question(),
+            Confirm::TrayNotice => tray_notice(),
             confirm => self.clean_question(confirm),
         };
         Some(self.dialog(question, theme, cx))
@@ -223,6 +224,7 @@ impl Root {
                     &format!("Borrar {size} para siempre"),
                 ),
                 permanent: true,
+                ..Question::default()
             };
         }
         let freed_later = tr(
@@ -265,6 +267,7 @@ impl Root {
                 &format!("Mover {size} a la {}", trash_name()),
             ),
             permanent: false,
+            ..Question::default()
         }
     }
 
@@ -326,6 +329,7 @@ impl Root {
                 &format!("Borrar {size} para siempre"),
             ),
             permanent: true,
+            ..Question::default()
         }
     }
 
@@ -334,8 +338,11 @@ impl Root {
         let (glyph, tint) = if question.permanent {
             (Icon::Alert, theme.danger)
         } else {
-            (Icon::Trash, theme.brand)
+            (question.icon.unwrap_or(Icon::Trash), theme.brand)
         };
+        let cancel = question
+            .cancel
+            .unwrap_or_else(|| tr("Cancelar", "Cancel", "Cancelar"));
         let scrim = theme.window.opacity(0.7);
         deferred(
             div()
@@ -383,7 +390,7 @@ impl Root {
                                 .child(
                                     kit::button(
                                         "confirm-cancel",
-                                        tr("Cancelar", "Cancel", "Cancelar"),
+                                        cancel,
                                         Kind::Secondary,
                                         true,
                                         theme,
@@ -535,12 +542,37 @@ impl Root {
 }
 
 /// What a confirmation asks, says and offers.
+#[derive(Default)]
 pub(super) struct Question {
     pub title: String,
     pub message: String,
     pub action: String,
     /// Nothing can be undone: the dialog wears the warning color.
     pub permanent: bool,
+    /// The picture on top, when the question isn't about removing something.
+    pub icon: Option<Icon>,
+    /// The words on the button that keeps things as they are, when "Cancel" doesn't fit.
+    pub cancel: Option<String>,
+}
+
+/// Said once, the first time the window closes while the tray icon is on.
+fn tray_notice() -> Question {
+    Question {
+        title: tr(
+            "O AllClean continua na bandeja",
+            "AllClean keeps running in the tray",
+            "AllClean sigue en la bandeja",
+        ),
+        message: tr(
+            "Fechar a janela não encerra o app. O ícone na bandeja mostra quanto dá para limpar e abre a janela de novo. Para encerrar, use Sair no menu do ícone. Dá para tirar o ícone nos Ajustes.",
+            "Closing the window doesn't quit the app. The tray icon shows how much there is to clean up and opens the window again. To quit, use Quit in the icon's menu. You can turn the icon off in Settings.",
+            "Cerrar la ventana no cierra la app. El icono de la bandeja muestra cuánto hay para limpiar y vuelve a abrir la ventana. Para salir, usa Salir en el menú del icono. Puedes quitar el icono en Ajustes.",
+        ),
+        action: tr("Fechar a janela", "Close the window", "Cerrar la ventana"),
+        icon: Some(Icon::Info),
+        cancel: Some(tr("Manter aberta", "Keep it open", "Mantenerla abierta")),
+        ..Question::default()
+    }
 }
 
 /// Asked once each time "Delete forever" is chosen in Settings.
@@ -568,6 +600,7 @@ fn permanent_mode_question() -> Question {
             "Borrar para siempre",
         ),
         permanent: true,
+        ..Question::default()
     }
 }
 
