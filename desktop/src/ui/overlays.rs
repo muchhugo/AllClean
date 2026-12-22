@@ -9,6 +9,7 @@ use gpui::{
 use crate::app::{Confirm, Root, file_manager, trash_name};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, radius, space, text_size};
+use crate::tools::failures;
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 
@@ -73,8 +74,19 @@ impl Root {
         )
     }
 
-    pub(super) fn toast_view(&self, theme: &Theme) -> Option<AnyElement> {
+    pub(super) fn toast_view(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let message = self.toast.clone()?;
+        let details = self.toast_details.then(|| {
+            kit::button(
+                "toast-details",
+                tr("Ver detalhes", "See details", "Ver detalles"),
+                Kind::Secondary,
+                true,
+                theme,
+            )
+            .flex_none()
+            .on_click(cx.listener(|this, _, window, cx| this.open_failures(window, cx)))
+        });
         Some(
             deferred(
                 div()
@@ -89,11 +101,15 @@ impl Root {
                             .id("toast")
                             .role(Role::Status)
                             .aria_label(SharedString::from(message.clone()))
-                            .max_w(px(520.0))
+                            .max_w(px(560.0))
                             .px(px(space::L))
                             .py(px(space::M))
+                            .flex()
+                            .items_center()
+                            .gap(px(space::M))
                             .text_size(px(text_size::CALLOUT))
-                            .child(message),
+                            .child(div().min_w_0().child(message))
+                            .children(details),
                     ),
             )
             .with_priority(1)
@@ -400,6 +416,121 @@ impl Root {
         )
         .with_priority(2)
         .into_any_element()
+    }
+}
+
+impl Root {
+    /// The list behind the toast's "See details": each item the last cleanup left, and why.
+    pub(super) fn failures_view(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.showing_failures {
+            return None;
+        }
+        let count = self.failures.len();
+        let subtitle = if count == 1 {
+            tr(
+                "1 item continua no lugar.",
+                "1 item stayed where it was.",
+                "1 elemento sigue en su sitio.",
+            )
+        } else {
+            tr(
+                &format!("{count} itens continuam no lugar."),
+                &format!("{count} items stayed where they were."),
+                &format!("{count} elementos siguen en su sitio."),
+            )
+        };
+        let rows = self.failures.iter().map(|failure| {
+            div()
+                .py(px(space::S))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .child(failure.name()),
+                )
+                .child(
+                    div()
+                        .text_size(px(text_size::CALLOUT))
+                        .text_color(theme.text_secondary)
+                        .child(failures::reason_text(failure.reason)),
+                )
+                .child(
+                    div()
+                        .text_size(px(text_size::CAPTION))
+                        .text_color(theme.text_tertiary)
+                        .truncate()
+                        .child(crate::settings::tilde(std::path::Path::new(&failure.path))),
+                )
+        });
+        let title = tr("O que não saiu", "What didn't go", "Lo que no se fue");
+        Some(
+            deferred(
+                div()
+                    .id("failures-scrim")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .bg(theme.window.opacity(0.7))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .on_click(cx.listener(|this, _, window, cx| this.close_failures(window, cx)))
+                    .child(
+                        kit::floating(theme)
+                            .id("failures-dialog")
+                            .role(Role::Dialog)
+                            .aria_label(SharedString::from(title.clone()))
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .w(px(520.0))
+                            .p(px(space::XL))
+                            .flex()
+                            .flex_col()
+                            .gap(px(space::M))
+                            .shadow_lg()
+                            .child(kit::icon_tile(Icon::Alert, theme.warning, 40.0))
+                            .child(
+                                div()
+                                    .pt(px(space::XS))
+                                    .text_size(px(text_size::HEADING))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(text_size::BODY))
+                                    .text_color(theme.text_secondary)
+                                    .child(subtitle),
+                            )
+                            .child(
+                                div()
+                                    .id("failures-list")
+                                    .max_h(px(320.0))
+                                    .overflow_y_scroll()
+                                    .border_t_1()
+                                    .border_color(theme.separator)
+                                    .children(rows),
+                            )
+                            .child(
+                                div().pt(px(space::M)).flex().justify_end().child(
+                                    kit::button("failures-close", "OK", Kind::Primary, true, theme)
+                                        .track_focus(&self.dialog_focus)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_failures(window, cx)
+                                        })),
+                                ),
+                            ),
+                    ),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
     }
 }
 

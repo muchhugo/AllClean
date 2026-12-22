@@ -237,8 +237,10 @@ final class DuplicatesModel: ObservableObject {
         let freed = drop { done.contains($0) }
         drop { missing.contains($0) }
         selected.subtract(gone)
-        AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
-                                                    permanent: permanent, changed: done.count, missing: missing.count)
+        AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
+                                                             permanent: permanent, changed: done.count,
+                                                             missing: missing.count),
+                                         result: result)
         RemovedPaths.announce(gone, sizes: removedSizes)
     }
 

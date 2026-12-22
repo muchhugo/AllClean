@@ -148,6 +148,9 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.toast)
+        .sheet(isPresented: $model.showingCleanupFailures) {
+            CleanupFailuresSheet()
+        }
         .onAppear { MainWindow.opener = openWindow }
         .task { await SmokeTour.walk { selection = $0 } }
         .task(id: model.toast) {

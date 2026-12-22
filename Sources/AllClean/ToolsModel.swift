@@ -318,9 +318,11 @@ final class ToolsModel: ObservableObject {
                 let model = ToolsModel.shared
                 let done = Set(result.done)
                 let freed = chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-                AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
-                                                            permanent: permanent, changed: done.count,
-                                                            missing: result.missing?.count ?? 0)
+                AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed,
+                                                                     notMoved: Removal.notRemoved(result),
+                                                                     permanent: permanent, changed: done.count,
+                                                                     missing: result.missing?.count ?? 0),
+                                                 result: result)
                 model.clearing = nil
                 let gone = done.union(result.missing ?? [])
                 let sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
@@ -398,9 +400,11 @@ final class ToolsModel: ObservableObject {
                 let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
                 let gone = done.union(result.missing ?? [])
                 model.removingLargeFiles = false
-                AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
-                                                            permanent: permanent, changed: done.count,
-                                                            missing: result.missing?.count ?? 0)
+                AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed,
+                                                                     notMoved: Removal.notRemoved(result),
+                                                                     permanent: permanent, changed: done.count,
+                                                                     missing: result.missing?.count ?? 0),
+                                                 result: result)
                 let sizes = RemovedPaths.sizes(of: movable, in: gone, path: { $0.path }, size: { $0.size })
                 RemovedPaths.announce(gone, sizes: sizes)
             }

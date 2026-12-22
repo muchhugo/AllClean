@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use allclean_engine::{
-    Category, Item, ScanRequest, TrashRequest, TrashTarget, Volume, move_to_trash, scan_cancellable,
+    Category, Item, ScanRequest, TrashRequest, TrashResult, TrashTarget, Volume, move_to_trash,
+    scan_cancellable,
 };
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, ScrollHandle, Subscription,
@@ -30,6 +31,7 @@ use crate::tools::branches::{self, Branches};
 use crate::tools::deep_scan::DeepScan;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
+use crate::tools::failures::{self, Failure};
 use crate::tools::large_files::LargeFiles;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
@@ -46,7 +48,6 @@ pub const CATEGORIES: [Category; 6] = [
     Category::OldFiles,
 ];
 
-const TOAST_SECONDS: u64 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// A check that failed (no network, GitHub busy) is tried again sooner.
 const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
@@ -189,6 +190,12 @@ pub struct Root {
 
     pub toast: Option<String>,
     toast_id: u64,
+    /// The toast offers "See details", the list of what the last cleanup left.
+    pub toast_details: bool,
+    /// What the last cleanup left where it was, and why.
+    pub failures: Vec<Failure>,
+    /// The list of `failures` is open.
+    pub showing_failures: bool,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
     /// This desktop can show a tray icon at all.
@@ -300,6 +307,9 @@ impl Root {
             starts_with_computer: autostart::is_enabled(),
             toast: None,
             toast_id: 0,
+            toast_details: false,
+            failures: Vec::new(),
+            showing_failures: false,
             disk: None,
             tray: None,
             tray_supported: tray::available(),
@@ -625,7 +635,10 @@ impl Root {
     /// Tab and Shift+Tab. With a question on screen they only move between its two
     /// buttons, so the keyboard never reaches the page behind it.
     pub fn move_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm.is_some() {
+        if self.showing_failures {
+            // The list has one button: the keyboard stays on it.
+            window.focus(&self.dialog_focus, cx);
+        } else if self.confirm.is_some() {
             let next = if self.dialog_focus.is_focused(window) {
                 &self.dialog_accept
             } else {
@@ -753,7 +766,7 @@ impl Root {
                         result.missing.len(),
                     )
                 };
-                this.show_toast(message, cx);
+                this.show_cleanup_toast(message, &result, cx);
                 if confirm == Confirm::Worktrees {
                     // A branch that was checked out there may be free to delete now.
                     this.load_branches(cx);
@@ -1225,23 +1238,56 @@ impl Root {
     }
 
     pub fn show_toast(&mut self, message: String, cx: &mut Context<Self>) {
+        self.put_toast(message, false, cx);
+    }
+
+    /// The toast after a cleanup. When something stayed, it offers "See details", which
+    /// lists each item that stayed and why.
+    fn show_cleanup_toast(
+        &mut self,
+        message: String,
+        result: &TrashResult,
+        cx: &mut Context<Self>,
+    ) {
+        self.failures = failures::of(result);
+        let details = !self.failures.is_empty();
+        self.put_toast(message, details, cx);
+    }
+
+    fn put_toast(&mut self, message: String, details: bool, cx: &mut Context<Self>) {
         self.toast_id += 1;
         let id = self.toast_id;
+        let time = failures::toast_time(&message, details);
         self.toast = Some(message);
+        self.toast_details = details;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(TOAST_SECONDS))
-                .await;
+            cx.background_executor().timer(time).await;
             this.update(cx, |this, cx| {
                 if this.toast_id == id {
                     this.toast = None;
+                    this.toast_details = false;
                     cx.notify();
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Opens the list of what the last cleanup left, from the toast's button.
+    pub fn open_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toast = None;
+        self.toast_details = false;
+        self.showing_failures = true;
+        window.focus(&self.dialog_focus, cx);
+        cx.notify();
+    }
+
+    pub fn close_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.showing_failures = false;
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// Runs `work` on its own thread. `progress` gets the latest line now and then;

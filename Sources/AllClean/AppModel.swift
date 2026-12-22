@@ -29,6 +29,10 @@ final class AppModel: ObservableObject {
     }
     /// A button on the toast, like Undo.
     @Published private(set) var toastAction: ToastAction?
+    /// What the last cleanup left where it was, and why, for the toast's "Ver detalhes".
+    @Published private(set) var cleanupFailures: [CleanupFailure] = []
+    /// The list of `cleanupFailures` is open.
+    @Published var showingCleanupFailures = false
     @Published var hasFullDiskAccess = true
     @Published var scanFailed = false
     /// When the running scan started, for the elapsed time on the overview.
@@ -46,6 +50,20 @@ final class AppModel: ObservableObject {
     func showToast(_ text: String, action: ToastAction) {
         toast = text
         toastAction = action
+    }
+
+    /// The toast after any removal. When something stayed, it offers "Ver detalhes", which
+    /// lists each item that stayed and why.
+    func showCleanupToast(_ text: String, result: Engine.TrashResult) {
+        let failures = result.failures
+        guard !failures.isEmpty else {
+            toast = text
+            return
+        }
+        cleanupFailures = failures
+        showToast(text, action: ToastAction(title: tr("Ver detalhes", "See details", "Ver detalles")) {
+            AppModel.shared.showingCleanupFailures = true
+        })
     }
 
     /// Runs the toast's button and closes the toast.
@@ -268,7 +286,7 @@ final class AppModel: ObservableObject {
 
         let message = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
                                           changed: done.count, missing: result.missing?.count ?? 0)
-        toast = message
+        showCleanupToast(message, result: result)
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"), message)
         // Old Downloads may also be large files or copies, and app caches count in the app
         // suggestions, so every page drops what went and the apps are measured again.
