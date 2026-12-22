@@ -49,7 +49,20 @@ impl Root {
         }
         let content = match self.settings_tab {
             SettingsTab::General => self.general_tab(theme, cx).into_any_element(),
-            SettingsTab::NeverDelete => self.protection_content(theme, cx).into_any_element(),
+            SettingsTab::NeverDelete => div()
+                .flex()
+                .flex_col()
+                .gap(px(space::M))
+                .child(kit::footnote(
+                    tr(
+                        "O que estiver aqui nunca aparece na análise e nunca é apagado.",
+                        "Anything here never shows up in a scan and is never deleted.",
+                        "Lo que esté aquí nunca aparece en un análisis y nunca se borra.",
+                    ),
+                    theme,
+                ))
+                .child(self.protection_content(theme, cx))
+                .into_any_element(),
             SettingsTab::Updates => self.updates_tab(theme, cx).into_any_element(),
             SettingsTab::About => self.about_tab(theme, cx).into_any_element(),
         };

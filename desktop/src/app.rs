@@ -13,7 +13,7 @@ use allclean_engine::{
     Category, Item, ScanRequest, TrashRequest, TrashTarget, Volume, move_to_trash, scan_cancellable,
 };
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, Subscription,
+    App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, ScrollHandle, Subscription,
     UniformListScrollHandle, Window,
 };
 
@@ -58,7 +58,6 @@ pub enum Page {
     Trashes,
     Startup,
     Branches,
-    Protection,
     Settings,
 }
 
@@ -156,6 +155,8 @@ pub struct Root {
     pub search: Entity<TextInput>,
     pub pattern: Entity<TextInput>,
     pub list_scroll: UniformListScrollHandle,
+    /// The sidebar's list, so its scroll bar can be drawn.
+    pub sidebar_scroll: ScrollHandle,
 
     pub large: LargeFiles,
     pub disk_map: DiskMap,
@@ -268,6 +269,7 @@ impl Root {
             search,
             pattern,
             list_scroll: UniformListScrollHandle::new(),
+            sidebar_scroll: ScrollHandle::new(),
             large: LargeFiles::default(),
             disk_map: DiskMap::default(),
             dupes: Duplicates::default(),

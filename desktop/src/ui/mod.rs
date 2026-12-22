@@ -43,6 +43,13 @@ actions!(allclean, [Tab, TabPrev, Scan, Escape, OpenSettings, Quit]);
 pub const SIDEBAR_WIDTH: f32 = 240.0;
 /// The app icon at the top of the sidebar.
 const BRAND_TILE: f32 = 26.0;
+/// Rows stay short so every tool fits in a small window, or close to it.
+const NAV_ROW_HEIGHT: f32 = space::XL + space::XS;
+/// The bar that shows the sidebar scrolls: its width, its distance from the edge and
+/// its shortest length.
+const THUMB_WIDTH: f32 = 3.0;
+const THUMB_INSET: f32 = 3.0;
+const THUMB_MIN: f32 = 24.0;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -70,7 +77,6 @@ impl Render for Root {
             Page::Trashes => self.trashes_page(&theme, cx).into_any_element(),
             Page::Startup => self.startup_page(&theme, cx).into_any_element(),
             Page::Branches => self.branches_page(&theme, cx).into_any_element(),
-            Page::Protection => self.protection_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
 
@@ -167,7 +173,7 @@ impl Root {
             div()
                 .flex_none()
                 .px(px(space::M))
-                .pt(px(space::L))
+                .pt(px(space::M))
                 .pb(px(space::XS))
                 .text_size(px(text_size::CAPTION))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -181,6 +187,7 @@ impl Root {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll)
             .px(px(space::S))
             .pb(px(space::S))
             .flex()
@@ -238,16 +245,6 @@ impl Root {
                 0,
                 theme,
                 cx,
-            ))
-            .child(section(tr("Preferências", "Preferences", "Preferencias")))
-            .child(self.nav_row(
-                "nav-protection",
-                Page::Protection,
-                Icon::Shield,
-                tr("Nunca apagar", "Never delete", "Nunca borrar"),
-                0,
-                theme,
-                cx,
             ));
 
         div()
@@ -286,7 +283,16 @@ impl Root {
                             .child("AllClean"),
                     ),
             )
-            .child(nav)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(nav)
+                    .child(self.sidebar_scroll_thumb(theme)),
+            )
             // Settings and the disk stay at the foot, under a line, wherever the list scrolls,
             // so a row scrolled behind them never reads as part of them.
             .child(
@@ -378,7 +384,7 @@ impl Root {
             .role(Role::Tab)
             .aria_label(title.clone())
             .aria_selected(selected)
-            .h(px(space::XL + space::S))
+            .h(px(NAV_ROW_HEIGHT))
             .flex_none()
             .px(px(space::S))
             .flex()
@@ -414,6 +420,34 @@ impl Root {
                     .child(title),
             )
             .children(trailing)
+    }
+
+    /// A thin bar at the sidebar's right edge whenever its list is taller than the room,
+    /// so rows hidden below (the tools, in a small window) read as there.
+    fn sidebar_scroll_thumb(&self, theme: &Theme) -> impl IntoElement {
+        let handle = self.sidebar_scroll.clone();
+        let color = theme.text.opacity(0.28);
+        // Painted after the list is laid out, so the bar matches this frame's scroll.
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let viewport = f32::from(bounds.size.height);
+                let max = f32::from(handle.max_offset().y);
+                let Some((top, length)) =
+                    scroll_thumb(viewport, max, -f32::from(handle.offset().y))
+                else {
+                    return;
+                };
+                let origin = gpui::point(
+                    bounds.right() - px(THUMB_WIDTH + THUMB_INSET),
+                    bounds.top() + px(top),
+                );
+                let thumb = gpui::Bounds::new(origin, gpui::size(px(THUMB_WIDTH), px(length)));
+                window.paint_quad(gpui::fill(thumb, color).corner_radii(px(THUMB_WIDTH / 2.0)));
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 
     /// Free space on the home disk, in a quiet box at the foot of the sidebar like the Mac's.
@@ -474,6 +508,17 @@ impl Root {
     }
 }
 
+/// Where the scroll bar sits along a list `viewport` tall that can scroll `max` and is
+/// scrolled `scrolled` down: its top and length. None when everything fits.
+fn scroll_thumb(viewport: f32, max: f32, scrolled: f32) -> Option<(f32, f32)> {
+    if max < 1.0 || viewport <= THUMB_MIN {
+        return None;
+    }
+    let length = (viewport * viewport / (viewport + max)).max(THUMB_MIN);
+    let travel = (scrolled / max).clamp(0.0, 1.0);
+    Some((travel * (viewport - length), length))
+}
+
 /// The quiet number at the end of a sidebar row.
 fn nav_value(text: String, theme: &Theme) -> gpui::Div {
     div()
@@ -481,4 +526,21 @@ fn nav_value(text: String, theme: &Theme) -> gpui::Div {
         .text_size(px(text_size::CAPTION))
         .text_color(theme.text_secondary)
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scroll_bar_shows_only_when_rows_are_hidden() {
+        assert_eq!(scroll_thumb(400.0, 0.0, 0.0), None);
+        let (top, length) = scroll_thumb(400.0, 400.0, 0.0).unwrap();
+        assert_eq!((top, length), (0.0, 200.0));
+        let (top, length) = scroll_thumb(400.0, 400.0, 400.0).unwrap();
+        assert_eq!(top + length, 400.0);
+        // A very long list still gets a bar long enough to see.
+        let (_, length) = scroll_thumb(400.0, 100_000.0, 0.0).unwrap();
+        assert_eq!(length, THUMB_MIN);
+    }
 }
