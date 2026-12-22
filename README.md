@@ -151,11 +151,12 @@ Browser bookmarks, passwords and history stay. So do worktrees with uncommitted 
 | Large files, disk map and duplicates | Yes | Yes | Yes |
 | Trash viewer and startup items | Yes | Yes | Yes |
 | Git branches and worktrees | Yes | Yes | Yes |
-| Uninstall installed apps and review their files | Yes | No | No |
+| Uninstall installed apps and review their files | Yes | Yes | Yes |
 
 - **Scan:** the quick scan looks for caches and junk. The full scan (the default) also looks for large files, duplicates and old Git branches. A custom scan lets you choose which extra searches to run. macOS also suggests apps to review for removal. Extra results stay outside the one-click cache clean.
 - **Large files:** choose a minimum size from 100 MB to 5 GB, a location, and filters for age and type. Files above 5 GB can also appear.
-- **Uninstall apps (Mac only):** review an installed app's size and related folders, including some folders outside `~/Library`. Files matched only by name start unchecked, and shared app data is not offered. AllClean removes the app first and handles selected related files only if that succeeds. Close the app before uninstalling. On Windows and Linux, use the system's uninstaller or package manager to uninstall apps; AllClean only searches for possible leftovers.
+- **Uninstall apps (Mac only):** review an installed app's size and related folders, including some folders outside `~/Library`. Files matched only by name start unchecked, and shared app data is not offered. AllClean removes the app first and handles selected related files only if that succeeds. Close the app before uninstalling.
+- **Uninstall apps (Windows and Linux):** AllClean starts the app's own uninstaller (on Windows, the one listed in Settings; on Linux, `flatpak uninstall` or `snap remove`) and waits for it, then offers what was left behind: the install folder, folders named exactly like the app in AppData, ProgramData, `~/.config`, `~/.local/share` and `~/.cache`, and its Start menu shortcuts. AppImages go like any cleaned item. Apps from the distro's package manager are never removed by AllClean: it shows the exact `apt`, `dnf`, `zypper` or `pacman` command to run in a terminal. Leftovers found only by name start unchecked, folders that another installed app could use are never offered, and folders for all users are only shown. Registry entries are not touched.
 
 ## How it keeps you safe
 

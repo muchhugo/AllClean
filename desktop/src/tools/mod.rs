@@ -10,3 +10,4 @@ pub mod large_files;
 pub mod places;
 pub mod startup;
 pub mod trashes;
+pub mod uninstaller;

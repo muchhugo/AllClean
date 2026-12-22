@@ -33,6 +33,7 @@ use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
+use crate::tools::uninstaller::Uninstaller;
 use crate::tray::{self, Tray};
 use crate::ui::chart::Slice;
 use crate::update::{self, Outcome, Release};
@@ -63,6 +64,7 @@ pub enum Page {
     Duplicates,
     Trashes,
     Startup,
+    Uninstaller,
     Branches,
     Settings,
 }
@@ -100,6 +102,10 @@ pub enum Confirm {
     Worktrees,
     DeleteBranches,
     PermanentMode,
+    /// Removing the program open in the uninstaller.
+    Uninstall,
+    /// The leftovers chosen in the uninstaller.
+    Leftovers,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -169,6 +175,7 @@ pub struct Root {
     pub dupes: Duplicates,
     pub trashes: Trashes,
     pub startup: Startup,
+    pub uninstaller: Uninstaller,
     pub branches: Branches,
     /// The groups a full or custom scan runs after the quick results show.
     pub deep: DeepScan,
@@ -287,6 +294,7 @@ impl Root {
             dupes: Duplicates::default(),
             trashes: Trashes::default(),
             startup: Startup::default(),
+            uninstaller: Uninstaller::default(),
             branches: Branches::default(),
             deep: DeepScan::default(),
             volumes: Vec::new(),
@@ -437,6 +445,7 @@ impl Root {
             }
             Page::Trashes => self.load_trashes(cx),
             Page::Startup => self.load_startup(cx),
+            Page::Uninstaller => self.load_programs(cx),
             Page::Branches => self.load_branches(cx),
             _ => {}
         }
@@ -610,6 +619,9 @@ impl Root {
     pub fn ask_confirm(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let count = match confirm {
             Confirm::PermanentMode => 1,
+            Confirm::Uninstall => {
+                usize::from(self.uninstaller.open.is_some() && !self.uninstaller.busy())
+            }
             Confirm::EmptyTrashes => self.trashes.chosen_total().0,
             Confirm::DeleteBranches => self.branches.chosen_branches().count(),
             _ => self.clean_plan(confirm).count(),
@@ -655,11 +667,13 @@ impl Root {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
             Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
             Confirm::DeleteBranches => self.delete_chosen_branches(cx),
+            Confirm::Uninstall => self.uninstall_open(cx),
             Confirm::Items
             | Confirm::LargeFiles
             | Confirm::DiskMap
             | Confirm::Duplicates
-            | Confirm::Worktrees => self.clean(confirm, cx),
+            | Confirm::Worktrees
+            | Confirm::Leftovers => self.clean(confirm, cx),
         }
     }
 
@@ -674,9 +688,11 @@ impl Root {
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
             Confirm::Worktrees => self.branches.plan(),
-            Confirm::EmptyTrashes | Confirm::DeleteBranches | Confirm::PermanentMode => {
-                CleanPlan::default()
-            }
+            Confirm::Leftovers => self.uninstaller.plan(),
+            Confirm::EmptyTrashes
+            | Confirm::DeleteBranches
+            | Confirm::PermanentMode
+            | Confirm::Uninstall => CleanPlan::default(),
         }
     }
 
@@ -776,6 +792,7 @@ impl Root {
         self.disk_map.forget(done);
         self.dupes.forget(done);
         self.branches.forget(done);
+        self.uninstaller.forget(done);
     }
 
     // Scan mode
@@ -1441,6 +1458,10 @@ pub fn trash_bins_title() -> String {
 }
 
 /// What Windows and Linux desktops call the programs that open at sign-in.
+pub fn uninstaller_title() -> String {
+    tr("Desinstalar apps", "Uninstall apps", "Desinstalar apps")
+}
+
 pub fn startup_title() -> String {
     tr(
         "Aplicativos de inicialização",
