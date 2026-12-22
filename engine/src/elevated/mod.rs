@@ -6,7 +6,8 @@
 //! [`HELPER_FLAG`] and that file. The helper trusts nothing in it: each place must be on
 //! the [`AllowList`] written into the program, it is checked again on disk, links are
 //! never followed, and package caches go through the system's own tool where there is one.
-//! The helper writes what it did next to the request, and the app reads that back.
+//! The helper hands back what it did: on Linux through pkexec's standard output, on
+//! Windows in a new file next to the request.
 //!
 //! Nothing here runs on a Mac: its app lists only what it may move.
 
@@ -24,7 +25,7 @@ use std::sync::OnceLock;
 pub use allow::{Action, AllowList, Place, Refusal};
 pub use helper::{Host, ServiceStop};
 pub use launch::{ElevationError, Elevator, SystemElevator};
-pub use request::{Outcome, Request, RequestError, parse_request};
+pub use request::{Outcome, Request, RequestError, parse_outcome, parse_request};
 
 use crate::model::Rule;
 
@@ -41,12 +42,37 @@ pub fn helper_from_args(mut args: impl Iterator<Item = OsString>) -> Option<i32>
     let (Some(file), None) = (args.next(), args.next()) else {
         return Some(helper::EXIT_BAD_REQUEST);
     };
-    Some(helper::run(
-        Path::new(&file),
+    let path = Path::new(&file);
+    let answer = helper::answer(
+        path,
         person_who_asked(),
         &AllowList::for_this_system(),
         &host::SystemHost,
-    ))
+    );
+    Some(match answer {
+        Ok((outcome, _held)) => match deliver(path, &outcome) {
+            Ok(()) => helper::EXIT_OK,
+            Err(_) => helper::EXIT_NO_ANSWER,
+        },
+        Err(_) => helper::EXIT_BAD_REQUEST,
+    })
+}
+
+/// Hands the answer back to the app. pkexec passes standard output through, so on Linux
+/// the helper never writes into the person's folders. The UAC prompt doesn't, so on Windows
+/// it goes in a new file next to the request, in the folder held since the request was read.
+fn deliver(request: &Path, outcome: &Outcome) -> io::Result<()> {
+    if cfg!(windows) {
+        let dir = request
+            .parent()
+            .ok_or_else(|| io::Error::other("no folder"))?;
+        request::write_outcome(dir, outcome)
+    } else {
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        serde_json::to_writer(&mut out, outcome).map_err(io::Error::other)?;
+        out.flush()
+    }
 }
 
 /// The person the helper works for: pkexec says who asked; otherwise whoever runs it.
@@ -115,7 +141,7 @@ pub fn clean_with(
     let answer = write_request(&dir, &request)
         .map_err(|_| ElevationError::Failed)
         .and_then(|file| elevator.run(&file))
-        .and_then(|()| request::read_outcome(&dir).map_err(|_| ElevationError::Failed));
+        .and_then(|bytes| request::parse_outcome(&bytes).map_err(|_| ElevationError::Failed));
     let _ = std::fs::remove_dir_all(&dir);
     let mut outcome = answer?;
     // The helper answers only for what it was sent.

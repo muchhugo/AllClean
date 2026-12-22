@@ -17,10 +17,10 @@ pub enum ElevationError {
     Failed,
 }
 
-/// Runs the helper as administrator on a request file, and waits for it. A seam, so the
-/// rest can be tested without a password prompt.
+/// Runs the helper as administrator on a request file, waits for it and returns its
+/// answer, unread. A seam, so the rest can be tested without a password prompt.
 pub trait Elevator {
-    fn run(&self, request: &Path) -> Result<(), ElevationError>;
+    fn run(&self, request: &Path) -> Result<Vec<u8>, ElevationError>;
 }
 
 /// The system's own prompt, running `program` (this app) in helper mode.
@@ -52,7 +52,7 @@ fn exit_meaning(code: Option<i32>, said: &str) -> Result<(), ElevationError> {
 
 #[cfg(target_os = "linux")]
 impl Elevator for SystemElevator {
-    fn run(&self, request: &Path) -> Result<(), ElevationError> {
+    fn run(&self, request: &Path) -> Result<Vec<u8>, ElevationError> {
         let Some(pkexec) = ["/usr/bin/pkexec", "/bin/pkexec"]
             .into_iter()
             .map(Path::new)
@@ -65,18 +65,18 @@ impl Elevator for SystemElevator {
             .arg(HELPER_FLAG)
             .arg(request)
             .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .output()
             .map_err(|_| ElevationError::Unavailable)?;
         let said = String::from_utf8_lossy(&output.stderr);
-        exit_meaning(output.status.code(), &said)
+        exit_meaning(output.status.code(), &said).map(|()| output.stdout)
     }
 }
 
 #[cfg(windows)]
 impl Elevator for SystemElevator {
-    fn run(&self, request: &Path) -> Result<(), ElevationError> {
+    fn run(&self, request: &Path) -> Result<Vec<u8>, ElevationError> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError};
         use windows_sys::Win32::System::Threading::{
@@ -131,7 +131,9 @@ impl Elevator for SystemElevator {
         if read == 0 {
             return Err(ElevationError::Failed);
         }
-        exit_meaning(i32::try_from(code).ok(), "")
+        exit_meaning(i32::try_from(code).ok(), "")?;
+        let dir = request.parent().ok_or(ElevationError::Failed)?;
+        super::request::read_answer_file(dir).map_err(|_| ElevationError::Failed)
     }
 }
 
@@ -168,7 +170,7 @@ impl Drop for Com {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 impl Elevator for SystemElevator {
-    fn run(&self, _request: &Path) -> Result<(), ElevationError> {
+    fn run(&self, _request: &Path) -> Result<Vec<u8>, ElevationError> {
         let _ = (&self.program, HELPER_FLAG);
         Err(ElevationError::Unavailable)
     }

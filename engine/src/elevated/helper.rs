@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::allow::{Action, AllowList, Place};
-use super::request::{self, Outcome, Request};
+use super::request::{self, HeldDir, Outcome, Request, RequestError};
 use crate::fsutil;
 use crate::options::Exclusions;
 use crate::sweep::{self, Sweep};
@@ -41,22 +41,18 @@ pub trait Host {
     fn start_update_service(&self);
 }
 
-/// Runs one request: reads the file at `request_path`, cleans what passes and writes the
-/// answer next to it. Returns the exit code.
-pub fn run(request_path: &Path, owner: Option<u32>, allow: &AllowList, host: &dyn Host) -> i32 {
-    let request = match request::read_request_file(request_path, owner)
-        .and_then(|bytes| request::parse_request(&bytes))
-    {
-        Ok(request) => request,
-        Err(_) => return EXIT_BAD_REQUEST,
-    };
-    let outcome = clean(&request, allow, host);
-    // The file's folder was checked as private and ours just above.
-    let dir = request_path.parent().unwrap_or(request_path);
-    match request::write_outcome(dir, &outcome) {
-        Ok(()) => EXIT_OK,
-        Err(_) => EXIT_NO_ANSWER,
-    }
+/// Runs one request: reads the file at `request_path`, checks it, and cleans what passes.
+/// The request's folder stays held until the returned [`HeldDir`] is dropped, so the
+/// answer can be written there.
+pub fn answer(
+    request_path: &Path,
+    owner: Option<u32>,
+    allow: &AllowList,
+    host: &dyn Host,
+) -> Result<(Outcome, HeldDir), RequestError> {
+    let (bytes, held) = request::read_request_file(request_path, owner)?;
+    let request = request::parse_request(&bytes)?;
+    Ok((clean(&request, allow, host), held))
 }
 
 /// Cleans each place of the request that the allow-list accepts.

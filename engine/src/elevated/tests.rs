@@ -362,7 +362,7 @@ fn a_request_in_the_apps_private_folder_is_read() {
     let root = sandbox("read-ok");
     let dir = make_private_dir(&root).unwrap();
     let file = write_request(&dir, &request_for(&["/var/tmp"])).unwrap();
-    let bytes = request::read_request_file(&file, me()).unwrap();
+    let bytes = request::read_request_file(&file, me()).unwrap().0;
     assert_eq!(parse_request(&bytes).unwrap().places, ["/var/tmp"]);
     fs::remove_dir_all(&root).unwrap();
 }
@@ -403,8 +403,8 @@ fn a_request_that_others_could_change_is_refused() {
     fs::set_permissions(&open, fs::Permissions::from_mode(0o777)).unwrap();
     fs::write(open.join(request::REQUEST_NAME), &body).unwrap();
     assert_eq!(
-        request::read_request_file(&open.join(request::REQUEST_NAME), me()),
-        Err(request::RequestError::NotPrivate("folder permissions"))
+        request::read_request_file(&open.join(request::REQUEST_NAME), me()).err(),
+        Some(request::RequestError::NotPrivate("folder permissions"))
     );
     // The request is a link to a file the person picked.
     let dir = make_private_dir(&root).unwrap();
@@ -418,16 +418,16 @@ fn a_request_that_others_could_change_is_refused() {
     let link = root.join(format!("{}link", request::DIR_PREFIX));
     std::os::unix::fs::symlink(&real, &link).unwrap();
     assert_eq!(
-        request::read_request_file(&link.join(request::REQUEST_NAME), me()),
-        Err(request::RequestError::NotPrivate("folder"))
+        request::read_request_file(&link.join(request::REQUEST_NAME), me()).err(),
+        Some(request::RequestError::NotPrivate("folder"))
     );
     // Someone else's request.
     let theirs = make_private_dir(&root.join("theirs").tap_mkdir()).unwrap();
     let file = write_request(&theirs, &request_for(&["/var/tmp"])).unwrap();
     let other = me().map(|uid| uid + 1);
     assert_eq!(
-        request::read_request_file(&file, other),
-        Err(request::RequestError::NotPrivate("owner"))
+        request::read_request_file(&file, other).err(),
+        Some(request::RequestError::NotPrivate("owner"))
     );
     assert!(request::read_request_file(&file, None).is_err());
     fs::remove_dir_all(&root).unwrap();
@@ -442,6 +442,34 @@ impl TapMkdir for PathBuf {
         fs::create_dir_all(&self).unwrap();
         self
     }
+}
+
+#[test]
+fn the_answer_file_is_new_and_never_written_through_a_link() {
+    let root = sandbox("answer");
+    let dir = make_private_dir(&root).unwrap();
+    let outcome = Outcome {
+        done: vec!["/var/tmp".into()],
+        ..Outcome::default()
+    };
+    request::write_outcome(&dir, &outcome).unwrap();
+    let bytes = request::read_answer_file(&dir).unwrap();
+    assert_eq!(request::parse_outcome(&bytes).unwrap(), outcome);
+    // Never over a file already there.
+    assert!(request::write_outcome(&dir, &outcome).is_err());
+    #[cfg(unix)]
+    {
+        let other = make_private_dir(&root.join("b").tap_mkdir()).unwrap();
+        let target = root.join("target.txt");
+        fs::write(&target, b"keep").unwrap();
+        std::os::unix::fs::symlink(&target, other.join(request::RESULT_NAME)).unwrap();
+        assert!(request::write_outcome(&other, &outcome).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+        assert!(request::read_answer_file(&other).is_err());
+    }
+    assert!(request::parse_outcome(&vec![b' '; 70 * 1024]).is_err());
+    assert!(request::parse_outcome(b"{\"done\": 5}").is_err());
+    fs::remove_dir_all(&root).unwrap();
 }
 
 // The helper
@@ -642,15 +670,14 @@ struct InProcess<'a> {
 }
 
 impl Elevator for InProcess<'_> {
-    fn run(&self, file: &Path) -> Result<(), ElevationError> {
+    fn run(&self, file: &Path) -> Result<Vec<u8>, ElevationError> {
         self.asked.set(self.asked.get() + 1);
         if let Some(error) = self.answer {
             return Err(error);
         }
-        match helper::run(file, me(), self.list, &FakeHost::default()) {
-            helper::EXIT_OK => Ok(()),
-            _ => Err(ElevationError::Failed),
-        }
+        let (outcome, _held) = helper::answer(file, me(), self.list, &FakeHost::default())
+            .map_err(|_| ElevationError::Failed)?;
+        Ok(serde_json::to_vec(&outcome).unwrap())
     }
 }
 
@@ -719,14 +746,13 @@ fn an_answer_about_places_not_asked_for_is_ignored() {
     /// A helper that answers more than it was asked.
     struct Boasting;
     impl Elevator for Boasting {
-        fn run(&self, file: &Path) -> Result<(), ElevationError> {
+        fn run(&self, _file: &Path) -> Result<Vec<u8>, ElevationError> {
             let outcome = Outcome {
                 done: vec!["/etc".into()],
                 freed: [("/etc".to_string(), 1 << 40)].into(),
                 ..Outcome::default()
             };
-            request::write_outcome(file.parent().unwrap(), &outcome)
-                .map_err(|_| ElevationError::Failed)
+            Ok(serde_json::to_vec(&outcome).unwrap())
         }
     }
     let outcome = clean_with(&list, &[text(&place)], &[], &root, &temp, &Boasting).unwrap();

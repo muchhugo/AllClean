@@ -108,14 +108,23 @@ pub fn parse_request(bytes: &[u8]) -> Result<Request, RequestError> {
     Ok(request)
 }
 
+/// The request's folder, kept open while the helper works. On Windows the folder can't be
+/// renamed or swapped for a junction while it is held, so the answer lands where the request
+/// was read. Elsewhere the answer goes back on standard output and nothing is held.
+pub struct HeldDir {
+    _handle: Option<std::fs::File>,
+}
+
 /// The bytes of the request at `path`, after checking it is the app's own: a file named
 /// [`REQUEST_NAME`], not a link, in a folder named [`DIR_PREFIX`]… that is not a link
 /// either. On Unix the folder must be closed to everyone else, and both must belong to
 /// `owner`, the person who asked for the clean.
-pub fn read_request_file(path: &Path, owner: Option<u32>) -> Result<Vec<u8>, RequestError> {
+pub fn read_request_file(
+    path: &Path,
+    owner: Option<u32>,
+) -> Result<(Vec<u8>, HeldDir), RequestError> {
     let dir = private_dir_of(path)?;
-    let dir_meta =
-        std::fs::symlink_metadata(&dir).map_err(|e| RequestError::Unreadable(e.kind()))?;
+    let (dir_meta, held) = hold_dir(&dir).map_err(|e| RequestError::Unreadable(e.kind()))?;
     if super::allow::is_link(&dir_meta) || !dir_meta.is_dir() {
         return Err(RequestError::NotPrivate("folder"));
     }
@@ -136,7 +145,35 @@ pub fn read_request_file(path: &Path, owner: Option<u32>) -> Result<Vec<u8>, Req
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| RequestError::Unreadable(e.kind()))?;
-    Ok(bytes)
+    Ok((bytes, held))
+}
+
+/// The folder's own metadata, links not followed. On Windows it is opened and held
+/// without letting anyone rename or delete it until the helper is done.
+#[cfg(windows)]
+fn hold_dir(dir: &Path) -> io::Result<(std::fs::Metadata, HeldDir)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 0x1;
+    const FILE_SHARE_WRITE: u32 = 0x2;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let handle = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir)?;
+    let meta = handle.metadata()?;
+    Ok((
+        meta,
+        HeldDir {
+            _handle: Some(handle),
+        },
+    ))
+}
+
+#[cfg(not(windows))]
+fn hold_dir(dir: &Path) -> io::Result<(std::fs::Metadata, HeldDir)> {
+    Ok((std::fs::symlink_metadata(dir)?, HeldDir { _handle: None }))
 }
 
 /// The private folder a request path must sit in, from its text alone.
@@ -227,8 +264,9 @@ pub fn write_outcome(dir: &Path, outcome: &Outcome) -> io::Result<()> {
     file.write_all(&text)
 }
 
-/// Reads the helper's answer, as untrusted as the request.
-pub fn read_outcome(dir: &Path) -> io::Result<Outcome> {
+/// The helper's answer file next to the request, read without following a link.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn read_answer_file(dir: &Path) -> io::Result<Vec<u8>> {
     let mut file = open_no_follow(&dir.join(RESULT_NAME))?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("not a file"));
@@ -237,8 +275,13 @@ pub fn read_outcome(dir: &Path) -> io::Result<Outcome> {
     file.by_ref()
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Reads the helper's answer, as untrusted as the request.
+pub fn parse_outcome(bytes: &[u8]) -> io::Result<Outcome> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(io::Error::other("too big"));
     }
-    serde_json::from_slice(&bytes).map_err(io::Error::other)
+    serde_json::from_slice(bytes).map_err(io::Error::other)
 }
