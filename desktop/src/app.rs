@@ -757,7 +757,8 @@ impl Root {
 
     fn clean(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
         let plan = self.clean_plan(confirm);
-        if plan.targets.is_empty() {
+        // Only system items that need the password is still a clean.
+        if plan.count() == 0 {
             cx.notify();
             return;
         }
