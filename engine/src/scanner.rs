@@ -1079,7 +1079,8 @@ impl Scanner<'_, '_> {
             if name.starts_with('.') {
                 continue;
             }
-            if installers.contains(&fsutil::extension(&child).as_str()) {
+            let extension = fsutil::extension(&child);
+            if installers.contains(&extension.as_str()) {
                 self.add(
                     &child,
                     name,
@@ -1087,7 +1088,7 @@ impl Scanner<'_, '_> {
                     Add {
                         custom_tag: Some(label),
                         min_days: 14,
-                        preselect: Some(true),
+                        preselect: Some(!catalog::installer_may_be_the_app(&extension)),
                         ..Add::default()
                     },
                 );

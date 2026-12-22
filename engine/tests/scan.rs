@@ -29,6 +29,14 @@ fn age(path: &Path, days: u64) {
     file.set_modified(when).unwrap();
 }
 
+/// An installer type that is never the app itself, so an old one is ticked.
+fn installer_extension() -> &'static str {
+    catalog::installer_extensions()
+        .iter()
+        .find(|e| !catalog::installer_may_be_the_app(e))
+        .unwrap()
+}
+
 fn sandbox(name: &str) -> (PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!("allclean-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -49,11 +57,18 @@ fn finds_the_right_things_and_respects_rules() {
     // Protected folders are never listed.
     big_file(&home.join("Documents/thesis.bin"), 5 * mb);
     // An old installer in Downloads, and a fresh one that should wait.
-    let ext = catalog::installer_extensions()[0];
+    let ext = installer_extension();
     let old = home.join(format!("Downloads/old-setup.{ext}"));
     big_file(&old, 2 * mb);
     age(&old, 30);
     big_file(&home.join(format!("Downloads/new-setup.{ext}")), 2 * mb);
+    // An AppImage or a portable .exe is often the app itself: offered, never ticked.
+    let app = home.join("Downloads/Tool.AppImage");
+    big_file(&app, 2 * mb);
+    age(&app, 30);
+    let portable = home.join("Downloads/tool.exe");
+    big_file(&portable, 2 * mb);
+    age(&portable, 30);
     // An idle node_modules in a project folder.
     let nm = home.join("Projects/site/node_modules");
     big_file(&nm.join("pkg/index.js"), 2 * mb);
@@ -110,6 +125,15 @@ fn finds_the_right_things_and_respects_rules() {
     assert_eq!(inst.tag, "Old installer");
     assert!(inst.preselect);
     assert!(find(&format!("new-setup.{ext}")).is_none());
+    for maybe_app in ["Tool.AppImage", "tool.exe"] {
+        if let Some(item) = find(maybe_app) {
+            assert!(!item.preselect, "{maybe_app}");
+        }
+    }
+    #[cfg(target_os = "linux")]
+    assert!(find("Tool.AppImage").is_some_and(|i| i.tag == "Old installer"));
+    #[cfg(windows)]
+    assert!(find("tool.exe").is_some_and(|i| i.tag == "Old installer"));
 
     let idle = find("site/node_modules").expect("idle node_modules");
     assert_eq!(idle.tag, "Unused for 3 months");
@@ -190,7 +214,7 @@ fn speaks_spanish() {
     let (home, temp) = sandbox("es");
     let mb = 1_000_000;
     big_file(&home.join(".cargo/registry/cache/crate.tar"), 2 * mb);
-    let ext = catalog::installer_extensions()[0];
+    let ext = installer_extension();
     let old = home.join(format!("Downloads/old-setup.{ext}"));
     big_file(&old, 2 * mb);
     age(&old, 30);

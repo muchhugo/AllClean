@@ -2245,6 +2245,14 @@ pub fn installer_extensions() -> &'static [&'static str] {
     }
 }
 
+/// Installer types that are often the app itself, run straight from Downloads: an
+/// AppImage on Linux, a portable `.exe` on Windows. Offered, but never ticked on their own.
+pub fn installer_may_be_the_app(extension: &str) -> bool {
+    ["appimage", "exe"]
+        .iter()
+        .any(|e| e.eq_ignore_ascii_case(extension))
+}
+
 fn rule(value: &str, pt: &str, en: &str, es: &str, lang: Lang) -> Rule {
     Rule {
         kind: RuleKind::Path,
