@@ -119,7 +119,18 @@ impl KnownApps {
     /// True when `folder` could belong to something installed. Too short or odd names count
     /// as installed, so they are never offered.
     pub fn matches(&self, folder: &str) -> bool {
-        name_keys(folder).iter().any(|key| self.matches_key(key))
+        name_keys(folder).iter().any(|key| self.matches_key(key)) || self.matches_vendor(folder)
+    }
+
+    /// A folder named after the maker rather than the app ("BraveSoftware" for Brave)
+    /// belongs to any installed app whose name holds one of the maker's app words.
+    fn matches_vendor(&self, folder: &str) -> bool {
+        let folder = normalize(folder);
+        VENDOR_FOLDERS
+            .iter()
+            .filter(|(vendor, _)| *vendor == folder)
+            .flat_map(|(_, words)| words.iter())
+            .any(|word| self.names.iter().any(|known| known.contains(word)))
     }
 
     fn matches_key(&self, key: &str) -> bool {
@@ -133,6 +144,17 @@ impl KnownApps {
         })
     }
 }
+
+/// Folders named after an app's maker, normalized, with words found in the names of the
+/// apps that keep their data there.
+const VENDOR_FOLDERS: &[(&str, &[&str])] = &[
+    ("bravesoftware", &["brave"]),
+    ("unity3d", &["unity"]),
+    ("unitytechnologies", &["unity"]),
+    ("vivaldisoftware", &["vivaldi"]),
+    ("valvesoftware", &["steam"]),
+    ("epicgames", &["epic", "heroic"]),
+];
 
 /// The ways a folder's name can name its app: as written, and the last part of a
 /// reverse-domain id ("org.gnome.Maps" -> "Maps").
@@ -318,6 +340,18 @@ const LINUX_SHARED: &[&str] = &[
     "cypress",
     "ssh",
     "gnupg",
+    // Logins and tokens of command line tools, and web data shared by GNOME apps.
+    "gcloud",
+    "github-copilot",
+    "gh",
+    "glab-cli",
+    "hub",
+    "op",
+    "rclone",
+    "doctl",
+    "configstore",
+    "webkitgtk",
+    "webkit",
 ];
 
 /// Name starts that mark a desktop or system folder on Linux.
@@ -335,6 +369,7 @@ const LINUX_SHARED_PREFIXES: &[&str] = &[
     "xfce",
     "mate-",
     "cinnamon",
+    "webkitgtk-",
 ];
 
 fn is_shared(name: &str, list: &[&str], prefixes: &[&str]) -> bool {
@@ -430,14 +465,135 @@ pub fn launcher_names(text: &str, file_stem: &str) -> Vec<String> {
         match key.trim() {
             "Name" | "StartupWMClass" | "Icon" => names.push(value.to_string()),
             "Exec" => {
-                if let Some(program) = value.split_whitespace().next() {
+                if let Some(program) = exec_program(value) {
                     names.push(program.rsplit('/').next().unwrap_or(program).to_string());
+                    names.extend(program_folders(program));
                 }
             }
             _ => {}
         }
     }
     names
+}
+
+/// The program an `Exec=` line runs, past `env` and its `NAME=value` settings.
+fn exec_program(exec: &str) -> Option<&str> {
+    exec.split_whitespace()
+        .map(|word| word.trim_matches(|c| c == '"' || c == '\''))
+        .find(|word| *word != "env" && !word.contains('=') && !word.is_empty())
+}
+
+/// Folders of the system's own layout, which name no app.
+const SYSTEM_FOLDERS: &[&str] = &[
+    "",
+    "usr",
+    "local",
+    "bin",
+    "sbin",
+    "lib",
+    "lib64",
+    "libexec",
+    "share",
+    "opt",
+    "home",
+    "snap",
+    "var",
+    "app",
+    "apps",
+    "applications",
+    "programs",
+];
+
+/// The folders an app's program sits in, which are often named after the app or its maker:
+/// `/opt/brave.com/brave/brave` gives "brave.com" and "brave".
+fn program_folders(program: &str) -> Vec<String> {
+    let path = Path::new(program);
+    if !path.is_absolute() {
+        return Vec::new();
+    }
+    let folders: Vec<String> = path
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let in_opt = folders.get(1).is_some_and(|f| f == "opt");
+    let wanted: Vec<String> = if in_opt {
+        folders.into_iter().skip(2).collect()
+    } else {
+        folders.into_iter().last().into_iter().collect()
+    };
+    wanted
+        .into_iter()
+        .filter(|f| !SYSTEM_FOLDERS.contains(&f.to_lowercase().as_str()))
+        .collect()
+}
+
+/// Folders where people keep programs of their own, outside the system's: Go, Bun, Cargo,
+/// Deno, Volta, npm, Homebrew and pipx put them here.
+fn user_program_dirs(home: &Path, root: &Path) -> Vec<PathBuf> {
+    vec![
+        home.join(".local/bin"),
+        home.join("bin"),
+        home.join("go/bin"),
+        home.join(".bun/bin"),
+        home.join(".cargo/bin"),
+        home.join(".deno/bin"),
+        home.join(".volta/bin"),
+        home.join(".npm-global/bin"),
+        home.join(".linuxbrew/bin"),
+        root.join("home/linuxbrew/.linuxbrew/bin"),
+        root.join("home/linuxbrew/.linuxbrew/opt"),
+    ]
+}
+
+/// The name of an AppImage without its version and machine: "LM-Studio-0.3.5-x64.AppImage"
+/// gives "LM-Studio".
+fn appimage_name(file_name: &str) -> Option<String> {
+    let lower = file_name.to_lowercase();
+    let stem = file_name.get(..lower.strip_suffix(".appimage")?.len())?;
+    let words: Vec<&str> = stem
+        .split(['-', '_', ' ', '.'])
+        .take_while(|w| {
+            let w = w.to_lowercase();
+            !w.starts_with(|c: char| c.is_ascii_digit())
+                && !["x86", "x64", "amd64", "arm64", "aarch64", "linux", "v"].contains(&w.as_str())
+        })
+        .collect();
+    let name = words.join("-");
+    (!name.is_empty()).then_some(name)
+}
+
+/// AppImages kept in the usual folders, by their names.
+fn appimage_names(home: &Path) -> Vec<String> {
+    [home.join("Applications"), home.join("Downloads")]
+        .iter()
+        .flat_map(|dir| fsutil::children(dir))
+        .filter_map(|path| appimage_name(&fsutil::file_name(&path)))
+        .collect()
+}
+
+/// The folders under `/opt` that a launcher's program really sits in, when it is started
+/// through a link like `/usr/bin/brave-browser-stable`.
+fn linked_program_folders(root: &Path, launcher_text: &str) -> Vec<String> {
+    let Some(program) = launcher_text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Exec="))
+        .and_then(exec_program)
+        .filter(|p| p.starts_with('/'))
+    else {
+        return Vec::new();
+    };
+    let opt = fsutil::real_path(&root.join("opt"));
+    let real = fsutil::real_path(&root.join(program.trim_start_matches('/')));
+    let Ok(rest) = real.strip_prefix(&opt) else {
+        return Vec::new();
+    };
+    rest.parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Everything installed on a Linux system under `root` ("/" outside tests): launchers,
@@ -465,7 +621,13 @@ pub fn linux_known_apps(home: &Path, root: &Path, installed: &InstalledApps) -> 
             for name in launcher_names(&text, &stem) {
                 known.add(&name);
             }
+            for name in linked_program_folders(root, &text) {
+                known.add(&name);
+            }
         }
+    }
+    for name in appimage_names(home) {
+        known.add(&name);
     }
     let folder_lists = [
         root.join("var/lib/flatpak/app"),
@@ -479,10 +641,19 @@ pub fn linux_known_apps(home: &Path, root: &Path, installed: &InstalledApps) -> 
         root.join("usr/bin"),
         root.join("usr/local/bin"),
         root.join("usr/sbin"),
-        home.join(".local/bin"),
-        home.join(".cargo/bin"),
     ];
-    for dir in folder_lists {
+    // Apps in /opt often sit in their maker's folder: /opt/brave.com/brave.
+    for vendor in fsutil::children(&root.join("opt")) {
+        for app in fsutil::children(&vendor) {
+            if fsutil::is_real_dir(&app) {
+                known.add(&fsutil::file_name(&app));
+            }
+        }
+    }
+    for dir in folder_lists
+        .into_iter()
+        .chain(user_program_dirs(home, root))
+    {
         for entry in fsutil::children(&dir) {
             let name = fsutil::file_name(&entry);
             known.add(&name);
@@ -615,6 +786,35 @@ mod tests {
         assert!(names.contains(&"Maps".to_string()));
         assert!(names.contains(&"gnome-maps".to_string()));
         assert!(!names.contains(&"Other".to_string()));
+    }
+
+    #[test]
+    fn launcher_programs_and_appimages_name_their_apps() {
+        let text = "[Desktop Entry]\nExec=env A=1 \"/opt/brave.com/brave/brave\" %U\n";
+        let names = launcher_names(text, "brave-browser");
+        for name in ["brave", "brave.com"] {
+            assert!(names.contains(&name.to_string()), "{names:?}");
+        }
+        assert!(!names.contains(&"opt".to_string()), "{names:?}");
+        assert_eq!(program_folders("/usr/bin/foo"), Vec::<String>::new());
+        assert_eq!(program_folders("/home/a/Tools/Foo/foo"), vec!["Foo"]);
+        assert_eq!(
+            appimage_name("LM-Studio-0.3.5-x64.AppImage").as_deref(),
+            Some("LM-Studio")
+        );
+        assert_eq!(
+            appimage_name("Cursor-0.42.3x86_64.AppImage").as_deref(),
+            Some("Cursor")
+        );
+        assert_eq!(appimage_name("notes.txt"), None);
+    }
+
+    #[test]
+    fn vendor_folders_belong_to_their_apps() {
+        let k = known(&["Brave Web Browser", "Unity Hub"]);
+        assert!(k.matches("BraveSoftware"));
+        assert!(k.matches("unity3d"));
+        assert!(!known(&["Firefox"]).matches("BraveSoftware"));
     }
 
     #[test]
