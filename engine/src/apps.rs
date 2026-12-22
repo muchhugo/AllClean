@@ -81,6 +81,14 @@ impl InstalledApps {
         self.names.contains(&normalize(key))
     }
 
+    /// Only the command line tools ("claude", "ollama"), lowercase, without the slower look
+    /// for apps.
+    pub fn command_line_tools(home: &Path) -> HashSet<String> {
+        let mut apps = InstalledApps::default();
+        platform::collect_binaries(&mut apps, home);
+        apps.binaries
+    }
+
     pub fn has_bundle_id(&self, id: &str) -> bool {
         matches_id(&id.to_lowercase(), &self.bundle_ids)
     }
@@ -206,7 +214,11 @@ mod platform {
         ] {
             visit(apps, root, 2);
         }
-        // An app opened from Finder gets a short PATH, so look in the usual places directly.
+        collect_binaries(apps, home);
+    }
+
+    /// An app opened from Finder gets a short PATH, so look in the usual places directly.
+    pub fn collect_binaries(apps: &mut InstalledApps, home: &Path) {
         for dir in [
             Path::new("/opt/homebrew/bin"),
             Path::new("/usr/local/bin"),
@@ -265,6 +277,10 @@ mod platform {
                 add_program_icon(apps, &p);
             }
         }
+        collect_binaries(apps, home);
+    }
+
+    pub fn collect_binaries(apps: &mut InstalledApps, _home: &Path) {
         if let Some(path) = std::env::var_os("PATH") {
             for dir in std::env::split_paths(&path) {
                 apps.add_binaries_in(&dir);
@@ -345,6 +361,10 @@ mod platform {
                 }
             }
         }
+        collect_binaries(apps, home);
+    }
+
+    pub fn collect_binaries(apps: &mut InstalledApps, _home: &Path) {
         if let Some(path) = std::env::var_os("PATH") {
             for dir in std::env::split_paths(&path) {
                 apps.add_binaries_in(&dir);

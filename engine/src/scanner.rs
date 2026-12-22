@@ -10,7 +10,7 @@ use crate::apps::{self, InstalledApps};
 use crate::catalog;
 use crate::fsutil::{self, children, is_real_dir};
 use crate::git;
-use crate::guard::Guard;
+use crate::guard::{self, Guard};
 use crate::l10n::Lang;
 use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
 use crate::options::Exclusions;
@@ -556,6 +556,7 @@ impl Scanner<'_, '_> {
                 if lower.starts_with("com.apple.")
                     || lower.starts_with("group.")
                     || lower.starts_with('.')
+                    || guard::is_always_kept(&self.home, &child)
                 {
                     continue;
                 }

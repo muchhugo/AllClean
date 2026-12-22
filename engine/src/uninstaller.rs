@@ -32,7 +32,7 @@ mod platform {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::matching::{self, AppIdentity, Candidate};
-    use crate::apps::read_info_plist;
+    use crate::apps::{InstalledApps, read_info_plist};
     use crate::fsutil;
     use crate::model::{AppsRequest, AppsResult, InstalledApp, Leftover, LeftoverKind};
     use crate::options::Exclusions;
@@ -75,7 +75,8 @@ mod platform {
         // Every bundle takes part, listed or not, so files that two copies of an app or two
         // apps with one name could own are never offered with either of them.
         let identities: Vec<AppIdentity> = bundles.iter().map(|b| b.identity.clone()).collect();
-        let found = matching::find_leftovers(&home, &identities);
+        let tools = InstalledApps::command_line_tools(&home);
+        let found = matching::find_leftovers(&home, &identities, &tools);
         let lib = home.join("Library");
 
         let mut apps = Vec::new();
