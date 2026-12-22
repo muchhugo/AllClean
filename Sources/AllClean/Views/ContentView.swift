@@ -6,7 +6,6 @@ enum SidebarItem: Hashable {
     case review(ReviewGroup)
     case tool(Tool)
     case protection
-    case settings
 }
 
 /// For the build's smoke test: opens the pages named in ALLCLEAN_TEST_PAGES one after
@@ -92,7 +91,6 @@ enum SmokeTour {
     private static func page(named name: String) -> SidebarItem? {
         if name == "overview" { return .overview }
         if name == "protection" { return .protection }
-        if name == "settings" { return .settings }
         if let tool = Tool(rawValue: name) { return .tool(tool) }
         if let group = ReviewGroup(rawValue: name) { return .review(group) }
         if let category = CleanCategory(rawValue: name) { return .category(category) }
@@ -170,7 +168,7 @@ struct ContentView: View {
     private var showsScanButton: Bool {
         switch selection ?? .overview {
         case .overview, .category, .review: return true
-        case .tool, .protection, .settings: return model.isBusy
+        case .tool, .protection: return model.isBusy
         }
     }
 
@@ -212,8 +210,6 @@ struct ContentView: View {
                 .id(tool)
         case .protection:
             ProtectionPage()
-        case .settings:
-            SettingsPage()
         }
     }
 }
@@ -262,10 +258,11 @@ struct SidebarView: View {
     }
 
     /// Settings sit at the bottom, above the disk, in the same place as on Windows and Linux.
+    /// The row opens the Settings window (⌘,), the one place the settings live on the Mac.
     private var footer: some View {
         VStack(spacing: Space.s) {
             Divider()
-            SettingsRow(selected: selection == .settings) { selection = .settings }
+            SettingsRow()
             DiskUsage()
         }
         .padding(.horizontal, Space.m)
@@ -362,15 +359,16 @@ private struct SidebarBrand: View {
     }
 }
 
-/// The Settings row pinned under the sidebar list. It looks like a sidebar row and shows
-/// the same highlight when its page is open.
+/// The Settings row pinned under the sidebar list. It looks like a sidebar row and opens the
+/// Settings window, the same as ⌘,.
 private struct SettingsRow: View {
-    let selected: Bool
-    let open: () -> Void
+    @Environment(\.openSettings) private var openSettings
     @State private var hovering = false
 
     var body: some View {
-        Button(action: open) {
+        Button {
+            openSettings()
+        } label: {
             Label(tr("Ajustes", "Settings", "Ajustes"), systemImage: "gearshape")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.s)
@@ -378,16 +376,13 @@ private struct SettingsRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(selected ? Color.white : Color.primary)
-        .background(background, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .foregroundStyle(Color.primary)
+        .background(hovering ? Color.primary.opacity(0.06) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var background: Color {
-        if selected { return Color.accentColor }
-        return hovering ? Color.primary.opacity(0.06) : Color.clear
+        .help(tr("Abrir os Ajustes (⌘,)", "Open Settings (⌘,)", "Abrir Ajustes (⌘,)"))
+        .accessibilityAddTraits(.isButton)
     }
 }
 

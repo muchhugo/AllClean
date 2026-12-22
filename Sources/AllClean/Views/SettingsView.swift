@@ -19,11 +19,26 @@ struct SettingsView: View {
             UpdateSettings()
                 .tabItem { Label(tr("Atualizações", "Updates", "Actualizaciones"), systemImage: "arrow.down.circle") }
                 .tag(Tab.updates)
-            AboutView()
+            AboutSettings()
                 .tabItem { Label(tr("Sobre", "About", "Acerca de"), systemImage: "info.circle") }
                 .tag(Tab.about)
         }
         .frame(width: 640, height: 560)
+    }
+}
+
+/// The About tab: the app's card, and the first-launch tour again, over the main window.
+private struct AboutSettings: View {
+    var body: some View {
+        VStack(spacing: Space.l) {
+            AboutView()
+            Button(tr("Ver o tour de novo", "Show the tour again", "Ver el recorrido otra vez")) {
+                SettingsStore.shared.onboardingDone = false
+                MainWindow.show()
+            }
+            .secondaryButton()
+        }
+        .padding(.bottom, Space.xl)
     }
 }
 
@@ -318,52 +333,5 @@ struct ProtectionPage: View {
             ProtectionSettings()
         }
         .navigationTitle(tr("Nunca apagar", "Never delete", "Nunca borrar"))
-    }
-}
-
-/// The settings as a page of the main window, so they're one click away in the sidebar. The
-/// Settings window (⌘,) shows the same sections.
-struct SettingsPage: View {
-    enum Part: Hashable { case general, updates, about }
-
-    @State private var part = Part.general
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PageHeader(symbol: "gearshape", title: tr("Ajustes", "Settings", "Ajustes"),
-                       detail: tr("Para onde vai o que você limpa, início com o Mac, tema, idioma, avisos e atualizações.",
-                                  "Where cleaned files go, opening at login, theme, language, notifications and updates.",
-                                  "A dónde va lo que limpias, inicio con el Mac, tema, idioma, avisos y actualizaciones.")) {
-                Picker(tr("Seção", "Section", "Sección"), selection: $part) {
-                    Text(tr("Geral", "General", "General")).tag(Part.general)
-                    Text(tr("Atualizações", "Updates", "Actualizaciones")).tag(Part.updates)
-                    Text(tr("Sobre", "About", "Acerca de")).tag(Part.about)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 420)
-            }
-            Divider()
-            switch part {
-            case .general:
-                GeneralSettings()
-            case .updates:
-                UpdateSettings()
-            case .about:
-                ScrollView {
-                    VStack(spacing: Space.l) {
-                        AboutView()
-                        Button(tr("Ver o tour de novo", "Show the tour again", "Ver el recorrido otra vez")) {
-                            SettingsStore.shared.onboardingDone = false
-                        }
-                        .secondaryButton()
-                    }
-                    .frame(maxWidth: 480)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.xl)
-                }
-            }
-        }
-        .navigationTitle(tr("Ajustes", "Settings", "Ajustes"))
     }
 }
