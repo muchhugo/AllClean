@@ -132,6 +132,12 @@ impl Roots {
             system_wide,
         }
     }
+
+    /// False when the temporary folder is the home folder or holds it (a TMPDIR set to
+    /// `~`): cleaning it from the inside would take the person's own folders.
+    fn temp_is_apart_from_home(&self) -> bool {
+        !crate::fsutil::real_path(&self.home).starts_with(crate::fsutil::real_path(&self.temp))
+    }
 }
 
 /// The Windows folder from `%SystemRoot%`, then `%windir%`, then the usual place.
@@ -163,6 +169,9 @@ pub fn resolve(path: &str, roots: &Roots) -> Option<PathBuf> {
     };
     if let Some(rest) = path.strip_prefix("~/") {
         return under(&roots.home, rest);
+    }
+    if path.starts_with("$TEMP") || path.starts_with("$MAC_USER_CACHE") {
+        roots.temp_is_apart_from_home().then_some(())?;
     }
     if let Some(rest) = path.strip_prefix("$TEMP") {
         return under(&roots.temp, rest);

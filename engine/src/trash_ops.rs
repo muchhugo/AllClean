@@ -544,6 +544,30 @@ mod tests {
         file.set_modified(when).unwrap();
     }
 
+    /// A TMPDIR set to the home folder must not turn the home folder into a temp sweep.
+    #[test]
+    fn a_temp_folder_set_to_the_home_folder_is_not_swept() {
+        let home =
+            std::env::temp_dir().join(format!("allclean-temp-is-home-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Projects/site")).unwrap();
+        std::fs::write(home.join("Projects/site/index.html"), b"x").unwrap();
+        let home_text = home.to_string_lossy().into_owned();
+        let req = TrashRequest {
+            items: vec![TrashTarget {
+                path: home_text.clone(),
+                ..TrashTarget::default()
+            }],
+            permanent: true,
+            home: Some(home_text.clone()),
+            temp_dir: Some(home_text.clone()),
+            ..TrashRequest::default()
+        };
+        let res = two_days_later(|| move_to_trash(&req));
+        assert_eq!(res.refused, vec![home_text]);
+        assert!(home.join("Projects/site/index.html").exists());
+        std::fs::remove_dir_all(&home).ok();
+    }
+
     #[test]
     fn refuses_paths_outside_cleanable_places() {
         let req = TrashRequest {

@@ -87,14 +87,18 @@ pub struct Guard {
 
 impl Guard {
     /// A home or temporary folder that is empty, relative or the disk's root is not used,
-    /// so a bad value can never open up the whole disk.
+    /// so a bad value can never open up the whole disk. Nor is a temporary folder that is
+    /// the home folder or holds it (a TMPDIR set to `~`), so the home folder's own rules
+    /// can never be skipped that way.
     pub fn new(exclusions: Exclusions, home: &Path, temp: &Path) -> Guard {
         let usable =
             |p: &Path| (p.is_absolute() && p.parent().is_some()).then(|| canonical_or_same(p));
+        let home = usable(home);
+        let temp = usable(temp).filter(|t| home.as_deref().is_none_or(|h| !h.starts_with(t)));
         Guard {
             exclusions,
-            home: usable(home),
-            temp: usable(temp),
+            home,
+            temp,
             volumes: Vec::new(),
             places: Vec::new(),
         }
@@ -386,6 +390,26 @@ mod tests {
         }
         assert!(g.allows(&home.join("AppData/Local/Mozilla/Firefox/Profiles/a/cache2")));
         assert!(g.allows(&home.join(".var/app/org.gimp.GIMP/cache")));
+    }
+
+    #[test]
+    fn a_temp_folder_that_is_or_holds_the_home_is_ignored() {
+        let base =
+            std::env::temp_dir().join(format!("allclean-guard-temp-home-{}", std::process::id()));
+        let home = base.join("home");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::create_dir_all(home.join("Desktop")).unwrap();
+        for temp in [&home, &base] {
+            let g = guard(&home, temp, &[]);
+            assert!(!g.allows(&home.join(".ssh/id_ed25519")), "{temp:?}");
+            assert!(!g.allows(&home.join("Desktop")), "{temp:?}");
+            assert!(!g.allows(&home.join("Documents")), "{temp:?}");
+            assert!(g.allows(&home.join("Library/Caches/x")), "{temp:?}");
+        }
+        // A temporary folder inside the home folder is still fine.
+        let g = guard(&home, &home.join("tmp"), &[]);
+        assert!(g.allows(&home.join("tmp/leftover")));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
