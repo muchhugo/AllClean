@@ -74,7 +74,8 @@ struct FoundItem: Identifiable, Hashable {
     let url: URL
     let name: String
     let category: CleanCategory
-    let size: Int64
+    /// Can shrink when part of it is removed from another page.
+    var size: Int64
     let lastModified: Date?
     let tag: String
     let tagKind: TagKind

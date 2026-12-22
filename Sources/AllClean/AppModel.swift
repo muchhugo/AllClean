@@ -210,29 +210,41 @@ final class AppModel: ObservableObject {
         let notMoved = result.failed.count + (result.refused?.count ?? 0)
 
         let gone = done.union(result.missing ?? [])
-        items.removeAll { gone.contains($0.id) }
-        selected.subtract(gone)
-        updateDockBadge()
 
         let message = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
                                           changed: done.count, missing: result.missing?.count ?? 0)
         toast = message
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"), message)
         // Old Downloads may also be large files or copies, and app caches count in the app
-        // suggestions, so the review lists drop what went and the apps are measured again.
-        ToolsModel.shared.forgetLargeFiles(removed: gone)
-        DuplicatesModel.shared.forget(removed: gone)
-        if !gone.isEmpty && !isBusy && ToolsModel.shared.appsPhase == .loaded {
-            ToolsModel.shared.loadAppsQuietly(cancel: Engine.ToolCancel())
-        }
+        // suggestions, so every page drops what went and the apps are measured again.
+        RemovedPaths.announce(gone)
     }
 
-    /// Drops items that were removed from a tool page, so the categories don't offer them again.
-    func forget(removed: Set<String>) {
+    /// Drops items that were removed, here or from another page, so the categories don't offer
+    /// them again. `sizes` says what removed paths weighed, so an item holding one shrinks.
+    /// Called through `RemovedPaths.announce`, which sets the Dock badge once every list is pruned.
+    func forget(removed: Set<String>, sizes: [String: Int64] = [:]) {
         guard !removed.isEmpty else { return }
         items.removeAll { RemovedPaths.covers(removed, $0.id) }
         selected = selected.filter { !RemovedPaths.covers(removed, $0) }
-        updateDockBadge()
+        shrinkItems(holding: sizes)
+    }
+
+    /// A cleanup item that held a removed path, like a cache folder with one file deleted from
+    /// the disk map, gets smaller by what that path weighed, so its size and the totals stay true.
+    private func shrinkItems(holding sizes: [String: Int64]) {
+        guard !sizes.isEmpty, !items.isEmpty else { return }
+        let indexByPath = Dictionary(items.indices.map { (items[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        for (path, size) in sizes {
+            var parent = (path as NSString).deletingLastPathComponent
+            while parent.count > 1 {
+                if let index = indexByPath[parent] {
+                    items[index].size = max(0, items[index].size - size)
+                    break
+                }
+                parent = (parent as NSString).deletingLastPathComponent
+            }
+        }
     }
 
     func protect(_ item: FoundItem) {
@@ -277,6 +289,39 @@ final class AppModel: ObservableObject {
 
 /// Paths removed by one page, checked against another page's list.
 enum RemovedPaths {
+    /// Tells every page that `gone` left the disk, so no list offers those paths again or counts
+    /// their size. Every removal ends here, whatever page started it: the cleanup categories,
+    /// the disk map, large files, duplicates, worktrees and the uninstaller. `sizes` holds what
+    /// removed paths weighed, when the page knows it, so a cleanup item that held one shrinks.
+    /// The apps are measured again in the background unless the page that removed them
+    /// reads them itself. The Dock badge is set last, once every list is pruned.
+    @MainActor
+    static func announce(_ gone: Set<String>, sizes: [String: Int64] = [:], remeasureApps: Bool = true) {
+        guard !gone.isEmpty else { return }
+        let model = AppModel.shared
+        let tools = ToolsModel.shared
+        model.forget(removed: gone, sizes: sizes)
+        tools.forgetLargeFiles(removed: gone)
+        tools.forgetApps(removed: gone)
+        DuplicatesModel.shared.forget(removed: gone)
+        DiskMapModel.shared.forget(removed: gone)
+        BranchesModel.shared.forget(removed: gone)
+        if remeasureApps && !model.isBusy && tools.appsPhase == .loaded {
+            tools.loadAppsQuietly(cancel: Engine.ToolCancel())
+        }
+        model.updateDockBadge()
+    }
+
+    /// What each removed path weighed, read from the list a page removed it from.
+    static func sizes<Entry>(of list: [Entry], in gone: Set<String>, path: (Entry) -> String,
+                             size: (Entry) -> Int64) -> [String: Int64] {
+        var sizes: [String: Int64] = [:]
+        for entry in list where gone.contains(path(entry)) {
+            sizes[path(entry)] = size(entry)
+        }
+        return sizes
+    }
+
     /// True when `path` is one of the removed paths or sits inside one of them.
     static func covers(_ removed: Set<String>, _ path: String) -> Bool {
         if removed.contains(path) { return true }

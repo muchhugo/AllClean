@@ -261,6 +261,10 @@ final class ToolsModel: ObservableObject {
                                                             permanent: permanent, changed: done.count,
                                                             missing: result.missing?.count ?? 0)
                 model.clearing = nil
+                let gone = done.union(result.missing ?? [])
+                let sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
+                // The page reads the apps again right below, with progress.
+                RemovedPaths.announce(gone, sizes: sizes, remeasureApps: false)
                 model.loadApps()
             }
         }
@@ -332,13 +336,12 @@ final class ToolsModel: ObservableObject {
                 let done = Set(result.done)
                 let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
                 let gone = done.union(result.missing ?? [])
-                model.largeFiles.removeAll { gone.contains($0.path) }
                 model.removingLargeFiles = false
-                DuplicatesModel.shared.forget(removed: gone)
-                AppModel.shared.forget(removed: gone)
                 AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
                                                             permanent: permanent, changed: done.count,
                                                             missing: result.missing?.count ?? 0)
+                let sizes = RemovedPaths.sizes(of: movable, in: gone, path: { $0.path }, size: { $0.size })
+                RemovedPaths.announce(gone, sizes: sizes)
             }
         }
     }
@@ -368,10 +371,21 @@ final class ToolsModel: ObservableObject {
         largeFilesPhase = .loaded
     }
 
-    /// Drops large files that were removed from another page, so this list doesn't offer them again.
+    /// Drops large files that were removed, here or from another page, so this list doesn't
+    /// offer them again.
     func forgetLargeFiles(removed: Set<String>) {
         guard !removed.isEmpty else { return }
         largeFiles.removeAll { RemovedPaths.covers(removed, $0.path) }
+    }
+
+    /// Drops apps whose bundle was removed from another page, like the disk map, so the
+    /// uninstaller and the suggestions don't offer them again.
+    func forgetApps(removed: Set<String>) {
+        guard !removed.isEmpty else { return }
+        let gone = apps.filter { RemovedPaths.covers(removed, $0.path) }
+        guard !gone.isEmpty else { return }
+        apps.removeAll { RemovedPaths.covers(removed, $0.path) }
+        for app in gone { forgetChoices(of: app) }
     }
 
     /// Checked again right before uninstalling, since the list may be minutes old.
@@ -381,3 +395,4 @@ final class ToolsModel: ObservableObject {
         }
     }
 }
+
