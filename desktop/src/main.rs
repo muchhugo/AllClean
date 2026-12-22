@@ -51,6 +51,11 @@ pub const BACKGROUND_FLAG: &str = "--background";
 const LAUNCH_POLL: Duration = Duration::from_millis(250);
 
 fn main() {
+    // Started by the system as administrator for a clean: do only that, before anything
+    // else of the app (no window, no log, no single-instance check).
+    if let Some(code) = allclean_engine::elevated::helper_from_args(std::env::args_os()) {
+        std::process::exit(code);
+    }
     log::init();
     let background = std::env::args().skip(1).any(|arg| arg == BACKGROUND_FLAG);
     let (claim, launches) = match instance::claim(!background) {

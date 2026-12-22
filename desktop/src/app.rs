@@ -26,6 +26,7 @@ use crate::settings::{
 };
 use crate::system;
 use crate::theme::Theme;
+use crate::tools::admin_clean;
 use crate::tools::branches::{self, Branches};
 use crate::tools::deep_scan::DeepScan;
 use crate::tools::disk_map::DiskMap;
@@ -116,15 +117,19 @@ pub enum Phase {
 pub struct CleanPlan {
     pub targets: Vec<(TrashTarget, u64)>,
     pub volumes: Vec<String>,
+    /// System places only an administrator can clean, with their size: they go for good,
+    /// after one password prompt.
+    pub admin: Vec<(String, u64)>,
 }
 
 impl CleanPlan {
     pub fn count(&self) -> usize {
-        self.targets.len()
+        self.targets.len() + self.admin.len()
     }
 
     pub fn size(&self) -> u64 {
-        self.targets.iter().map(|(_, size)| size).sum()
+        let admin = self.admin.iter().map(|(_, size)| size);
+        self.targets.iter().map(|(_, size)| size).chain(admin).sum()
     }
 }
 
@@ -327,10 +332,11 @@ impl Root {
         self.items.iter().filter(move |i| i.category == category)
     }
 
-    /// The selected items of a category that may be cleaned. Read-only ones are only shown.
+    /// The selected items of a category that may be cleaned. Read-only ones are only shown,
+    /// unless a clean as administrator can take them.
     fn chosen_items(&self, category: Category) -> impl Iterator<Item = &Item> {
         self.items_in(category)
-            .filter(|i| !i.read_only && self.selected.contains(&i.path))
+            .filter(|i| admin_clean::can_be_chosen(i) && self.selected.contains(&i.path))
     }
 
     /// What cleaning the category can take. Read-only items are only shown.
@@ -681,8 +687,11 @@ impl Root {
     }
 
     fn category_plan(&self, category: Category) -> CleanPlan {
-        let targets = self
+        let (admin, own): (Vec<&Item>, Vec<&Item>) = self
             .chosen_items(category)
+            .partition(|i| admin_clean::needs_password(i));
+        let targets = own
+            .into_iter()
             .map(|i| {
                 let target = TrashTarget {
                     path: i.path.clone(),
@@ -697,6 +706,10 @@ impl Root {
         CleanPlan {
             targets,
             volumes: Vec::new(),
+            admin: admin
+                .into_iter()
+                .map(|i| (i.path.clone(), i.size))
+                .collect(),
         }
     }
 
@@ -710,11 +723,14 @@ impl Root {
             .targets
             .iter()
             .map(|(t, s)| (t.path.clone(), *s))
+            .chain(plan.admin.iter().cloned())
             .collect();
         let permanent = self.settings.cleanup_mode.is_permanent();
+        let admin: Vec<String> = plan.admin.into_iter().map(|(path, _)| path).collect();
+        let rules = self.settings.engine_rules();
         let request = TrashRequest {
             items: plan.targets.into_iter().map(|(t, _)| t).collect(),
-            rules: self.settings.engine_rules(),
+            rules: rules.clone(),
             permanent,
             home: None,
             temp_dir: None,
@@ -724,14 +740,28 @@ impl Root {
         self.trashing = true;
         self.run(
             cx,
-            move |_| move_to_trash(&request),
+            move |_| {
+                // The password first: if the person closes the prompt, nothing is cleaned.
+                let admin_run = admin_clean::run(&admin, &rules);
+                if admin_run.was_cancelled() {
+                    return (admin_run, admin, None);
+                }
+                let trashed = (!request.items.is_empty()).then(|| move_to_trash(&request));
+                (admin_run, admin, trashed)
+            },
             |_, _, _| {},
             move |this, result, cx| {
                 this.trashing = false;
-                let Some(result) = result else {
+                let Some((admin_run, admin, trashed)) = result else {
                     this.show_toast(clean_message(0, asked, permanent, 0, 0), cx);
                     return;
                 };
+                if admin_run.was_cancelled() {
+                    this.show_toast(admin_clean::cancelled_message(), cx);
+                    return;
+                }
+                let mut result = trashed.unwrap_or_default();
+                admin_clean::merge(&mut result, &admin_run, &admin);
                 // Files in use or changed since the scan inside a swept folder (like Temp)
                 // stay, so they don't count.
                 let freed = result.freed_bytes(&sizes);
@@ -745,12 +775,16 @@ impl Root {
                         result.missing.len(),
                     )
                 } else {
-                    clean_message(
-                        freed,
-                        not_moved,
+                    admin_clean::clean_toast(
+                        admin_clean::Totals {
+                            freed,
+                            left: not_moved,
+                            done: done.len(),
+                            missing: result.missing.len(),
+                        },
                         permanent,
-                        done.len(),
-                        result.missing.len(),
+                        &admin_run,
+                        admin.len() == asked,
                     )
                 };
                 this.show_toast(message, cx);

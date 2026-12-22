@@ -118,6 +118,7 @@ impl DiskMap {
                 })
                 .collect(),
             volumes: places::trash_volumes(&self.searched),
+            admin: Vec::new(),
         }
     }
 
