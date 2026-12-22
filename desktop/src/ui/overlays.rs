@@ -390,6 +390,7 @@ impl Root {
                                         true,
                                         theme,
                                     )
+                                    .track_focus(&self.dialog_accept)
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.accept_confirm(window, cx),
                                     )),

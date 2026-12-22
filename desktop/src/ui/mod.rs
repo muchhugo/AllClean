@@ -86,8 +86,10 @@ impl Render for Root {
             .aria_label("AllClean")
             .key_context("AllClean")
             .track_focus(&self.focus)
-            .on_action(cx.listener(|_, _: &Tab, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &TabPrev, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|this, _: &Tab, window, cx| this.move_focus(true, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &TabPrev, window, cx| this.move_focus(false, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &Scan, _, cx| this.scan(cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.open_settings(SettingsTab::General, cx)

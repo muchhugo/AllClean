@@ -202,6 +202,8 @@ pub struct Root {
     pub entrance: Option<crate::ui::entrance::Entrance>,
     pub focus: FocusHandle,
     pub dialog_focus: FocusHandle,
+    /// The confirm button of the same dialog.
+    pub dialog_accept: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -307,6 +309,7 @@ impl Root {
             entrance: None,
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
+            dialog_accept: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
         root.refresh_disk();
@@ -615,6 +618,23 @@ impl Root {
             // Safe choice first: Enter on the dialog cancels until the user moves focus.
             window.focus(&self.dialog_focus, cx);
             cx.notify();
+        }
+    }
+
+    /// Tab and Shift+Tab. With a question on screen they only move between its two
+    /// buttons, so the keyboard never reaches the page behind it.
+    pub fn move_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            let next = if self.dialog_focus.is_focused(window) {
+                &self.dialog_accept
+            } else {
+                &self.dialog_focus
+            };
+            window.focus(next, cx);
+        } else if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
         }
     }
 
