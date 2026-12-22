@@ -225,7 +225,7 @@ fn push_keys(words: &[String], out: &mut Vec<String>) {
     }
 }
 
-fn is_usable_key(key: &str) -> bool {
+pub(crate) fn is_usable_key(key: &str) -> bool {
     key.chars().count() >= MIN_KEY_LEN
         && key.chars().any(char::is_alphabetic)
         && !SHARED_NAMES.contains(&key)

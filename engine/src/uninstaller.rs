@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use crate::model::{AppsRequest, AppsResult};
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-mod matching;
+pub(crate) mod matching;
 
 pub fn list_apps(request: &AppsRequest, progress: &mut dyn FnMut(&str)) -> AppsResult {
     list_apps_cancellable(request, progress, &AtomicBool::new(false))

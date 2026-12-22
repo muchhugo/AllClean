@@ -6,7 +6,7 @@ use crate::catalog::{self, Roots};
 use crate::fsutil;
 use crate::git;
 use crate::guard::Guard;
-use crate::model::{TrashRequest, TrashResult, TrashTarget};
+use crate::model::{Rule, TrashRequest, TrashResult, TrashTarget};
 use crate::options::Exclusions;
 use crate::sweep;
 use crate::volumes;
@@ -47,6 +47,22 @@ fn guard_for(request: &TrashRequest, roots: &Roots) -> Guard {
     )
     .with_volumes(volumes::validated(&request.volumes))
     .with_places(catalog::places_outside_home(roots))
+}
+
+/// What [`move_to_trash`] would do with `path` under these rules, before looking at what is
+/// on the disk: `None` when it is on the "never delete" list, otherwise whether it may go.
+pub(crate) fn guard_verdict(rules: &[Rule], home: &Path, path: &Path) -> Option<bool> {
+    let request = TrashRequest {
+        rules: rules.to_vec(),
+        home: Some(home.to_string_lossy().into_owned()),
+        ..TrashRequest::default()
+    };
+    let roots = roots_for(&request);
+    let guard = guard_for(&request, &roots);
+    if guard.is_protected(path) {
+        return None;
+    }
+    Some(guard.allows(path))
 }
 
 /// Deletes a file or a folder for good, as much of it as the system lets go: one locked

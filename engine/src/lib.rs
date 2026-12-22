@@ -8,8 +8,10 @@
 //!
 //! The scan only reads. The functions that change the disk are [`move_to_trash`]
 //! (which deletes for good only when the person chose it), [`empty_trashes`],
-//! [`set_startup`] (which only turns a startup item on or off, never deletes it) and
-//! [`delete_branches`] (which only asks git to delete branches that are merged).
+//! [`set_startup`] (which only turns a startup item on or off, never deletes it),
+//! [`delete_branches`] (which only asks git to delete branches that are merged) and
+//! [`uninstall_program`] (which starts a Windows or Linux program's own uninstaller, or
+//! moves an AppImage like any cleaned item).
 
 pub mod apps;
 pub mod catalog;
@@ -24,6 +26,7 @@ pub mod l10n;
 pub mod large_files;
 pub mod model;
 pub mod options;
+pub mod programs;
 pub mod review;
 pub mod scan_root;
 pub mod scanner;
@@ -45,6 +48,7 @@ pub use duplicates::{find_duplicates, find_duplicates_cancellable};
 pub use l10n::Lang;
 pub use large_files::find_large_files;
 pub use model::*;
+pub use programs::{list_programs, program_leftovers, uninstall_program};
 pub use review::{review_findings, review_summary};
 pub use scanner::{has_full_disk_access, scan, scan_cancellable};
 pub use startup::{list_startup, set_startup};
