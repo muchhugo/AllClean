@@ -55,11 +55,19 @@ final class AppModel: ObservableObject {
     /// Bumped on every start and cancel, so a late answer from an old scan is ignored.
     private var scanGeneration = 0
 
+    /// Paths removed while an analysis runs. The analysis may have listed them before they went,
+    /// so they are taken off its lists again as they arrive. Emptied when a new analysis starts.
+    private var removedDuringScan: Set<String> = []
+
     /// True before the first scan finishes. The overview shows a start screen then.
     var neverScanned: Bool { lastScan == nil }
 
     /// Any part of an analysis is running, so Cancel shows.
     var isBusy: Bool { isScanning || isReviewing }
+
+    /// Cleaning waits while the quick part of a scan runs: its results replace the lists, and
+    /// would bring back what was just cleaned.
+    var canClean: Bool { !isScanning && !isCleaning }
 
     /// Starts an analysis in `mode`, which becomes the one the toolbar and ⌘R run, or in the
     /// last mode chosen. The quick part runs first and shows its results; the review groups the
@@ -74,6 +82,7 @@ final class AppModel: ObservableObject {
         let generation = scanGeneration
         let cancel = Engine.ScanCancel()
         scanCancel = cancel
+        removedDuringScan = []
         isScanning = true
         scanFailed = false
         progressText = tr("Começando…", "Starting…", "Empezando…")
@@ -104,7 +113,7 @@ final class AppModel: ObservableObject {
                     model.keepResultsAfterFailedScan()
                     return
                 }
-                let found = result.items
+                let found = result.items.filter { !RemovedPaths.covers(model.removedDuringScan, $0.id) }
                 model.scanFailed = false
                 model.items = found
                 model.selected = Set(found.filter { $0.preselect }.map { $0.id })
@@ -117,6 +126,7 @@ final class AppModel: ObservableObject {
                 // The review groups come after the results are on screen, in the background.
                 // The notice that the analysis ended waits for them.
                 if groups.isEmpty {
+                    model.removedDuringScan = []
                     ReviewScan.shared.start([])
                     model.notifyScanFinished()
                 } else {
@@ -138,6 +148,7 @@ final class AppModel: ObservableObject {
 
     /// Called by `ReviewScan` when the review groups ran to the end: the analysis is over.
     func reviewFinished() {
+        removedDuringScan = []
         if let started = scanStarted {
             lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
         }
@@ -180,6 +191,7 @@ final class AppModel: ObservableObject {
         scanCancel = nil
         scanGeneration += 1
         isScanning = false
+        removedDuringScan = []
         progressText = ""
         toast = tr("Análise cancelada.", "Scan cancelled.", "Análisis cancelado.")
     }
@@ -190,6 +202,11 @@ final class AppModel: ObservableObject {
     /// when the person chose that in Settings. Runs off the main thread, so the window keeps
     /// answering and the broom can sweep.
     func moveToTrash(_ list: [FoundItem]) {
+        guard !isScanning else {
+            toast = tr("Espere a análise terminar para limpar.", "Wait for the scan to finish before cleaning.",
+                       "Espera a que termine el análisis para limpiar.")
+            return
+        }
         guard !isCleaning, !list.isEmpty else { return }
         isCleaning = true
         let targets = list.map { Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path) }
@@ -218,6 +235,17 @@ final class AppModel: ObservableObject {
         // Old Downloads may also be large files or copies, and app caches count in the app
         // suggestions, so every page drops what went and the apps are measured again.
         RemovedPaths.announce(gone)
+    }
+
+    /// Notes paths removed while an analysis runs, so they don't come back with its lists.
+    func rememberIfScanning(_ gone: Set<String>) {
+        guard isBusy else { return }
+        removedDuringScan.formUnion(gone)
+    }
+
+    /// Takes the paths removed while the analysis ran off a list the analysis just handed over.
+    func dropRemovedDuringScan() {
+        RemovedPaths.announce(removedDuringScan, remeasureApps: false)
     }
 
     /// Drops items that were removed, here or from another page, so the categories don't offer
@@ -300,6 +328,7 @@ enum RemovedPaths {
         guard !gone.isEmpty else { return }
         let model = AppModel.shared
         let tools = ToolsModel.shared
+        model.rememberIfScanning(gone)
         model.forget(removed: gone, sizes: sizes)
         tools.forgetLargeFiles(removed: gone)
         tools.forgetApps(removed: gone)

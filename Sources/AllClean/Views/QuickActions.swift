@@ -47,6 +47,8 @@ struct QuickActions: View {
                         confirming = false
                     }
                     .primaryButton()
+                    // A scan may have started after the question showed up.
+                    .disabled(!model.canClean || model.safeCaches.isEmpty)
                 }
             } else {
                 Button {
@@ -61,7 +63,7 @@ struct QuickActions: View {
                         .frame(maxWidth: .infinity)
                 }
                 .primaryButton()
-                .disabled(model.safeCaches.isEmpty || model.isScanning)
+                .disabled(model.safeCaches.isEmpty || !model.canClean)
 
                 Button {
                     MainWindow.show()

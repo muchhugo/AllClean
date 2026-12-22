@@ -137,7 +137,10 @@ struct CategoryListView: View {
                     }
                     .font(.headline)
                     .monospacedDigit()
-                    Text(Removal.hint)
+                    Text(model.isScanning
+                         ? tr("Dá para limpar quando a análise terminar.", "You can clean once the scan finishes.",
+                              "Podrás limpiar cuando termine el análisis.")
+                         : Removal.hint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -156,7 +159,7 @@ struct CategoryListView: View {
                 }
                 .primaryButton()
                 .controlSize(.large)
-                .disabled(chosen.isEmpty || model.isCleaning)
+                .disabled(chosen.isEmpty || !model.canClean)
                 .keyboardShortcut(.delete, modifiers: .command)
             }
             .padding(.leading, Space.l)

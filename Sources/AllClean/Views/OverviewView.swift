@@ -195,7 +195,7 @@ struct OverviewView: View {
                         }
                         .primaryButton()
                         .controlSize(.large)
-                        .disabled(model.isCleaning)
+                        .disabled(!model.canClean)
                     }
                     ScanAgainButton()
                 }
