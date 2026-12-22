@@ -134,6 +134,13 @@ impl Guard {
         self.exclusions.is_excluded(path) || self.exclusions.is_excluded(&fsutil::real_path(path))
     }
 
+    /// True when `path` is a folder with something inside that a "never delete" pattern
+    /// matches, like `art/cover.psd` inside `art` with the rule `*.psd`. Such a folder
+    /// can't go as a whole. Walks the whole folder, so call it after [`Guard::allows`].
+    pub fn holds_protected(&self, path: &Path) -> bool {
+        self.exclusions.holds_pattern_match(path)
+    }
+
     /// True when `path` may be moved to the Trash.
     pub fn allows(&self, path: &Path) -> bool {
         if !path.is_absolute() || has_parent_steps(path) {

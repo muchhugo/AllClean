@@ -112,13 +112,14 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
                     to_trash(p)
                 }
             };
-            let outcome = sweep::clean(path, &place.sweep, &|p| guard.allows(p), &remove);
+            let allowed = |p: &Path| guard.allows(p) && !guard.holds_protected(p);
+            let outcome = sweep::clean(path, &place.sweep, &allowed, &remove);
             result.skipped += outcome.skipped;
             result.skipped_bytes += outcome.kept_bytes;
             result.done.push(item.path.clone());
             continue;
         }
-        if !guard.allows(path) {
+        if !guard.allows(path) || guard.holds_protected(path) {
             result.refused.push(item.path.clone());
             continue;
         }
@@ -475,6 +476,93 @@ mod tests {
             assert_eq!(res.skipped, 1);
         }
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    fn pattern_rule(value: &str) -> crate::model::Rule {
+        crate::model::Rule {
+            kind: crate::model::RuleKind::Pattern,
+            value: value.into(),
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_folder_holding_a_never_delete_match_is_refused() {
+        let home =
+            std::env::temp_dir().join(format!("allclean-perm-pattern-{}", std::process::id()));
+        let art = home.join("Projects/art");
+        std::fs::create_dir_all(art.join("drafts")).unwrap();
+        std::fs::write(art.join("drafts/cover.psd"), b"keep").unwrap();
+        let plain = home.join("Projects/build");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join("out.o"), b"x").unwrap();
+        let target = |p: &Path| TrashTarget {
+            path: p.to_string_lossy().into_owned(),
+            ..TrashTarget::default()
+        };
+        let req = TrashRequest {
+            items: vec![target(&art), target(&plain)],
+            rules: vec![pattern_rule("*.psd")],
+            permanent: true,
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = move_to_trash(&req);
+        assert_eq!(res.refused, vec![art.to_string_lossy().into_owned()]);
+        assert_eq!(res.done, vec![plain.to_string_lossy().into_owned()]);
+        assert!(art.join("drafts/cover.psd").exists());
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_temp_sweep_skips_only_the_entry_holding_a_never_delete_match() {
+        let base =
+            std::env::temp_dir().join(format!("allclean-sweep-pattern-{}", std::process::id()));
+        let home = base.join("home");
+        let temp = base.join("temp");
+        std::fs::create_dir_all(temp.join("export")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(temp.join("export/cover.psd"), b"keep").unwrap();
+        std::fs::write(temp.join("old.log"), b"x").unwrap();
+        age_two_days(&[
+            temp.join("export/cover.psd"),
+            temp.join("export"),
+            temp.join("old.log"),
+        ]);
+        let req = TrashRequest {
+            items: vec![TrashTarget {
+                path: temp.to_string_lossy().into_owned(),
+                ..TrashTarget::default()
+            }],
+            rules: vec![pattern_rule("*.psd")],
+            permanent: true,
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(temp.to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = move_to_trash(&req);
+        assert_eq!(res.done, vec![temp.to_string_lossy().into_owned()]);
+        assert!(temp.join("export/cover.psd").exists());
+        assert!(!temp.join("old.log").exists());
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// Makes files and folders look untouched for two days.
+    fn age_two_days(paths: &[PathBuf]) {
+        let two_days_ago =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+        for path in paths {
+            if path.is_file() {
+                let file = std::fs::File::options().write(true).open(path).unwrap();
+                file.set_modified(two_days_ago).unwrap();
+            } else if cfg!(unix) {
+                std::fs::File::open(path)
+                    .unwrap()
+                    .set_modified(two_days_ago)
+                    .unwrap();
+            }
+        }
     }
 
     #[test]
