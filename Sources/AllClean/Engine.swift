@@ -101,6 +101,26 @@ enum Engine {
         /// For each swept folder in `done` (like the temporary folder): the bytes that really
         /// went. Replaces that item's scanned size. Missing from older engines.
         var sweptBytes: [String: Int64]?
+        /// What went to the Trash, to empty just that from the Trash or put it back later.
+        /// Absent when deleting for good, when nothing went, and from older engines.
+        var receipt: Receipt?
+    }
+
+    /// One cleanup's items in the Trash. Only the engine knows which items they are.
+    struct Receipt: Codable, Equatable {
+        var id: UInt64
+        var count: Int
+    }
+
+    struct ReceiptRequest: Codable {
+        var receipt: UInt64
+    }
+
+    /// Original paths: emptied or put back, still in the Trash, or already out of it.
+    struct ReceiptOutcome: Codable {
+        var done: [String]
+        var failed: [String]
+        var gone: [String]
     }
 
     struct AppsRequest: Codable {
@@ -265,6 +285,20 @@ enum Engine {
         let data = json(request).withCString { allclean_move_to_trash($0) }
         return decode(TrashResult.self, take(data))
             ?? TrashResult(done: [], failed: targets.map(\.path), refused: nil)
+    }
+
+    /// Empties from the Trash only what the cleanup behind `receipt` moved there. Nothing
+    /// else in the Trash is touched. Blocks, so call it off the main thread.
+    static func emptyFromTrash(_ receipt: Receipt) -> ReceiptOutcome? {
+        let data = json(ReceiptRequest(receipt: receipt.id)).withCString { allclean_empty_from_trash($0) }
+        return decode(ReceiptOutcome.self, take(data))
+    }
+
+    /// Puts what the cleanup behind `receipt` moved to the Trash back where it was.
+    /// Blocks, so call it off the main thread.
+    static func putBack(_ receipt: Receipt) -> ReceiptOutcome? {
+        let data = json(ReceiptRequest(receipt: receipt.id)).withCString { allclean_put_back($0) }
+        return decode(ReceiptOutcome.self, take(data))
     }
 
     /// Finds big files in the home folder. Blocks, so call it off the main thread.

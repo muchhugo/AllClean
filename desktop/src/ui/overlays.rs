@@ -73,8 +73,12 @@ impl Root {
         )
     }
 
-    pub(super) fn toast_view(&self, theme: &Theme) -> Option<AnyElement> {
+    pub(super) fn toast_view(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let message = self.toast.clone()?;
+        let buttons = self
+            .toast_receipt
+            .is_some()
+            .then(|| receipt_buttons(theme, cx));
         Some(
             deferred(
                 div()
@@ -89,11 +93,15 @@ impl Root {
                             .id("toast")
                             .role(Role::Status)
                             .aria_label(SharedString::from(message.clone()))
-                            .max_w(px(520.0))
+                            .max_w(px(560.0))
                             .px(px(space::L))
                             .py(px(space::M))
+                            .flex()
+                            .items_center()
+                            .gap(px(space::M))
                             .text_size(px(text_size::CALLOUT))
-                            .child(message),
+                            .child(div().flex_1().child(message))
+                            .children(buttons),
                     ),
             )
             .with_priority(1)
@@ -534,4 +542,38 @@ pub(super) fn resize_edges() -> Vec<AnyElement> {
             strip.into_any_element()
         })
         .collect()
+}
+
+/// "Empty from the Trash" and "Undo", for what the cleanup behind the toast moved there.
+fn receipt_buttons(theme: &Theme, cx: &mut Context<Root>) -> AnyElement {
+    let trash = trash_name();
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(space::S))
+        .child(
+            kit::button(
+                "toast-empty-receipt",
+                tr(
+                    &format!("Esvaziar da {trash}"),
+                    &format!("Empty from {trash}"),
+                    &format!("Vaciar de la {trash}"),
+                ),
+                Kind::Secondary,
+                true,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.empty_receipt(cx))),
+        )
+        .child(
+            kit::button(
+                "toast-put-back",
+                tr("Desfazer", "Undo", "Deshacer"),
+                Kind::Secondary,
+                true,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.put_back_receipt(cx))),
+        )
+        .into_any_element()
 }

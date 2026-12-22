@@ -133,8 +133,8 @@ struct ContentView: View {
                         .font(.callout)
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isStaticText)
-                    if let action = model.toastAction {
-                        Button(action.title) { model.performToastAction() }
+                    ForEach(Array(model.toastActions.enumerated()), id: \.offset) { index, action in
+                        Button(action.title) { model.performToastAction(at: index) }
                             .secondaryButton()
                             .fixedSize()
                     }
@@ -152,7 +152,7 @@ struct ContentView: View {
         .task { await SmokeTour.walk { selection = $0 } }
         .task(id: model.toast) {
             guard let toast = model.toast else { return }
-            try? await Task.sleep(for: .seconds(Toast.seconds(toast, hasAction: model.toastAction != nil)))
+            try? await Task.sleep(for: .seconds(Toast.seconds(toast, hasAction: !model.toastActions.isEmpty)))
             // A newer toast cancels this wait; it must not close the newer one.
             guard !Task.isCancelled, model.toast == toast else { return }
             model.toast = nil

@@ -19,16 +19,16 @@ final class AppModel: ObservableObject {
     @Published var progressText = ""
     @Published var lastScan: Date?
     @Published var lastScanSeconds: Int = 0
-    /// A short message over the bottom of the window. Setting it takes away the button of the
-    /// message before; `showToast(_:action:)` adds one.
+    /// A short message over the bottom of the window. Setting it takes away the buttons of the
+    /// message before; `showToast(_:actions:)` adds them.
     @Published var toast: String? {
         didSet {
-            toastAction = nil
+            toastActions = []
             if let toast { Toast.announce(toast) }
         }
     }
-    /// A button on the toast, like Undo.
-    @Published private(set) var toastAction: ToastAction?
+    /// Buttons on the toast, like Undo.
+    @Published private(set) var toastActions: [ToastAction] = []
     @Published var hasFullDiskAccess = true
     @Published var scanFailed = false
     /// When the running scan started, for the elapsed time on the overview.
@@ -44,15 +44,20 @@ final class AppModel: ObservableObject {
     }
 
     func showToast(_ text: String, action: ToastAction) {
-        toast = text
-        toastAction = action
+        showToast(text, actions: [action])
     }
 
-    /// Runs the toast's button and closes the toast.
-    func performToastAction() {
-        let action = toastAction
+    func showToast(_ text: String, actions: [ToastAction]) {
+        toast = text
+        toastActions = actions
+    }
+
+    /// Runs one of the toast's buttons and closes the toast.
+    func performToastAction(at index: Int) {
+        guard toastActions.indices.contains(index) else { return }
+        let action = toastActions[index]
         toast = nil
-        action?.perform()
+        action.perform()
     }
 
     // MARK: - Totals
@@ -268,7 +273,7 @@ final class AppModel: ObservableObject {
 
         let message = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
                                           changed: done.count, missing: result.missing?.count ?? 0)
-        toast = message
+        CleanupToast.show(message, receipt: result.receipt, freed: freed)
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"), message)
         // Old Downloads may also be large files or copies, and app caches count in the app
         // suggestions, so every page drops what went and the apps are measured again.

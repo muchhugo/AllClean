@@ -148,7 +148,7 @@ impl Render for Root {
                             .child(page),
                     ),
             )
-            .children(self.toast_view(&theme))
+            .children(self.toast_view(&theme, cx))
             .children(self.tour_view(&theme, pose, cx))
             .children(self.confirm_view(&theme, cx))
             .when(client_frame, |d| d.children(overlays::resize_edges()))

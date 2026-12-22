@@ -31,6 +31,7 @@ use crate::tools::deep_scan::DeepScan;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::large_files::LargeFiles;
+use crate::tools::receipt::CleanupReceipt;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
@@ -47,6 +48,8 @@ pub const CATEGORIES: [Category; 6] = [
 ];
 
 const TOAST_SECONDS: u64 = 5;
+/// A toast with buttons waits longer, so there's time to reach them.
+const TOAST_WITH_BUTTONS_SECONDS: u64 = 12;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// A check that failed (no network, GitHub busy) is tried again sooner.
 const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
@@ -189,6 +192,9 @@ pub struct Root {
 
     pub toast: Option<String>,
     toast_id: u64,
+    /// What the cleanup behind the toast moved to the Trash, while its buttons can still
+    /// empty it from the Trash or put it back.
+    pub toast_receipt: Option<CleanupReceipt>,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
     /// This desktop can show a tray icon at all.
@@ -300,6 +306,7 @@ impl Root {
             starts_with_computer: autostart::is_enabled(),
             toast: None,
             toast_id: 0,
+            toast_receipt: None,
             disk: None,
             tray: None,
             tray_supported: tray::available(),
@@ -753,7 +760,11 @@ impl Root {
                         result.missing.len(),
                     )
                 };
-                this.show_toast(message, cx);
+                let receipt = result.receipt.map(|receipt| CleanupReceipt {
+                    receipt,
+                    bytes: freed,
+                });
+                this.show_toast_with_receipt(message, receipt, cx);
                 if confirm == Confirm::Worktrees {
                     // A branch that was checked out there may be free to delete now.
                     this.load_branches(cx);
@@ -1225,17 +1236,35 @@ impl Root {
     }
 
     pub fn show_toast(&mut self, message: String, cx: &mut Context<Self>) {
+        self.show_toast_with_receipt(message, None, cx);
+    }
+
+    /// A toast that, with a receipt, offers to empty from the Trash what the cleanup moved
+    /// there, or to put it back. It stays longer, so there's time to reach the buttons.
+    pub fn show_toast_with_receipt(
+        &mut self,
+        message: String,
+        receipt: Option<CleanupReceipt>,
+        cx: &mut Context<Self>,
+    ) {
         self.toast_id += 1;
         let id = self.toast_id;
         self.toast = Some(message);
+        let seconds = if receipt.is_some() {
+            TOAST_WITH_BUTTONS_SECONDS
+        } else {
+            TOAST_SECONDS
+        };
+        self.toast_receipt = receipt;
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_secs(TOAST_SECONDS))
+                .timer(Duration::from_secs(seconds))
                 .await;
             this.update(cx, |this, cx| {
                 if this.toast_id == id {
                     this.toast = None;
+                    this.toast_receipt = None;
                     cx.notify();
                 }
             })
