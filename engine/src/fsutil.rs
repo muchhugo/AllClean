@@ -2,6 +2,41 @@ use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// The time now. Tests can move it ahead, since the time a file arrived (its status change
+/// time on a Mac or Linux) can't be set back to make it look old.
+pub fn now() -> SystemTime {
+    SystemTime::now() + clock::ahead()
+}
+
+#[cfg(not(test))]
+mod clock {
+    pub fn ahead() -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod clock {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    thread_local! {
+        static AHEAD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    pub fn ahead() -> Duration {
+        AHEAD.with(Cell::get)
+    }
+
+    /// Runs `f` with [`super::now`] moved `by` ahead, on this thread only.
+    pub fn moved_ahead<T>(by: Duration, f: impl FnOnce() -> T) -> T {
+        let before = AHEAD.with(|a| a.replace(by));
+        let out = f();
+        AHEAD.with(|a| a.set(before));
+        out
+    }
+}
+
 pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }

@@ -65,7 +65,7 @@ fn finds_the_right_things_and_respects_rules() {
         &home.join("Projects/live/node_modules/pkg/index.js"),
         2 * mb,
     );
-    // Temporary files untouched for days.
+    // Unpacked a moment ago from an archive that kept its old dates: too new to go.
     let t = temp.join("leftover");
     big_file(&t.join("a.bin"), 2 * mb);
     age(&t.join("a.bin"), 5);
@@ -116,18 +116,11 @@ fn finds_the_right_things_and_respects_rules() {
     assert!(idle.preselect);
     assert!(find("live/node_modules").is_none());
 
-    // The temporary folder is one item: what is old enough inside it.
-    let tmp = result
-        .items
-        .iter()
-        .find(|i| Path::new(&i.path) == temp)
-        .expect("temp folder");
-    assert_eq!(tmp.category, Category::System);
-    assert_eq!(tmp.tag, "Temporary");
-    assert_eq!(tmp.name, "Temporary files");
-    assert!(tmp.safe_cache && tmp.preselect);
-    assert!(tmp.size >= 2 * mb as u64);
-    assert!(find("leftover").is_none(), "listed inside the temp item");
+    // Nothing in the temporary folder is old enough yet, so it is not listed at all. Once
+    // it is, the folder is one item (see the scanner's own tests).
+    #[cfg(unix)]
+    assert!(result.items.iter().all(|i| Path::new(&i.path) != temp));
+    assert!(find("leftover").is_none(), "never listed on its own");
 
     assert!(find("thesis.bin").is_none() && find("Documents").is_none());
     assert!(find("tiny").is_none());

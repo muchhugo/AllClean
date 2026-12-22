@@ -159,6 +159,7 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, SystemTime};
 
     #[test]
     fn missing_items_do_not_count_as_cleaned() {
@@ -439,20 +440,9 @@ mod tests {
         std::fs::write(temp.join("old-job/setup.tmp"), b"x").unwrap();
         std::fs::write(temp.join("old.log"), b"x").unwrap();
         std::fs::write(temp.join("new.tmp"), b"x").unwrap();
-        let two_days_ago =
-            std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
-        for old in ["old-job/setup.tmp", "old.log"] {
-            let file = std::fs::File::options()
-                .write(true)
-                .open(temp.join(old))
-                .unwrap();
-            file.set_modified(two_days_ago).unwrap();
-        }
-        #[cfg(unix)]
-        std::fs::File::open(temp.join("old-job"))
-            .unwrap()
-            .set_modified(two_days_ago)
-            .unwrap();
+        // Two days from now, everything written here is two days old, except this file
+        // that changes then.
+        set_modified(&temp.join("new.tmp"), SystemTime::now() + TWO_DAYS);
 
         let req = TrashRequest {
             items: vec![TrashTarget {
@@ -464,17 +454,16 @@ mod tests {
             temp_dir: Some(temp.to_string_lossy().into_owned()),
             ..TrashRequest::default()
         };
-        let res = move_to_trash(&req);
+        // Today nothing is a day old yet.
+        assert_eq!(move_to_trash(&req).skipped, 3);
+        let res = two_days_later(|| move_to_trash(&req));
         assert_eq!(res.done, vec![temp.to_string_lossy().into_owned()]);
         assert!(res.failed.is_empty() && res.refused.is_empty());
         assert!(temp.exists(), "the folder itself stays");
         assert!(!temp.join("old.log").exists());
+        assert!(!temp.join("old-job").exists());
         assert!(temp.join("new.tmp").exists(), "too new to go");
-        #[cfg(unix)]
-        {
-            assert!(!temp.join("old-job").exists());
-            assert_eq!(res.skipped, 1);
-        }
+        assert_eq!(res.skipped, 1);
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -525,11 +514,6 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(temp.join("export/cover.psd"), b"keep").unwrap();
         std::fs::write(temp.join("old.log"), b"x").unwrap();
-        age_two_days(&[
-            temp.join("export/cover.psd"),
-            temp.join("export"),
-            temp.join("old.log"),
-        ]);
         let req = TrashRequest {
             items: vec![TrashTarget {
                 path: temp.to_string_lossy().into_owned(),
@@ -541,28 +525,23 @@ mod tests {
             temp_dir: Some(temp.to_string_lossy().into_owned()),
             ..TrashRequest::default()
         };
-        let res = move_to_trash(&req);
+        let res = two_days_later(|| move_to_trash(&req));
         assert_eq!(res.done, vec![temp.to_string_lossy().into_owned()]);
         assert!(temp.join("export/cover.psd").exists());
         assert!(!temp.join("old.log").exists());
         std::fs::remove_dir_all(&base).ok();
     }
 
-    /// Makes files and folders look untouched for two days.
-    fn age_two_days(paths: &[PathBuf]) {
-        let two_days_ago =
-            std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
-        for path in paths {
-            if path.is_file() {
-                let file = std::fs::File::options().write(true).open(path).unwrap();
-                file.set_modified(two_days_ago).unwrap();
-            } else if cfg!(unix) {
-                std::fs::File::open(path)
-                    .unwrap()
-                    .set_modified(two_days_ago)
-                    .unwrap();
-            }
-        }
+    const TWO_DAYS: Duration = Duration::from_secs(2 * 86_400);
+
+    /// Runs `f` as if two days had passed: files can't be made to have arrived earlier.
+    fn two_days_later<T>(f: impl FnOnce() -> T) -> T {
+        fsutil::clock::moved_ahead(TWO_DAYS, f)
+    }
+
+    fn set_modified(path: &Path, when: SystemTime) {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(when).unwrap();
     }
 
     #[test]

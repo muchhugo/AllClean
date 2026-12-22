@@ -87,7 +87,7 @@ pub fn clean(
         }
         // Judged again now: the scan may be minutes old, and a new installer may have
         // started writing here since.
-        if judge(&child, sweep, SystemTime::now()).is_none() || !allowed(&child) {
+        if judge(&child, sweep, fsutil::now()).is_none() || !allowed(&child) {
             outcome.skipped += 1;
             continue;
         }
@@ -216,15 +216,21 @@ pub fn holds_live_endpoint(path: &Path) -> bool {
         .any(|e| e.metadata().is_ok_and(|m| is_live_endpoint(&m)))
 }
 
-/// When the file arrived where it is, if that can be later than its change time. Installers
-/// on Windows unpack files that keep their old change time; the creation time is when they
-/// landed. On other systems the folder they land in gets a new change time instead.
+/// When the file arrived where it is, which can be later than its change time: tar, unzip,
+/// rsync, the Mac's Archive Utility and installers give the files they unpack their old
+/// change time, folders included. On Windows the creation time is when they landed; on a
+/// Mac or Linux the status change time is, which no program can set back.
+#[cfg(unix)]
 fn arrived(meta: &std::fs::Metadata) -> Option<SystemTime> {
-    if cfg!(windows) {
-        meta.created().ok()
-    } else {
-        None
-    }
+    use std::os::unix::fs::MetadataExt;
+    let secs = u64::try_from(meta.ctime()).ok()?;
+    let nanos = u32::try_from(meta.ctime_nsec()).unwrap_or(0);
+    SystemTime::UNIX_EPOCH.checked_add(Duration::new(secs, nanos))
+}
+
+#[cfg(not(unix))]
+fn arrived(meta: &std::fs::Metadata) -> Option<SystemTime> {
+    meta.created().ok()
 }
 
 #[cfg(unix)]
@@ -299,6 +305,31 @@ mod tests {
         assert!(entries(&fresh, &Sweep::new(24), SystemTime::now(), &|| false).is_empty());
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&fresh);
+    }
+
+    /// tar, unzip and rsync keep the archive's dates: a folder unpacked a moment ago may say
+    /// it changed a month ago. When it arrived is what counts.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_just_unpacked_with_old_dates_is_new() {
+        let dir = sandbox("unpacked");
+        write(&dir.join("release/bin/tool"), 4096);
+        let month_ago = SystemTime::now() - 30 * DAY;
+        for path in ["release/bin/tool", "release/bin", "release"] {
+            fs::File::open(dir.join(path))
+                .unwrap()
+                .set_modified(month_ago)
+                .unwrap();
+        }
+        assert!(entries(&dir, &Sweep::new(24), SystemTime::now(), &|| false).is_empty());
+        assert_eq!(
+            entries(&dir, &Sweep::new(24), SystemTime::now() + 2 * DAY, &|| {
+                false
+            })
+            .len(),
+            1
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
