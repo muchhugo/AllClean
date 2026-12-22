@@ -102,13 +102,16 @@ pub fn clean(
 }
 
 /// Deletes a file or folder for good, as much of it as the system lets go. Files that are
-/// open or locked stay, and so do the folders holding them. Links are removed, never followed.
+/// open or locked stay, and so do the folders holding them. Links are removed, never followed,
+/// and another disk mounted inside is never entered: it stays, and so does the folder.
 pub fn remove_what_can_go(path: &Path) -> io::Result<()> {
+    let device = fsutil::device_of_path(path);
     for entry in walkdir::WalkDir::new(path)
         .follow_links(false)
         .follow_root_links(false)
         .contents_first(true)
         .into_iter()
+        .filter_entry(|e| fsutil::on_device(e, device))
         .flatten()
     {
         let p = entry.path();
@@ -175,13 +178,22 @@ fn judge(path: &Path, sweep: &Sweep, now: SystemTime) -> Option<Entry> {
     let min_age = sweep.min_age();
     let mut size = 0u64;
     let mut newest: Option<SystemTime> = None;
+    let mut device = None;
     for item in walkdir::WalkDir::new(path)
         .follow_links(false)
         .follow_root_links(false)
     {
         // Something inside can't be read: it could not all be removed either.
         // Links are measured as themselves, never followed.
-        let meta = item.ok()?.metadata().ok()?;
+        let item = item.ok()?;
+        let meta = item.metadata().ok()?;
+        // Another disk mounted inside: something is using it, and it isn't ours to clean.
+        let here = fsutil::device_of(item.path(), &meta);
+        if item.depth() == 0 {
+            device = here;
+        } else if here != device {
+            return None;
+        }
         // Sockets and pipes belong to a program that is running (an ssh agent, tmux).
         if is_live_endpoint(&meta) {
             return None;
@@ -329,6 +341,34 @@ mod tests {
             .len(),
             1
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_with_another_disk_mounted_inside_is_left_alone() {
+        let dir = sandbox("mounted");
+        write(&dir.join("job/mnt/photo.jpg"), 10);
+        write(&dir.join("plain.tmp"), 10);
+        let later = SystemTime::now() + DAY;
+        let found = fsutil::other_device::mounted_at(&dir.join("job/mnt"), || {
+            entries(&dir, &Sweep::new(0), later, &|| false)
+        });
+        assert_eq!(found.len(), 1);
+        assert!(found[0].path.ends_with("plain.tmp"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleting_for_good_never_enters_another_disk() {
+        let dir = sandbox("mounted-delete");
+        write(&dir.join("job/mnt/photo.jpg"), 10);
+        write(&dir.join("job/log.txt"), 10);
+        let removed = fsutil::other_device::mounted_at(&dir.join("job/mnt"), || {
+            remove_what_can_go(&dir.join("job"))
+        });
+        assert!(removed.is_err(), "the folder stays around the other disk");
+        assert!(dir.join("job/mnt/photo.jpg").exists());
+        assert!(!dir.join("job/log.txt").exists(), "the rest still goes");
         let _ = fs::remove_dir_all(&dir);
     }
 
