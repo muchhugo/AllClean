@@ -224,8 +224,17 @@ extension Engine {
         var ahead: Int?
         var behind: Int?
         var canDelete: Bool
+        /// Merged with "Squash and merge" or a rebase: git calls it unmerged, but every
+        /// change in it is already in the default branch. Optional for older engines.
+        var squashMerged: Bool?
+        /// Squash merged and nobody is using it: it can go once the person confirms it.
+        var canDeleteIfConfirmed: Bool?
 
         var id: String { repo + "\n" + name }
+        var isSquashMerged: Bool { squashMerged ?? false }
+        /// Only a confirmed deletion takes it, because git can't check it by itself.
+        var needsConfirmation: Bool { !canDelete && (canDeleteIfConfirmed ?? false) }
+        var canBeChosen: Bool { canDelete || needsConfirmation }
     }
 
     struct LinkedWorktree: Codable, Hashable, Identifiable {
@@ -252,6 +261,8 @@ extension Engine {
     struct BranchTarget: Codable, Hashable {
         var repo: String
         var name: String
+        /// The person confirmed deleting this squash merged branch.
+        var squashConfirmed: Bool = false
     }
 
     struct DeleteBranchesRequest: Codable {
@@ -288,6 +299,10 @@ extension Engine {
         var largeFileMinBytes: Int64
         var duplicateMinBytes: Int64
         var stepBudgetSecs: Int
+        /// The disk chosen on the large files page, or nil for the home folder.
+        var largeFilesRoot: String?
+        /// The disk chosen on the duplicates page, or nil for the home folder.
+        var duplicatesRoot: String?
     }
 
     /// The lists a full analysis hands to the pages. A list is missing when it wasn't asked
@@ -454,10 +469,12 @@ extension Engine {
     /// a list that takes longer. Stops soon after `cancel`. Blocks, so call it off the main thread.
     static func reviewFindings(_ step: ReviewStep, devRoots: [String], rules list: [ExclusionRule],
                                largeFileMinBytes: Int64, duplicateMinBytes: Int64, budgetSeconds: Int,
+                               largeFilesRoot: String?, duplicatesRoot: String?,
                                cancel: ToolCancel, progress: @escaping (String) -> Void) -> ReviewFindings? {
         let request = ReviewRequest(lang: language, rules: rules(list), devRoots: devRoots, steps: [step],
                                     largeFileMinBytes: largeFileMinBytes, duplicateMinBytes: duplicateMinBytes,
-                                    stepBudgetSecs: budgetSeconds)
+                                    stepBudgetSecs: budgetSeconds, largeFilesRoot: largeFilesRoot,
+                                    duplicatesRoot: duplicatesRoot)
         let data = withExtendedLifetime(cancel) {
             callWithProgress(encodeRequest(request), progress) { request, callback, context in
                 allclean_review_findings(request, callback, context, cancel.token)

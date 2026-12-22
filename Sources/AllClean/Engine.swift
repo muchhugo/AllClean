@@ -101,6 +101,34 @@ enum Engine {
         /// For each swept folder in `done` (like the temporary folder): the bytes that really
         /// went. Replaces that item's scanned size. Missing from older engines.
         var sweptBytes: [String: Int64]?
+        /// What went to the Trash, to empty just that from the Trash or put it back later.
+        /// Absent when deleting for good, when nothing went, and from older engines.
+        var receipt: Receipt?
+        /// Why each path in `failed` or `refused` stayed, as the engine's codes ("inUse",
+        /// "noPermission", …). Missing from older engines.
+        var reasons: [String: String]?
+
+        /// Every path that stayed, in the order the engine reported them, with its reason.
+        var failures: [CleanupFailure] {
+            (failed + (refused ?? [])).map { CleanupFailure(path: $0, reason: reasons?[$0]) }
+        }
+    }
+
+    /// One cleanup's items in the Trash. Only the engine knows which items they are.
+    struct Receipt: Codable, Equatable {
+        var id: UInt64
+        var count: Int
+    }
+
+    struct ReceiptRequest: Codable {
+        var receipt: UInt64
+    }
+
+    /// Original paths: emptied or put back, still in the Trash, or already out of it.
+    struct ReceiptOutcome: Codable {
+        var done: [String]
+        var failed: [String]
+        var gone: [String]
     }
 
     struct AppsRequest: Codable {
@@ -286,6 +314,44 @@ enum Engine {
         let data = json(request).withCString { allclean_move_to_trash($0) }
         return decode(TrashResult.self, take(data))
             ?? TrashResult(done: [], failed: targets.map(\.path), refused: nil)
+    }
+
+    /// Empties from the Trash only what the cleanup behind `receipt` moved there. Nothing
+    /// else in the Trash is touched. Blocks, so call it off the main thread.
+    static func emptyFromTrash(_ receipt: Receipt) -> ReceiptOutcome? {
+        let data = json(ReceiptRequest(receipt: receipt.id)).withCString { allclean_empty_from_trash($0) }
+        return decode(ReceiptOutcome.self, take(data))
+    }
+
+    /// Puts what the cleanup behind `receipt` moved to the Trash back where it was.
+    /// Blocks, so call it off the main thread.
+    static func putBack(_ receipt: Receipt) -> ReceiptOutcome? {
+        let data = json(ReceiptRequest(receipt: receipt.id)).withCString { allclean_put_back($0) }
+        return decode(ReceiptOutcome.self, take(data))
+    }
+
+    struct WatchRequest: Codable {
+        var free: UInt64
+        var total: UInt64
+        var lowSpaceAlerted: Bool
+        var now: UInt64
+        var lastScan: UInt64?
+        var lastReminder: UInt64?
+    }
+
+    struct WatchVerdict: Codable {
+        var lowSpace: Bool
+        var notifyLowSpace: Bool
+        var lowSpaceAlerted: Bool
+        var threshold: UInt64
+        var remindToScan: Bool
+    }
+
+    /// What a periodic check should post: a low space alert, once per episode, or the weekly
+    /// reminder to scan. Only reads the numbers given.
+    static func watch(_ request: WatchRequest) -> WatchVerdict? {
+        let data = json(request).withCString { allclean_watch($0) }
+        return decode(WatchVerdict.self, take(data))
     }
 
     /// Finds big files in the home folder. Blocks, so call it off the main thread.

@@ -200,6 +200,7 @@ struct OverviewView: View {
                     ScanAgainButton()
                 }
                 .padding(.top, Space.s)
+                CleanChosenButton()
                 Text(Removal.isPermanent
                      ? tr("Modo permanente: os itens confirmados não passam pela Lixeira. Não dá para desfazer.",
                           "Permanent mode: confirmed items skip the Trash. This can’t be undone.",
@@ -262,6 +263,56 @@ struct OverviewView: View {
                 model.openFullDiskAccessSettings()
             }
         }
+    }
+}
+
+/// One button for everything ticked in the cleanup categories. It asks first, listing each
+/// category with its size. The review groups never join it: their files wait on their pages.
+private struct CleanChosenButton: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var confirming = false
+
+    var body: some View {
+        let chosen = model.chosenItems
+        if !chosen.isEmpty {
+            let size = chosen.reduce(Int64(0)) { $0 + $1.size }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Button {
+                    confirming = true
+                } label: {
+                    Label(tr("Revisar e limpar o que está marcado (\(Fmt.bytes(size)))…",
+                             "Review and clean what's ticked (\(Fmt.bytes(size)))…",
+                             "Revisar y limpiar lo marcado (\(Fmt.bytes(size)))…"),
+                          systemImage: "checklist")
+                }
+                .secondaryButton()
+                .disabled(!model.canClean)
+                Text(tr("Mostra cada grupo antes de limpar. Arquivos grandes, duplicados e apps ficam de fora.",
+                        "Shows each group before cleaning. Large files, duplicates and apps stay out.",
+                        "Muestra cada grupo antes de limpiar. Los archivos grandes, los duplicados y las apps quedan fuera."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .confirmationDialog(
+                Removal.confirmTitle(count: chosen.count, noun: .items),
+                isPresented: $confirming,
+                titleVisibility: .visible
+            ) {
+                Button(Removal.confirmButton(size: size), role: Removal.confirmRole) {
+                    model.moveToTrash(model.chosenItems)
+                }
+                Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
+            } message: {
+                Text(breakdown + "\n\n" + Removal.confirmMessage)
+            }
+        }
+    }
+
+    /// One line per category, like "Navegadores: 1,2 GB · 14 itens".
+    private var breakdown: String {
+        model.chosenByCategory
+            .map { "\($0.category.title): \(Fmt.bytes($0.size)) · \(Removal.Noun.items.counted($0.count))" }
+            .joined(separator: "\n")
     }
 }
 

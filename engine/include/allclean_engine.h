@@ -60,6 +60,18 @@ char *allclean_find_large_files(const char *request_json, allclean_progress_fn p
 // "never delete" list, are refused either way.
 char *allclean_move_to_trash(const char *request_json);
 
+// Empties from the Trash only what one cleanup moved there, or puts it back where it was.
+// request_json is {"receipt": id}, with the "receipt" a TrashResult gave; returns a
+// ReceiptOutcome ({"done", "failed", "gone"}: original paths). Anything else in the Trash,
+// and anything no longer there as AllClean left it, is never touched.
+char *allclean_empty_from_trash(const char *request_json);
+char *allclean_put_back(const char *request_json);
+
+// What a periodic check should post: a low space alert, once per episode, or a weekly
+// reminder to scan. request_json is a WatchRequest ({"free", "total", "lowSpaceAlerted", "now",
+// "lastScan", "lastReminder"}); returns a WatchVerdict. Never scans or cleans.
+char *allclean_watch(const char *request_json);
+
 // Default "never delete" rules and project folders. lang is a tag like "pt-BR".
 char *allclean_defaults(const char *lang);
 
