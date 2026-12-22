@@ -8,6 +8,9 @@
 //! add nothing: their clean worktrees are cleanup items already (Developer), and a branch
 //! itself takes next to no space.
 //!
+//! Items AllClean only shows, because removing them needs an administrator, never count:
+//! no clean can take them. Their size is kept apart, for a line of its own.
+//!
 //! Still counted twice, as not worth the cost to find: copies that the file system cloned,
 //! which share their blocks on disk, and hard links to one file that sit in two different
 //! items (inside one item the engine counts a file once).
@@ -29,6 +32,9 @@ pub struct Freeable {
     pub large_files: u64,
     /// The extra copies, less those that can't go or that a list before counted.
     pub duplicates: u64,
+    /// Cleanup items that are only shown, because removing them needs an administrator.
+    /// Not part of [`Freeable::total`].
+    pub needs_admin: u64,
 }
 
 impl Freeable {
@@ -57,8 +63,10 @@ pub fn add_up(
     large: Option<&[LargeFile]>,
     duplicates: Option<(&[DuplicateGroup], u64)>,
 ) -> Freeable {
-    let mut counted: HashSet<&str> = items.iter().map(|i| i.path.as_str()).collect();
-    let cleanup = items.iter().map(|i| i.size).sum();
+    let (shown_only, cleanable): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|i| i.read_only);
+    let mut counted: HashSet<&str> = cleanable.iter().map(|i| i.path.as_str()).collect();
+    let cleanup = cleanable_size(cleanable);
+    let needs_admin = shown_only.iter().map(|i| i.size).sum();
 
     let mut large_files = 0;
     for file in large.unwrap_or_default() {
@@ -92,7 +100,17 @@ pub fn add_up(
         cleanup,
         large_files,
         duplicates,
+        needs_admin,
     }
+}
+
+/// What a clean can take from these items: the read-only ones are only shown.
+pub fn cleanable_size<'a>(items: impl IntoIterator<Item = &'a Item>) -> u64 {
+    items
+        .into_iter()
+        .filter(|i| !i.read_only)
+        .map(|i| i.size)
+        .sum()
 }
 
 /// True when `path`, or a folder it sits in, was counted.
@@ -237,6 +255,18 @@ mod tests {
             files: vec![copy("/a", true, false), copy("/b", false, false)],
         }];
         assert_eq!(add_up(&[], None, Some((&groups, 30))).duplicates, 30);
+    }
+
+    #[test]
+    fn items_that_need_an_administrator_stay_out_of_the_total() {
+        let mut journal = item("/var/log/journal", 2_000);
+        journal.read_only = true;
+        let items = [item("/home/a/.cache/x", 100), journal];
+        let freeable = add_up(&items, None, None);
+        assert_eq!(freeable.cleanup, 100);
+        assert_eq!(freeable.total(), 100);
+        assert_eq!(freeable.needs_admin, 2_000);
+        assert_eq!(cleanable_size(&items), 100);
     }
 
     #[test]

@@ -316,8 +316,9 @@ impl Root {
             .filter(|i| !i.read_only && self.selected.contains(&i.path))
     }
 
+    /// What cleaning the category can take. Read-only items are only shown.
     pub fn total_in(&self, category: Category) -> u64 {
-        self.items_in(category).map(|i| i.size).sum()
+        crate::tools::freeable::cleanable_size(self.items_in(category))
     }
 
     pub fn never_scanned(&self) -> bool {
