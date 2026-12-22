@@ -110,6 +110,9 @@ extension Engine {
         var wastedBytes: Int64
         var truncated: Bool
         var cancelled: Bool
+        /// Copies left out because APFS cloned them from a listed copy: they share its blocks,
+        /// so removing them frees next to nothing. Missing from older engines.
+        var clonedBytes: Int64?
     }
 
     // MARK: - Trash folders
@@ -231,7 +234,8 @@ extension Engine {
         var branch: String?
         var lastCommit: Double?
         var ageDays: Int?
-        /// Has changes that are not committed, or git could not tell.
+        /// Has work that would be lost with its folder (changes not in a commit, ignored
+        /// files, commits no branch holds), is locked, or git could not tell.
         var dirty: Bool
         /// Its folder is gone already.
         var prunable: Bool

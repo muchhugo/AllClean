@@ -16,6 +16,8 @@ final class DuplicatesModel: ObservableObject {
     @Published private(set) var wastedBytes: Int64 = 0
     /// More groups were found than the list shows.
     @Published private(set) var truncated = false
+    /// Copies left out of the groups because APFS cloned them: they share blocks on disk.
+    @Published private(set) var clonedBytes: Int64 = 0
     @Published private(set) var progressText = ""
     /// Paths of the copies chosen for removal.
     @Published private(set) var selected: Set<String> = []
@@ -72,6 +74,7 @@ final class DuplicatesModel: ObservableObject {
         groups = result.groups.filter { $0.files.count > 1 }
         wastedBytes = result.wastedBytes
         truncated = result.truncated
+        clonedBytes = result.clonedBytes ?? 0
         searchedPlace = place
         selected = []
         phase = .loaded
@@ -88,6 +91,7 @@ final class DuplicatesModel: ObservableObject {
         groups = result.groups.filter { $0.files.count > 1 }
         wastedBytes = result.wastedBytes
         truncated = result.truncated
+        clonedBytes = result.clonedBytes ?? 0
         place = DiskChoice.home
         searchedPlace = DiskChoice.home
         selected = []
@@ -194,7 +198,7 @@ final class DuplicatesModel: ObservableObject {
         let chosen = safeSelection()
         guard !removing, !chosen.isEmpty else { return }
         removing = true
-        let targets = chosen.sorted().map { Engine.TrashTarget(path: $0, gitRepo: nil) }
+        let targets = chosen.sorted { $0.path < $1.path }
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
         let volumes = DiskChoice.volumes(searchedPlace)
@@ -204,16 +208,22 @@ final class DuplicatesModel: ObservableObject {
         }
     }
 
-    /// The chosen copies, checked once more so every group keeps at least one copy.
-    private func safeSelection() -> [String] {
-        var chosen: [String] = []
+    /// The chosen copies, checked once more so every group keeps at least one copy. Each one
+    /// names the copy that stays, which the engine checks is still there before removing it.
+    private func safeSelection() -> [Engine.TrashTarget] {
+        var chosen: [Engine.TrashTarget] = []
         for group in groups {
             var picked = group.files.filter { selected.contains($0.path) && !$0.protected }
             if picked.count >= group.files.count {
                 picked.removeAll { $0.keep }
                 if picked.count >= group.files.count { picked.removeLast() }
             }
-            chosen.append(contentsOf: picked.map(\.path))
+            let pickedPaths = Set(picked.map(\.path))
+            let staying = group.files.filter { !pickedPaths.contains($0.path) }
+            guard let kept = staying.first(where: { $0.keep }) ?? staying.first else { continue }
+            chosen.append(contentsOf: picked.map {
+                Engine.TrashTarget(path: $0.path, gitRepo: nil, duplicateOf: kept.path)
+            })
         }
         return chosen
     }

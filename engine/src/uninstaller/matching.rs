@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::apps::normalize;
 use crate::fsutil;
+use crate::guard;
 use crate::model::{LeftoverKind, MatchKind};
 use crate::scanner::APP_CACHE_FOLDERS;
 
@@ -35,10 +36,29 @@ pub(crate) struct Candidate {
 const MIN_KEY_LEN: usize = 4;
 
 /// Words an app's name often ends with but its folders don't: "Minecraft Launcher" keeps
-/// `minecraft`, "Foo Desktop" keeps `Foo`.
+/// `minecraft`, "Foo Desktop" keeps `Foo`. Release channels are here too, so "Firefox
+/// Developer Edition" and "Firefox Nightly" also claim `Firefox`, the folder all of them
+/// share, and none of them is offered it while another one is installed.
 const TRAILING_WORDS: &[&str] = &[
-    "launcher", "app", "desktop", "helper", "mac", "macos", "osx", "beta", "lite", "client",
+    "launcher",
+    "app",
+    "desktop",
+    "helper",
+    "mac",
+    "macos",
+    "osx",
+    "beta",
+    "lite",
+    "client",
     "updater",
+    "developer",
+    "edition",
+    "nightly",
+    "esr",
+    "canary",
+    "insiders",
+    "preview",
+    "dev",
 ];
 
 /// The trailing words that can be cut from a bundle id part written as one word
@@ -79,6 +99,7 @@ const GENERIC_NAMES: &[&str] = &[
     "cache",
     "caches",
     "calendar",
+    "chat",
     "chromium",
     "cloud",
     "code",
@@ -147,11 +168,15 @@ const GENERIC_NAMES: &[&str] = &[
     "webkit",
 ];
 
-/// Home folders that hold keys, credentials or tools many programs share. Never offered,
-/// even when an app has the same name.
+/// Home folders that hold keys, credentials or tools many programs share, or the settings,
+/// logins and models of a command line tool that has an app with the same name (Claude Code
+/// keeps `~/.claude`, Codex keeps its login in `~/.codex`). Never offered, even when an app
+/// has the same name.
 const PROTECTED_DOT_FOLDERS: &[&str] = &[
-    "aws", "azure", "cache", "cargo", "config", "docker", "gem", "git", "gnupg", "gradle", "kube",
-    "local", "m2", "npm", "nvm", "pyenv", "rbenv", "rustup", "ssh", "trash", "vim",
+    "android", "aws", "azure", "bun", "cache", "cargo", "claude", "codex", "conda", "config",
+    "copilot", "deno", "docker", "dotnet", "gem", "gemini", "git", "gnupg", "gradle", "kube",
+    "local", "m2", "npm", "nvm", "ollama", "pnpm", "pyenv", "rbenv", "rustup", "ssh", "trash",
+    "vim", "volta", "vscode", "yarn",
 ];
 
 /// Library folders searched for a folder or file named like the app.
@@ -213,9 +238,14 @@ fn is_usable_key(key: &str) -> bool {
 /// app, or two apps with the same name, share it.
 ///
 /// Every app on the disk belongs in `apps`, even the ones that are not listed, like Apple's,
-/// so their files count as taken.
-pub(crate) fn find_leftovers(home: &Path, apps: &[AppIdentity]) -> Vec<Vec<Candidate>> {
-    let index = HomeIndex::read(home);
+/// so their files count as taken. `tools` names the command line tools on the disk: a
+/// dot-folder named like one of them is the tool's, not the app's, and is never offered.
+pub(crate) fn find_leftovers(
+    home: &Path,
+    apps: &[AppIdentity],
+    tools: &HashSet<String>,
+) -> Vec<Vec<Candidate>> {
+    let index = HomeIndex::read(home, tools);
     let found: Vec<Vec<Candidate>> = apps.iter().map(|app| index.candidates(app)).collect();
 
     // Who claims each path, and who claims something inside it.
@@ -268,8 +298,11 @@ fn claim_key(path: &Path) -> String {
 }
 
 /// Only something inside a Library folder (never the folder itself) or a dot-folder in the
-/// home folder is ever offered.
+/// home folder is ever offered, and never a place that holds keys, mail or browser profiles.
 fn is_offerable(home: &Path, path: &Path) -> bool {
+    if guard::is_always_kept(home, path) {
+        return false;
+    }
     if let Ok(rest) = path.strip_prefix(home.join("Library")) {
         return rest.components().count() >= 2;
     }
@@ -294,7 +327,8 @@ struct HomeIndex {
     by_name: HashMap<String, Vec<PathBuf>>,
     /// Preference files named like an app rather than an id ("Minecraft.plist").
     plain_preferences: HashMap<String, Vec<PathBuf>>,
-    /// Folders like `~/.minecraft`, by the lowercase name after the dot.
+    /// Folders like `~/.minecraft`, by the lowercase name after the dot. Folders named like
+    /// a command line tool are left out.
     dot_folders: HashMap<String, PathBuf>,
     group_containers: Vec<PathBuf>,
     launch_agents: Vec<PathBuf>,
@@ -302,7 +336,7 @@ struct HomeIndex {
 }
 
 impl HomeIndex {
-    fn read(home: &Path) -> HomeIndex {
+    fn read(home: &Path, tools: &HashSet<String>) -> HomeIndex {
         let lib = home.join("Library");
         let mut by_name: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for folder in NAME_FOLDERS {
@@ -323,13 +357,14 @@ impl HomeIndex {
                     .push(path);
             }
         }
+        let tools: HashSet<String> = tools.iter().map(|t| normalize(t)).collect();
         let dot_folders = fsutil::children(home)
             .into_iter()
             .filter(|p| fsutil::is_real_dir(p))
             .filter_map(|path| {
                 let rest = fsutil::file_name(&path).strip_prefix('.')?.to_lowercase();
                 let plain = !rest.is_empty() && rest.chars().all(char::is_alphanumeric);
-                plain.then_some((rest, path))
+                (plain && !tools.contains(&rest)).then_some((rest, path))
             })
             .collect();
         HomeIndex {
@@ -556,7 +591,16 @@ mod tests {
 
     /// Each app's leftovers as paths under the home folder, with how they matched.
     fn found(home: &Path, apps: &[AppIdentity]) -> Vec<Vec<(String, MatchKind)>> {
-        find_leftovers(home, apps)
+        found_with_tools(home, apps, &[])
+    }
+
+    fn found_with_tools(
+        home: &Path,
+        apps: &[AppIdentity],
+        tools: &[&str],
+    ) -> Vec<Vec<(String, MatchKind)>> {
+        let tools: HashSet<String> = tools.iter().map(|t| t.to_string()).collect();
+        find_leftovers(home, apps, &tools)
             .into_iter()
             .map(|list| {
                 list.into_iter()
@@ -593,6 +637,23 @@ mod tests {
         assert!(name_keys(&app("Helper", "Helper", "com.acme.studio")).is_empty());
         let keys = name_keys(&app("WhatsApp", "WhatsApp", "net.whatsapp.WhatsApp"));
         assert_eq!(keys, vec!["whatsapp"], "{keys:?}");
+
+        // Release channels share the folder of the app they are a version of.
+        for name in [
+            "Firefox Developer Edition",
+            "Firefox Nightly",
+            "Firefox ESR",
+            "Firefox Preview",
+        ] {
+            let keys = name_keys(&app(name, name, "org.mozilla.other"));
+            assert!(keys.contains(&"firefox".to_string()), "{name}: {keys:?}");
+        }
+        let keys = name_keys(&app(
+            "Chrome Canary",
+            "Chrome Canary",
+            "com.google.Chrome.canary",
+        ));
+        assert!(keys.contains(&"chrome".to_string()), "{keys:?}");
     }
 
     #[test]
@@ -755,6 +816,79 @@ mod tests {
         let _ = fs::remove_dir_all(&home);
     }
 
+    #[test]
+    fn dot_folders_of_command_line_tools_are_never_offered() {
+        let home = sandbox("tools");
+        let lib = home.join("Library");
+        for folder in [
+            ".claude",
+            ".codex",
+            ".ollama",
+            ".vscode",
+            ".foobar",
+            ".minecraft",
+        ] {
+            write(&home.join(folder).join("settings.json"));
+        }
+        write(&lib.join("Application Support/Chat/history.db"));
+        let apps = [
+            app("Claude", "Claude", "com.anthropic.claudefordesktop"),
+            app("Codex", "Codex", "com.openai.codex"),
+            app("Ollama", "Ollama", "com.electron.ollama"),
+            app(
+                "Visual Studio Code",
+                "Visual Studio Code",
+                "com.microsoft.VSCode",
+            ),
+            app("Foobar", "Foobar", "com.acme.foobar"),
+            app("Chat", "Chat", "com.acme.chat"),
+            minecraft(),
+        ];
+        let with_tools = found_with_tools(&home, &apps, &["foobar", "Minecraft-Tool"]);
+        assert!(with_tools[..6].iter().all(Vec::is_empty), "{with_tools:?}");
+        // A tool with another name leaves the app's own dot-folder alone.
+        assert!(
+            paths(&with_tools[6]).contains(&".minecraft"),
+            "{with_tools:?}"
+        );
+        // Without the tool, the app's dot-folder is its own.
+        let without = found(&home, &apps[4..5]);
+        assert_eq!(paths(&without[0]), vec![".foobar"]);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn firefox_editions_never_get_each_others_shared_folders() {
+        let home = sandbox("firefox");
+        let lib = home.join("Library");
+        write(&lib.join("Application Support/Firefox/Profiles/a.default-release/logins.json"));
+        write(&lib.join("Application Support/Firefox/Profiles/b.dev-edition-default/logins.json"));
+        write(&lib.join("Caches/Firefox/Profiles/a.default-release/cache2/x"));
+        write(&lib.join("Caches/org.mozilla.firefoxdeveloperedition/x"));
+        let firefox = app("Firefox", "Firefox", "org.mozilla.firefox");
+        let editions = [
+            firefox.clone(),
+            app(
+                "Firefox Developer Edition",
+                "Firefox Developer Edition",
+                "org.mozilla.firefoxdeveloperedition",
+            ),
+            app("Firefox Nightly", "Firefox Nightly", "org.mozilla.nightly"),
+        ];
+        let all = found(&home, &editions);
+        assert!(all[0].is_empty(), "{all:?}");
+        assert_eq!(
+            paths(&all[1]),
+            vec!["Library/Caches/org.mozilla.firefoxdeveloperedition"]
+        );
+        assert!(all[2].is_empty(), "{all:?}");
+
+        // Alone, Firefox gets its cache but never the profiles.
+        let alone = found(&home, &[firefox]);
+        assert_eq!(paths(&alone[0]), vec!["Library/Caches/Firefox"]);
+        let _ = fs::remove_dir_all(&home);
+    }
+
     #[cfg(unix)]
     #[test]
     fn links_are_not_followed() {
@@ -776,7 +910,7 @@ mod tests {
         let lib = home.join("Library");
         write(&lib.join("Application Support/minecraft/Cache/x"));
         write(&lib.join("Caches/minecraft/x"));
-        let leftovers = find_leftovers(&home, &[minecraft()]).remove(0);
+        let leftovers = find_leftovers(&home, &[minecraft()], &HashSet::new()).remove(0);
         let caches = cache_paths(&lib, &leftovers);
         assert_eq!(caches.len(), 2, "{caches:?}");
         assert!(caches.iter().all(|c| c.matched_by == MatchKind::Name));

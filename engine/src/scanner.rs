@@ -10,7 +10,7 @@ use crate::apps::{self, InstalledApps};
 use crate::catalog;
 use crate::fsutil::{self, children, is_real_dir};
 use crate::git;
-use crate::guard::Guard;
+use crate::guard::{self, Guard};
 use crate::l10n::Lang;
 use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
 use crate::options::Exclusions;
@@ -205,7 +205,7 @@ pub fn scan_cancellable(
         apps,
         home,
         temp,
-        now: SystemTime::now(),
+        now: fsutil::now(),
         claimed: HashSet::new(),
         items: Vec::new(),
         progress,
@@ -254,6 +254,56 @@ pub fn scan_cancellable(
         cancelled: false,
     }
 }
+
+/// A Library folder where Mac apps keep things named by their bundle id, searched for the
+/// leftovers of apps that are gone.
+struct OrphanPlace {
+    path: &'static str,
+    /// What it holds, in Portuguese, English and Spanish.
+    label: (&'static str, &'static str, &'static str),
+    /// `Some(false)` never ticks its leftovers; `None` ticks them once they are old.
+    preselect: Option<bool>,
+}
+
+/// Data, containers, WebKit and network data are never ticked on their own: they hold the
+/// app's documents, logins and cookies, and the app may be on a disk we don't look at.
+const MAC_ORPHAN_PLACES: [OrphanPlace; 7] = [
+    OrphanPlace {
+        path: "Library/Application Support",
+        label: ("dados", "data", "datos"),
+        preselect: Some(false),
+    },
+    OrphanPlace {
+        path: "Library/Containers",
+        label: ("contêiner", "container", "contenedor"),
+        preselect: Some(false),
+    },
+    OrphanPlace {
+        path: "Library/Caches",
+        label: ("cache", "cache", "caché"),
+        preselect: None,
+    },
+    OrphanPlace {
+        path: "Library/Saved Application State",
+        label: ("estado salvo", "saved state", "estado guardado"),
+        preselect: None,
+    },
+    OrphanPlace {
+        path: "Library/HTTPStorages",
+        label: ("dados de rede", "network data", "datos de red"),
+        preselect: Some(false),
+    },
+    OrphanPlace {
+        path: "Library/WebKit",
+        label: ("WebKit", "WebKit", "WebKit"),
+        preselect: Some(false),
+    },
+    OrphanPlace {
+        path: "Library/Logs",
+        label: ("logs", "logs", "registros"),
+        preselect: None,
+    },
+];
 
 /// How to tag and preselect one found item.
 #[derive(Default)]
@@ -394,6 +444,9 @@ impl Scanner<'_, '_> {
         if size < MIN_SIZE || self.stopped() {
             return;
         }
+        let Some(path) = fsutil::utf8_path(&target) else {
+            return;
+        };
         let age = fsutil::days_since(newest, self.now);
         if age < opts.min_days {
             return;
@@ -431,7 +484,7 @@ impl Scanner<'_, '_> {
         };
 
         self.items.push(Item {
-            path: target.to_string_lossy().into_owned(),
+            path,
             name,
             category,
             size,
@@ -507,45 +560,14 @@ impl Scanner<'_, '_> {
     // Apps that are gone (Mac)
 
     fn scan_orphans(&mut self) {
-        let places: [(&str, &str, &str, &str, bool); 7] = [
-            (
-                "Library/Application Support",
-                "dados",
-                "data",
-                "datos",
-                false,
-            ),
-            (
-                "Library/Containers",
-                "contêiner",
-                "container",
-                "contenedor",
-                false,
-            ),
-            ("Library/Caches", "cache", "cache", "caché", true),
-            (
-                "Library/Saved Application State",
-                "estado salvo",
-                "saved state",
-                "estado guardado",
-                true,
-            ),
-            (
-                "Library/HTTPStorages",
-                "dados de rede",
-                "network data",
-                "datos de red",
-                true,
-            ),
-            ("Library/WebKit", "WebKit", "WebKit", "WebKit", true),
-            ("Library/Logs", "logs", "logs", "registros", true),
-        ];
         // Reading other apps' containers without Full Disk Access makes macOS ask again and again.
         let can_read_containers = has_full_disk_access_in(&self.home);
-        for (path, pt, en, es, safe) in places {
+        for place in &MAC_ORPHAN_PLACES {
+            let path = place.path;
             if path.ends_with("Containers") && !can_read_containers {
                 continue;
             }
+            let (pt, en, es) = place.label;
             let label = self.lang.tr(pt, en, es);
             for child in children(&self.home.join(path)) {
                 let mut base = fsutil::file_name(&child);
@@ -556,6 +578,7 @@ impl Scanner<'_, '_> {
                 if lower.starts_with("com.apple.")
                     || lower.starts_with("group.")
                     || lower.starts_with('.')
+                    || guard::is_always_kept(&self.home, &child)
                 {
                     continue;
                 }
@@ -582,11 +605,11 @@ impl Scanner<'_, '_> {
                     &child,
                     format!("{display} ({label})"),
                     Category::Orphans,
-                    // Never a "safe cache": WebKit and network data hold logins, and the
-                    // app may only be installed somewhere we don't look.
+                    // Never a "safe cache": the app may only be installed somewhere we
+                    // don't look.
                     Add {
                         app_gone: true,
-                        preselect: if safe { None } else { Some(false) },
+                        preselect: place.preselect,
                         ..Add::default()
                     },
                 );
@@ -989,7 +1012,10 @@ impl Scanner<'_, '_> {
                     if wt.is_main || wt.is_prunable || !fsutil::exists(&wt.path) {
                         continue;
                     }
-                    if self.req.skip_dirty_worktrees && git::has_uncommitted_changes(&wt.path) {
+                    // A locked worktree is one its owner asked git to keep: never offered.
+                    if wt.is_locked
+                        || (self.req.skip_dirty_worktrees && git::has_work_to_lose(&wt.path))
+                    {
                         self.claimed.insert(wt.path.clone());
                         continue;
                     }
@@ -1076,7 +1102,8 @@ impl Scanner<'_, '_> {
             if name.starts_with('.') {
                 continue;
             }
-            if installers.contains(&fsutil::extension(&child).as_str()) {
+            let extension = fsutil::extension(&child);
+            if installers.contains(&extension.as_str()) {
                 self.add(
                     &child,
                     name,
@@ -1084,7 +1111,7 @@ impl Scanner<'_, '_> {
                     Add {
                         custom_tag: Some(label),
                         min_days: 14,
-                        preselect: Some(true),
+                        preselect: Some(!catalog::installer_may_be_the_app(&extension)),
                         ..Add::default()
                     },
                 );
@@ -1121,4 +1148,119 @@ pub fn dedupe(mut list: Vec<Item>) -> Vec<Item> {
         kept.push(item);
     }
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+
+    fn old_file(path: &Path, bytes: usize, days: u64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![1u8; bytes]).unwrap();
+        let when = SystemTime::now() - Duration::from_secs(days * 86_400);
+        for p in path.ancestors().take_while(|p| !p.ends_with("Library")) {
+            File::open(p).unwrap().set_modified(when).unwrap();
+        }
+    }
+
+    /// Runs only the Mac search for leftovers of removed apps on a fake home folder.
+    fn mac_orphans(home: &Path) -> Vec<Item> {
+        let request = ScanRequest {
+            home: Some(home.to_string_lossy().into_owned()),
+            ..ScanRequest::default()
+        };
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: &str| {};
+        let mut s = Scanner {
+            req: &request,
+            lang: Lang::En,
+            exclusions: Exclusions::new(&[], home),
+            apps: InstalledApps::default(),
+            home: home.to_path_buf(),
+            temp: home.join("tmp"),
+            now: SystemTime::now(),
+            claimed: HashSet::new(),
+            items: Vec::new(),
+            progress: &mut progress,
+            last_report: None,
+            cancel: &cancel,
+        };
+        s.scan_orphans();
+        s.items
+    }
+
+    #[test]
+    fn logins_of_removed_mac_apps_are_never_ticked() {
+        let home = std::env::temp_dir().join(format!("allclean-mac-orph-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let lib = home.join("Library");
+        let mb = 2_000_000;
+        old_file(&lib.join("Caches/com.gone.app/cache.db"), mb, 60);
+        old_file(&lib.join("WebKit/com.gone.app/WebsiteData/cookies"), mb, 60);
+        old_file(
+            &lib.join("HTTPStorages/com.gone.app/httpstorages.sqlite"),
+            mb,
+            60,
+        );
+        old_file(
+            &lib.join("Application Support/Firefox/Profiles/a/places.sqlite"),
+            mb,
+            60,
+        );
+        let items = mac_orphans(&home);
+        let ticked = |end: &str| {
+            items
+                .iter()
+                .find(|i| i.path.ends_with(end))
+                .map(|i| i.preselect)
+        };
+        assert_eq!(ticked("Caches/com.gone.app"), Some(true), "{items:?}");
+        assert_eq!(ticked("WebKit/com.gone.app"), Some(false), "{items:?}");
+        assert_eq!(
+            ticked("HTTPStorages/com.gone.app"),
+            Some(false),
+            "{items:?}"
+        );
+        assert_eq!(ticked("Firefox"), None, "browser profiles are never listed");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_temp_folder_is_one_item_once_its_entries_are_old_enough() {
+        let base = std::env::temp_dir().join(format!("allclean-scan-temp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let temp = base.join("tmp");
+        std::fs::create_dir_all(temp.join("leftover")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(temp.join("leftover/a.bin"), vec![7u8; 2_000_000]).unwrap();
+        let request = ScanRequest {
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(temp.to_string_lossy().into_owned()),
+            ..ScanRequest::default()
+        };
+        let find_temp = |result: &ScanResult| {
+            result
+                .items
+                .iter()
+                .find(|i| Path::new(&i.path) == temp)
+                .cloned()
+        };
+
+        assert!(
+            find_temp(&scan(&request, &mut |_| {})).is_none(),
+            "just arrived"
+        );
+        let two_days = Duration::from_secs(2 * 86_400);
+        let later = fsutil::clock::moved_ahead(two_days, || scan(&request, &mut |_| {}));
+        let _ = std::fs::remove_dir_all(&base);
+        let item = find_temp(&later).expect("temp folder");
+        assert_eq!(item.category, Category::System);
+        assert_eq!(item.tag, "Temporary");
+        assert_eq!(item.name, "Temporary files");
+        assert!(item.safe_cache && item.preselect);
+        assert!(item.size >= 2_000_000);
+        assert!(later.items.iter().all(|i| !i.path.ends_with("leftover")));
+    }
 }

@@ -29,6 +29,14 @@ fn age(path: &Path, days: u64) {
     file.set_modified(when).unwrap();
 }
 
+/// An installer type that is never the app itself, so an old one is ticked.
+fn installer_extension() -> &'static str {
+    catalog::installer_extensions()
+        .iter()
+        .find(|e| !catalog::installer_may_be_the_app(e))
+        .unwrap()
+}
+
 fn sandbox(name: &str) -> (PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!("allclean-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -49,11 +57,18 @@ fn finds_the_right_things_and_respects_rules() {
     // Protected folders are never listed.
     big_file(&home.join("Documents/thesis.bin"), 5 * mb);
     // An old installer in Downloads, and a fresh one that should wait.
-    let ext = catalog::installer_extensions()[0];
+    let ext = installer_extension();
     let old = home.join(format!("Downloads/old-setup.{ext}"));
     big_file(&old, 2 * mb);
     age(&old, 30);
     big_file(&home.join(format!("Downloads/new-setup.{ext}")), 2 * mb);
+    // An AppImage or a portable .exe is often the app itself: offered, never ticked.
+    let app = home.join("Downloads/Tool.AppImage");
+    big_file(&app, 2 * mb);
+    age(&app, 30);
+    let portable = home.join("Downloads/tool.exe");
+    big_file(&portable, 2 * mb);
+    age(&portable, 30);
     // An idle node_modules in a project folder.
     let nm = home.join("Projects/site/node_modules");
     big_file(&nm.join("pkg/index.js"), 2 * mb);
@@ -65,7 +80,7 @@ fn finds_the_right_things_and_respects_rules() {
         &home.join("Projects/live/node_modules/pkg/index.js"),
         2 * mb,
     );
-    // Temporary files untouched for days.
+    // Unpacked a moment ago from an archive that kept its old dates: too new to go.
     let t = temp.join("leftover");
     big_file(&t.join("a.bin"), 2 * mb);
     age(&t.join("a.bin"), 5);
@@ -110,24 +125,26 @@ fn finds_the_right_things_and_respects_rules() {
     assert_eq!(inst.tag, "Old installer");
     assert!(inst.preselect);
     assert!(find(&format!("new-setup.{ext}")).is_none());
+    for maybe_app in ["Tool.AppImage", "tool.exe"] {
+        if let Some(item) = find(maybe_app) {
+            assert!(!item.preselect, "{maybe_app}");
+        }
+    }
+    #[cfg(target_os = "linux")]
+    assert!(find("Tool.AppImage").is_some_and(|i| i.tag == "Old installer"));
+    #[cfg(windows)]
+    assert!(find("tool.exe").is_some_and(|i| i.tag == "Old installer"));
 
     let idle = find("site/node_modules").expect("idle node_modules");
     assert_eq!(idle.tag, "Unused for 3 months");
     assert!(idle.preselect);
     assert!(find("live/node_modules").is_none());
 
-    // The temporary folder is one item: what is old enough inside it.
-    let tmp = result
-        .items
-        .iter()
-        .find(|i| Path::new(&i.path) == temp)
-        .expect("temp folder");
-    assert_eq!(tmp.category, Category::System);
-    assert_eq!(tmp.tag, "Temporary");
-    assert_eq!(tmp.name, "Temporary files");
-    assert!(tmp.safe_cache && tmp.preselect);
-    assert!(tmp.size >= 2 * mb as u64);
-    assert!(find("leftover").is_none(), "listed inside the temp item");
+    // Nothing in the temporary folder is old enough yet, so it is not listed at all. Once
+    // it is, the folder is one item (see the scanner's own tests).
+    #[cfg(unix)]
+    assert!(result.items.iter().all(|i| Path::new(&i.path) != temp));
+    assert!(find("leftover").is_none(), "never listed on its own");
 
     assert!(find("thesis.bin").is_none() && find("Documents").is_none());
     assert!(find("tiny").is_none());
@@ -197,7 +214,7 @@ fn speaks_spanish() {
     let (home, temp) = sandbox("es");
     let mb = 1_000_000;
     big_file(&home.join(".cargo/registry/cache/crate.tar"), 2 * mb);
-    let ext = catalog::installer_extensions()[0];
+    let ext = installer_extension();
     let old = home.join(format!("Downloads/old-setup.{ext}"));
     big_file(&old, 2 * mb);
     age(&old, 30);
@@ -509,5 +526,33 @@ fn linux_caches_and_places_worth_a_look() {
 
     // Shared places of the real system are left out when scanning another home folder.
     assert!(find("/var/tmp").is_none());
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+/// Linux lets a file name hold bytes that aren't text. Such a path can't be named back to the
+/// engine, so it is left out instead of listed under a name that reads as already gone.
+#[cfg(target_os = "linux")]
+#[test]
+fn names_that_are_not_text_are_left_out() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let (home, temp) = sandbox("not-utf8");
+    let ext = catalog::installer_extensions()[0];
+    let name = [b"setup-\xff.".as_slice(), ext.as_bytes()].concat();
+    let odd = home.join("Downloads").join(OsStr::from_bytes(&name));
+    let plain = home.join(format!("Downloads/setup.{ext}"));
+    for path in [&odd, &plain] {
+        big_file(path, 2_000_000);
+        age(path, 30);
+    }
+    let req = ScanRequest {
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_: &str| {});
+    let paths: Vec<&str> = result.items.iter().map(|i| i.path.as_str()).collect();
+    assert!(paths.iter().any(|p| Path::new(p) == plain), "{paths:?}");
+    assert!(!paths.iter().any(|p| p.contains('\u{FFFD}')), "{paths:?}");
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }
