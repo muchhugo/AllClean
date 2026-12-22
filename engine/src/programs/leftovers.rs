@@ -188,7 +188,7 @@ pub(crate) fn windows(
     };
 
     let mut found = Vec::new();
-    found.extend(install_folder(program, places.home, &keys, listing));
+    found.extend(install_folder(program, places, &keys, listing));
     let home = places.home;
     let mut data = vec![
         home.join("AppData/Roaming"),
@@ -211,16 +211,18 @@ pub(crate) fn windows(
     outermost(found)
 }
 
-/// The folder the program was installed in, when it is still there and no other program
-/// is installed in it, around it or inside it.
+/// The folder the program was installed in, when it is still there, is not a place that
+/// holds other programs or the person's files, and no other program is installed in it,
+/// around it or inside it.
 fn install_folder(
     program: &Program,
-    home: &Path,
+    places: &WindowsPlaces,
     keys: &Keys,
     listing: &[Program],
 ) -> Option<Found> {
+    let home = places.home;
     let path = PathBuf::from(program.location.as_deref()?);
-    if !path.is_absolute() || !fsutil::is_real_dir(&path) {
+    if !path.is_absolute() || !fsutil::is_real_dir(&path) || holds_others(&path, places) {
         return None;
     }
     let folder = fsutil::file_name(&path);
@@ -251,6 +253,29 @@ fn install_folder(
         place: LeftoverPlace::InstallFolder,
         sure,
     })
+}
+
+/// Folders that hold many programs or the person's own files. Some installers write one of
+/// these as their install folder, which must never be offered as the program's.
+fn holds_others(path: &Path, places: &WindowsPlaces) -> bool {
+    let home = places.home;
+    let mut containers = vec![
+        home.join("AppData"),
+        home.join("AppData/Local"),
+        home.join("AppData/Local/Programs"),
+        home.join("AppData/Roaming"),
+        home.join("AppData/LocalLow"),
+    ];
+    containers.extend(places.program_data.map(Path::to_path_buf));
+    let mine = claim(path);
+    let name = fsutil::file_name(path);
+    home.starts_with(path)
+        || path
+            .parent()
+            .is_some_and(|parent| claim(parent) == claim(home))
+        || containers.iter().any(|c| claim(c) == mine)
+        || orphans::is_shared_windows(&name)
+        || guard::is_volume_system_folder(&name)
 }
 
 /// Folders in `base` named like the program, and its maker's folder: whole when everything
@@ -658,6 +683,20 @@ mod tests {
         let found = windows(&game, &places, &known(&[]), &[]);
         assert_eq!(found.len(), 1);
         assert!(!found[0].sure);
+        // Places that hold other programs or the person's files never are, whatever an
+        // installer wrote.
+        for place in [
+            home.join("AppData/Local"),
+            home.join("AppData/Local/Programs"),
+            home.join("Space Game"),
+            roots.root.join("Program Files"),
+            roots.root.join("x/Common Files"),
+        ] {
+            fs::create_dir_all(&place).unwrap();
+            game.location = Some(place.to_string_lossy().into_owned());
+            let found = windows(&game, &places, &known(&[]), &[]);
+            assert!(found.is_empty(), "{place:?}: {found:?}");
+        }
         let named = roots.root.join("Space Game");
         fs::create_dir_all(&named).unwrap();
         game.location = Some(named.to_string_lossy().into_owned());
