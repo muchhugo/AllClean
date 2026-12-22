@@ -1,5 +1,5 @@
-//! What "can be freed" adds up to on the overview, in the sidebar and in the tray: the
-//! cleanup categories plus what the scan groups found. The groups are never chosen for
+//! What "can be freed" adds up to on the overview and in the sidebar: the cleanup
+//! categories plus what the scan groups found. The tray shows only the cleanup part. The groups are never chosen for
 //! cleaning, so the screens show them apart, as something to look at first.
 //!
 //! The same bytes can turn up in more than one list: an old installer in Downloads is also a
@@ -45,6 +45,12 @@ impl Freeable {
 
     pub fn total(&self) -> u64 {
         self.cleanup + self.review()
+    }
+
+    /// The figure the tray shows: only what cleaning takes. Large files and duplicates are
+    /// the person's own files, so a figure that held them would read as junk.
+    pub fn tray(&self) -> u64 {
+        self.cleanup
     }
 
     /// A group's share of [`Freeable::review`].
@@ -186,6 +192,22 @@ mod tests {
             wasted: size * (files.len() as u64 - 1),
             files,
         }
+    }
+
+    #[test]
+    fn the_tray_counts_only_the_cleanup() {
+        let items = [item("/home/a/.cache/x", 100)];
+        let files = [large("/home/a/movie.mkv", 1_000, false)];
+        let groups = [group(
+            50,
+            vec![
+                copy("/home/a/p1.jpg", true, false),
+                copy("/home/a/p2.jpg", false, false),
+            ],
+        )];
+        let freeable = add_up(&items, Some(&files), Some((&groups, 50)));
+        assert_eq!(freeable.total(), 1_150);
+        assert_eq!(freeable.tray(), 100);
     }
 
     #[test]

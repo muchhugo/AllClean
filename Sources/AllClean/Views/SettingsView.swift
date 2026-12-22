@@ -147,8 +147,8 @@ struct GeneralSettings: View {
             Section {
                 Toggle(tr("Mostrar na barra de menus", "Show in the menu bar", "Mostrar en la barra de menús"),
                        isOn: $settings.showMenuBar)
-                Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon",
-                          "Mostrar el total en el icono del Dock"),
+                Toggle(tr("Mostrar o tamanho da limpeza no ícone do Dock", "Show the cleanup size on the Dock icon",
+                          "Mostrar el tamaño de la limpieza en el icono del Dock"),
                        isOn: $settings.showDockBadge)
                 Toggle(tr("Mostrar no notch", "Show in the notch", "Mostrar en el notch"), isOn: $settings.showInNotch)
                     .disabled(!NotchController.anyScreenHasNotch)

@@ -1181,9 +1181,9 @@ impl Root {
         .detach();
     }
 
-    /// The same total as the overview, scan groups included, or the last one saved.
+    /// What cleaning would take now, without the scan groups, or the last one saved.
     fn tray_summary(&self) -> Option<String> {
-        let current = (!self.never_scanned()).then(|| self.freeable().total());
+        let current = (!self.never_scanned()).then(|| self.freeable().tray());
         tray::summary(current, self.settings.last_scan)
     }
 
@@ -1209,7 +1209,7 @@ impl Root {
             return;
         };
         let summary = ScanSummary {
-            total: self.freeable().total(),
+            total: self.freeable().tray(),
             scanned_at: scanned
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),

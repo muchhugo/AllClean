@@ -396,11 +396,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The badge shows the same total as the overview, review groups included.
+    /// The badge shows only what cleaning takes. Large files, duplicates and apps to review
+    /// are the person's own things, so a figure that held them would read as junk.
     func updateDockBadge() {
-        let freeable = FreeableSpace.current.total
-        let show = SettingsStore.shared.showDockBadge && freeable > 0
-        NSApp?.dockTile.badgeLabel = show ? Fmt.short(freeable) : nil
+        let cleanup = total
+        let show = SettingsStore.shared.showDockBadge && cleanup > 0
+        NSApp?.dockTile.badgeLabel = show ? Fmt.short(cleanup) : nil
     }
 }
 

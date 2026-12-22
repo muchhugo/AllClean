@@ -1,5 +1,5 @@
 //! The icon in the system tray (Windows notification area, Linux status area):
-//! how much can be freed, Open and Quit. It lives on its own thread with its own
+//! how much cleaning can take, Open and Quit. It lives on its own thread with its own
 //! event loop (GTK on Linux, a Win32 message pump on Windows), so it never waits on the UI.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -75,24 +75,25 @@ impl Drop for Tray {
     }
 }
 
-/// What the menu says can be freed: this session's scan, or the last one saved, with its
-/// day, after a restart. None when no scan ever ran.
+/// What the menu says cleaning can take: this session's scan, or the last one saved, with
+/// its day, after a restart. Large files and duplicates are the person's own files, so they
+/// stay out of it. None when no scan ever ran.
 pub fn summary(current: Option<u64>, saved: Option<ScanSummary>) -> Option<String> {
     if let Some(total) = current {
         let size = i18n::bytes(total);
         return Some(tr(
-            &format!("{size} para liberar"),
-            &format!("{size} to free"),
-            &format!("{size} para liberar"),
+            &format!("{size} para limpar"),
+            &format!("{size} to clean up"),
+            &format!("{size} para limpiar"),
         ));
     }
     let saved = saved?;
     let size = i18n::bytes(saved.total);
     let day = i18n::date(saved.scanned_at as f64);
     Some(tr(
-        &format!("Última análise ({day}): {size} para liberar"),
-        &format!("Last scan ({day}): {size} to free"),
-        &format!("Último análisis ({day}): {size} para liberar"),
+        &format!("Última análise ({day}): {size} para limpar"),
+        &format!("Last scan ({day}): {size} to clean up"),
+        &format!("Último análisis ({day}): {size} para limpiar"),
     ))
 }
 

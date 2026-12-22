@@ -314,7 +314,7 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
-    /// Bytes, as the overview's total.
+    /// Bytes cleaning would take, without the scan groups, as the tray shows them.
     pub total: u64,
     /// Seconds since 1970.
     pub scanned_at: u64,
