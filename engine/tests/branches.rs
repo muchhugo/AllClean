@@ -221,6 +221,59 @@ fn lists_branches_and_deletes_only_merged_free_ones() {
     let _ = fs::remove_dir_all(&base);
 }
 
+/// Worktrees whose folder holds the only copy of something are listed as having changes.
+#[test]
+fn worktrees_with_work_only_in_their_folder_are_dirty() {
+    if !git_found() {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("allclean-wt-dirty-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let repo = base.join("home/Projects/app");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    fs::write(repo.join(".gitignore"), ".env\n").unwrap();
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "-q", "-m", "ignore .env"]);
+    let add = |name: &str| {
+        let path = base.join(name);
+        git(
+            &repo,
+            &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()],
+        );
+        path
+    };
+    add("clean");
+    let ignored = add("ignored");
+    fs::write(ignored.join(".env"), "SECRET=1").unwrap();
+    let detached = add("detached");
+    git(&detached, &["checkout", "-q", "--detach"]);
+    git(
+        &detached,
+        &["commit", "-q", "--allow-empty", "-m", "only here"],
+    );
+    let locked = add("locked");
+    git(&repo, &["worktree", "lock", locked.to_str().unwrap()]);
+
+    let request =
+        json!({ "home": base.join("home").to_string_lossy(), "devRoots": ["~/Projects"] });
+    let listed = call(allclean_list_branches, &request.to_string());
+    let dirty = |name: &str| {
+        listed["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["path"].as_str().unwrap().ends_with(name))
+            .unwrap_or_else(|| panic!("{name} in {listed}"))["dirty"]
+            .clone()
+    };
+    let _ = fs::remove_dir_all(&base);
+    assert_eq!(dirty("clean"), false);
+    for name in ["ignored", "detached", "locked"] {
+        assert_eq!(dirty(name), true, "{name}");
+    }
+}
+
 #[test]
 fn bad_json_is_an_error_not_a_crash() {
     assert!(call(allclean_list_branches, "{nope")["error"].is_string());

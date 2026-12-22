@@ -179,7 +179,7 @@ final class BranchesModel: ObservableObject {
         let chosen = chosenWorktrees.filter { canPick($0) }
         guard !working, !chosen.isEmpty else { return }
         working = true
-        let targets = chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: $0.repo) }
+        let targets = chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: $0.repo, changesAccepted: $0.dirty) }
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {

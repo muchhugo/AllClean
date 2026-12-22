@@ -141,28 +141,32 @@ impl Duplicates {
         }
     }
 
-    fn chosen(&self) -> impl Iterator<Item = (&DuplicateFile, u64)> {
+    /// The chosen copies, each with its group's size and the copy that stays.
+    fn chosen(&self) -> impl Iterator<Item = (&DuplicateFile, u64, Option<&DuplicateFile>)> {
         self.groups.iter().flat_map(move |g| {
+            let stays = staying_copy(g, &self.selected);
             g.files
                 .iter()
                 .filter(|f| !f.protected && self.selected.contains(&f.path))
-                .map(move |f| (f, g.size))
+                .map(move |f| (f, g.size, stays))
         })
     }
 
     pub fn chosen_total(&self) -> (usize, u64) {
         self.chosen()
-            .fold((0, 0), |(n, s), (_, size)| (n + 1, s + size))
+            .fold((0, 0), |(n, s), (_, size, _)| (n + 1, s + size))
     }
 
     pub fn plan(&self) -> CleanPlan {
         CleanPlan {
             targets: self
                 .chosen()
-                .map(|(f, size)| {
+                .map(|(f, size, stays)| {
                     let target = TrashTarget {
                         path: f.path.clone(),
-                        git_repo: None,
+                        // The engine checks this copy is still there before removing.
+                        duplicate_of: stays.map(|k| k.path.clone()),
+                        ..TrashTarget::default()
                     };
                     (target, size)
                 })
@@ -173,8 +177,7 @@ impl Duplicates {
 
     /// Takes removed copies off; a group with one copy left is no longer a group.
     pub fn forget(&mut self, done: &HashSet<&String>) {
-        forget_in(&mut self.groups, done);
-        self.selected.retain(|p| !done.contains(p));
+        forget_in(&mut self.groups, &mut self.selected, done);
     }
 
     /// Shows what a search found, biggest waste first.
@@ -187,13 +190,52 @@ impl Duplicates {
     }
 }
 
-/// Takes removed copies off `groups`; a group with one copy left is no longer a group.
-pub fn forget_in(groups: &mut Vec<DuplicateGroup>, done: &HashSet<&String>) {
+/// Takes removed copies off `groups` and `selected`; a group with one copy left is no longer
+/// a group. Every group still keeps a copy: when the one to keep went (from another page,
+/// say), another takes its place, unticked.
+pub fn forget_in(
+    groups: &mut Vec<DuplicateGroup>,
+    selected: &mut HashSet<String>,
+    done: &HashSet<&String>,
+) {
+    selected.retain(|p| !done.contains(p));
     for group in groups.iter_mut() {
         group.files.retain(|f| !done.contains(&f.path));
         group.wasted = group.size * group.files.len().saturating_sub(1) as u64;
+        keep_a_copy(group, selected);
     }
     groups.retain(|g| g.files.len() > 1);
+}
+
+/// Makes sure one copy of `group` is marked to keep, and that some copy stays unticked.
+fn keep_a_copy(group: &mut DuplicateGroup, selected: &mut HashSet<String>) {
+    if !group.files.iter().any(|f| f.keep) {
+        let stays = |f: &DuplicateFile| f.protected || !selected.contains(&f.path);
+        let new_keep = group.files.iter().position(stays).unwrap_or(0);
+        if let Some(file) = group.files.get_mut(new_keep) {
+            file.keep = true;
+        }
+    }
+    if staying_copy(group, selected).is_none()
+        && let Some(kept) = group.files.iter().find(|f| f.keep)
+    {
+        selected.remove(&kept.path);
+    }
+}
+
+/// The copy of `group` that stays after the chosen ones go: the one marked to keep when it
+/// stays, or else any copy that does. None when every copy is chosen.
+fn staying_copy<'a>(
+    group: &'a DuplicateGroup,
+    selected: &HashSet<String>,
+) -> Option<&'a DuplicateFile> {
+    let stays = |f: &&DuplicateFile| f.protected || !selected.contains(&f.path);
+    group
+        .files
+        .iter()
+        .filter(stays)
+        .find(|f| f.keep)
+        .or_else(|| group.files.iter().find(stays))
 }
 
 impl Root {
@@ -399,6 +441,58 @@ mod tests {
         chosen.sort_unstable();
         assert_eq!(chosen, ["/b", "/c", "/y"]);
         assert_eq!(dupes.chosen_total(), (3, 25));
+    }
+
+    /// Large files or the disk map removed the copy to keep: another takes its place,
+    /// and the group never goes with every copy ticked.
+    #[test]
+    fn a_new_copy_is_kept_when_the_kept_one_goes_elsewhere() {
+        let mut dupes = sample();
+        dupes.select_copies(0);
+        let a = "/a".to_string();
+        dupes.forget(&[&a].into_iter().collect());
+        let group = &dupes.groups[0];
+        let kept: Vec<&str> = group
+            .files
+            .iter()
+            .filter(|f| f.keep)
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert!(!dupes.selected.contains(kept[0]));
+        assert_eq!(dupes.chosen_total(), (1, 10));
+        let plan = dupes.plan();
+        assert_eq!(plan.targets.len(), 1);
+        assert_eq!(plan.targets[0].0.duplicate_of.as_deref(), Some(kept[0]));
+    }
+
+    /// The person kept another copy by hand, and that one went elsewhere.
+    #[test]
+    fn a_group_never_ends_with_every_copy_ticked() {
+        let mut dupes = sample();
+        dupes.toggle(0, 0);
+        dupes.toggle(0, 1);
+        assert_eq!(dupes.selected.len(), 2);
+        let c = "/c".to_string();
+        dupes.forget(&[&c].into_iter().collect());
+        assert_eq!(dupes.chosen_total(), (1, 10));
+        let plan = dupes.plan();
+        let target = &plan.targets[0].0;
+        assert!(target.duplicate_of.is_some());
+        assert_ne!(target.duplicate_of.as_deref(), Some(target.path.as_str()));
+    }
+
+    #[test]
+    fn each_chosen_copy_names_the_one_that_stays() {
+        let mut dupes = sample();
+        dupes.select_copies(0);
+        let plan = dupes.plan();
+        assert_eq!(plan.targets.len(), 2);
+        assert!(
+            plan.targets
+                .iter()
+                .all(|(t, _)| t.duplicate_of.as_deref() == Some("/a"))
+        );
     }
 
     #[test]

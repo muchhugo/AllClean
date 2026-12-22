@@ -87,7 +87,7 @@ pub fn clean(
         }
         // Judged again now: the scan may be minutes old, and a new installer may have
         // started writing here since.
-        if judge(&child, sweep, SystemTime::now()).is_none() || !allowed(&child) {
+        if judge(&child, sweep, fsutil::now()).is_none() || !allowed(&child) {
             outcome.skipped += 1;
             continue;
         }
@@ -102,13 +102,16 @@ pub fn clean(
 }
 
 /// Deletes a file or folder for good, as much of it as the system lets go. Files that are
-/// open or locked stay, and so do the folders holding them. Links are removed, never followed.
+/// open or locked stay, and so do the folders holding them. Links are removed, never followed,
+/// and another disk mounted inside is never entered: it stays, and so does the folder.
 pub fn remove_what_can_go(path: &Path) -> io::Result<()> {
+    let device = fsutil::device_of_path(path);
     for entry in walkdir::WalkDir::new(path)
         .follow_links(false)
         .follow_root_links(false)
         .contents_first(true)
         .into_iter()
+        .filter_entry(|e| fsutil::on_device(e, device))
         .flatten()
     {
         let p = entry.path();
@@ -175,13 +178,22 @@ fn judge(path: &Path, sweep: &Sweep, now: SystemTime) -> Option<Entry> {
     let min_age = sweep.min_age();
     let mut size = 0u64;
     let mut newest: Option<SystemTime> = None;
+    let mut device = None;
     for item in walkdir::WalkDir::new(path)
         .follow_links(false)
         .follow_root_links(false)
     {
         // Something inside can't be read: it could not all be removed either.
         // Links are measured as themselves, never followed.
-        let meta = item.ok()?.metadata().ok()?;
+        let item = item.ok()?;
+        let meta = item.metadata().ok()?;
+        // Another disk mounted inside: something is using it, and it isn't ours to clean.
+        let here = fsutil::device_of(item.path(), &meta);
+        if item.depth() == 0 {
+            device = here;
+        } else if here != device {
+            return None;
+        }
         // Sockets and pipes belong to a program that is running (an ssh agent, tmux).
         if is_live_endpoint(&meta) {
             return None;
@@ -216,15 +228,21 @@ pub fn holds_live_endpoint(path: &Path) -> bool {
         .any(|e| e.metadata().is_ok_and(|m| is_live_endpoint(&m)))
 }
 
-/// When the file arrived where it is, if that can be later than its change time. Installers
-/// on Windows unpack files that keep their old change time; the creation time is when they
-/// landed. On other systems the folder they land in gets a new change time instead.
+/// When the file arrived where it is, which can be later than its change time: tar, unzip,
+/// rsync, the Mac's Archive Utility and installers give the files they unpack their old
+/// change time, folders included. On Windows the creation time is when they landed; on a
+/// Mac or Linux the status change time is, which no program can set back.
+#[cfg(unix)]
 fn arrived(meta: &std::fs::Metadata) -> Option<SystemTime> {
-    if cfg!(windows) {
-        meta.created().ok()
-    } else {
-        None
-    }
+    use std::os::unix::fs::MetadataExt;
+    let secs = u64::try_from(meta.ctime()).ok()?;
+    let nanos = u32::try_from(meta.ctime_nsec()).unwrap_or(0);
+    SystemTime::UNIX_EPOCH.checked_add(Duration::new(secs, nanos))
+}
+
+#[cfg(not(unix))]
+fn arrived(meta: &std::fs::Metadata) -> Option<SystemTime> {
+    meta.created().ok()
 }
 
 #[cfg(unix)]
@@ -299,6 +317,59 @@ mod tests {
         assert!(entries(&fresh, &Sweep::new(24), SystemTime::now(), &|| false).is_empty());
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&fresh);
+    }
+
+    /// tar, unzip and rsync keep the archive's dates: a folder unpacked a moment ago may say
+    /// it changed a month ago. When it arrived is what counts.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_just_unpacked_with_old_dates_is_new() {
+        let dir = sandbox("unpacked");
+        write(&dir.join("release/bin/tool"), 4096);
+        let month_ago = SystemTime::now() - 30 * DAY;
+        for path in ["release/bin/tool", "release/bin", "release"] {
+            fs::File::open(dir.join(path))
+                .unwrap()
+                .set_modified(month_ago)
+                .unwrap();
+        }
+        assert!(entries(&dir, &Sweep::new(24), SystemTime::now(), &|| false).is_empty());
+        assert_eq!(
+            entries(&dir, &Sweep::new(24), SystemTime::now() + 2 * DAY, &|| {
+                false
+            })
+            .len(),
+            1
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_with_another_disk_mounted_inside_is_left_alone() {
+        let dir = sandbox("mounted");
+        write(&dir.join("job/mnt/photo.jpg"), 10);
+        write(&dir.join("plain.tmp"), 10);
+        let later = SystemTime::now() + DAY;
+        let found = fsutil::other_device::mounted_at(&dir.join("job/mnt"), || {
+            entries(&dir, &Sweep::new(0), later, &|| false)
+        });
+        assert_eq!(found.len(), 1);
+        assert!(found[0].path.ends_with("plain.tmp"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleting_for_good_never_enters_another_disk() {
+        let dir = sandbox("mounted-delete");
+        write(&dir.join("job/mnt/photo.jpg"), 10);
+        write(&dir.join("job/log.txt"), 10);
+        let removed = fsutil::other_device::mounted_at(&dir.join("job/mnt"), || {
+            remove_what_can_go(&dir.join("job"))
+        });
+        assert!(removed.is_err(), "the folder stays around the other disk");
+        assert!(dir.join("job/mnt/photo.jpg").exists());
+        assert!(!dir.join("job/log.txt").exists(), "the rest still goes");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
