@@ -212,13 +212,62 @@ pub mod xdg {
         let stem = file_name.trim_end_matches(".desktop").to_string();
         Some(Entry {
             name: get("Name").unwrap_or(stem),
-            program: get("Exec").and_then(|e| e.split_whitespace().next().map(str::to_string)),
+            program: get("Exec").and_then(|e| exec_program(&e)),
             icon: get("Icon"),
             enabled: !is_true("Hidden") && !is_false("X-GNOME-Autostart-enabled"),
             file_name,
             path: path.to_path_buf(),
             scope,
         })
+    }
+
+    /// The program of an `Exec` line, as the Desktop Entry spec reads it: string escapes
+    /// first, then a quoted first argument keeps its spaces and loses its quotes.
+    pub fn exec_program(exec: &str) -> Option<String> {
+        let line = unescape_string(exec.trim());
+        let Some(quoted) = line.strip_prefix('"') else {
+            return line.split_whitespace().next().map(str::to_string);
+        };
+        let mut program = String::new();
+        let mut chars = quoted.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return (!program.is_empty()).then_some(program),
+                '\\' => program.extend(chars.next()),
+                '%' if chars.as_str().starts_with('%') => {
+                    chars.next();
+                    program.push('%');
+                }
+                _ => program.push(c),
+            }
+        }
+        // No closing quote: not a valid line, so no program can be told.
+        None
+    }
+
+    /// The escapes of a desktop file string value: `\s`, `\n`, `\t`, `\r` and `\\`.
+    fn unescape_string(value: &str) -> String {
+        let mut out = String::new();
+        let mut chars = value.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('s') => out.push(' '),
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('r') => out.push('\r'),
+                Some('\\') => out.push('\\'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        }
+        out
     }
 
     fn desktop_files(dir: &Path) -> Vec<PathBuf> {
@@ -917,6 +966,25 @@ mod tests {
             launchd::app_of("/Applications/Zoom.app/Contents/MacOS/zoom").as_deref(),
             Some("/Applications/Zoom.app")
         );
+    }
+
+    #[test]
+    fn exec_programs_lose_their_quotes() {
+        assert_eq!(
+            xdg::exec_program(r#""/opt/All Clean/AllClean.AppImage" --background"#).as_deref(),
+            Some("/opt/All Clean/AllClean.AppImage")
+        );
+        assert_eq!(
+            xdg::exec_program("/usr/bin/tool --min").as_deref(),
+            Some("/usr/bin/tool")
+        );
+        // As AllClean writes them: `$`, `\` and `%` escaped inside the quotes.
+        assert_eq!(
+            xdg::exec_program(r#""/a\\$b/c\\\\d/100%%" --background"#).as_deref(),
+            Some(r"/a$b/c\d/100%")
+        );
+        assert_eq!(xdg::exec_program(r#""/no/end"#), None);
+        assert_eq!(xdg::exec_program("   "), None);
     }
 
     #[test]
