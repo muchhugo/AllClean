@@ -10,6 +10,7 @@ mod assets;
 mod autostart;
 mod i18n;
 mod input;
+mod instance;
 mod log;
 mod settings;
 mod system;
@@ -25,6 +26,9 @@ use gpui::{
     TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px, size,
 };
 
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
+
 use app::Root;
 use assets::Assets;
 use theme::Theme;
@@ -34,6 +38,8 @@ struct Main {
     root: Entity<Root>,
     window: Option<AnyWindowHandle>,
     _appearance: Option<Subscription>,
+    /// Keeps other launches from starting a second copy.
+    _instance: instance::Claim,
 }
 
 impl Global for Main {}
@@ -41,9 +47,16 @@ impl Global for Main {}
 /// Started with the computer: wait in the tray instead of opening the window.
 pub const BACKGROUND_FLAG: &str = "--background";
 
+/// How often the app looks whether another launch asked for the window.
+const LAUNCH_POLL: Duration = Duration::from_millis(250);
+
 fn main() {
     log::init();
     let background = std::env::args().skip(1).any(|arg| arg == BACKGROUND_FLAG);
+    let (claim, launches) = match instance::claim(!background) {
+        instance::Launch::First { claim, requests } => (claim, requests),
+        instance::Launch::AlreadyRunning => return,
+    };
     // HTTPS for the update check uses rustls with ring: it builds for every
     // target without extra tools. The check only reads a public version number.
     #[allow(deprecated)]
@@ -71,7 +84,9 @@ fn main() {
                 root,
                 window: None,
                 _appearance: None,
+                _instance: claim,
             });
+            show_on_later_launches(launches, cx);
 
             // With the tray icon on, closing the window keeps AllClean running there.
             cx.on_window_closed(|cx, _| {
@@ -93,6 +108,30 @@ fn main() {
                 cx.activate(true);
             }
         });
+}
+
+/// A later launch asked for the window: bring it forward, from the tray if need be.
+fn show_on_later_launches(launches: Receiver<()>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(LAUNCH_POLL).await;
+            let mut asked = false;
+            loop {
+                match launches.try_recv() {
+                    Ok(()) => asked = true,
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            }
+            if asked {
+                cx.update(|cx| {
+                    show_window(cx);
+                    cx.activate(true);
+                });
+            }
+        }
+    })
+    .detach();
 }
 
 /// Brings the window forward, or opens it again after it was closed to the tray.
