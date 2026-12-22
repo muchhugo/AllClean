@@ -512,6 +512,10 @@ pub struct DuplicatesResult {
     pub truncated: bool,
     /// True when the search was stopped before the end. `groups` is empty then.
     pub cancelled: bool,
+    /// Space of copies left out because the file system cloned them from a listed copy
+    /// (APFS on a Mac): they share its blocks, so removing them frees next to nothing.
+    #[serde(default)]
+    pub cloned_bytes: u64,
 }
 
 #[cfg(test)]

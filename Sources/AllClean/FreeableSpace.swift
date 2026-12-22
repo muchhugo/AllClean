@@ -12,9 +12,9 @@ import Foundation
 /// nothing: their clean worktrees are cleanup items already (Developer), and a branch itself
 /// takes next to no space.
 ///
-/// Still counted twice, as not worth the cost to find: copies that APFS cloned, which share
-/// their blocks on disk, and hard links to one file that sit in two different items (inside
-/// one item the engine counts a file once).
+/// Copies that APFS cloned share their blocks on disk, so the duplicate finder leaves them out
+/// and they add nothing here. Still counted twice, as not worth the cost to find: hard links
+/// to one file that sit in two different items (inside one item the engine counts a file once).
 struct FreeableSpace {
     /// The cleanup categories, as their pages list them. The one-click clean takes only the
     /// safe caches among them.

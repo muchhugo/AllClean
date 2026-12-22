@@ -110,6 +110,9 @@ extension Engine {
         var wastedBytes: Int64
         var truncated: Bool
         var cancelled: Bool
+        /// Copies left out because APFS cloned them from a listed copy: they share its blocks,
+        /// so removing them frees next to nothing. Missing from older engines.
+        var clonedBytes: Int64?
     }
 
     // MARK: - Trash folders
