@@ -58,6 +58,32 @@ const ALWAYS_KEPT: &[&str] = &[
     ".mozilla",
 ];
 
+/// Files that hold saved passwords, their keys, bookmarks or autofill in a browser profile.
+/// None of them is ever moved, wherever it is and whatever list asks for it: losing one
+/// loses the person's logins or bookmarks for good.
+const ALWAYS_KEPT_FILES: &[&str] = &[
+    // Chromium browsers (Chrome, Edge, Brave, Vivaldi, Arc, Opera).
+    "Login Data",
+    "Login Data-journal",
+    "Login Data For Account",
+    "Login Data For Account-journal",
+    "Bookmarks",
+    "Bookmarks.bak",
+    "Web Data",
+    "Web Data-journal",
+    // Firefox. Its history lives in places.sqlite together with the bookmarks.
+    "logins.json",
+    "logins-backup.json",
+    "key3.db",
+    "key4.db",
+    "places.sqlite",
+    "places.sqlite-wal",
+    "places.sqlite-shm",
+    "formhistory.sqlite",
+    // Safari.
+    "Bookmarks.plist",
+];
+
 /// Folders where installed apps live (macOS). Apps inside can be moved, the folder itself never.
 const APP_FOLDERS: &[&str] = &["/Applications"];
 
@@ -150,7 +176,7 @@ impl Guard {
 
     /// True when `path` may be moved to the Trash.
     pub fn allows(&self, path: &Path) -> bool {
-        if !path.is_absolute() || has_parent_steps(path) {
+        if !path.is_absolute() || has_parent_steps(path) || is_kept_file(path) {
             return false;
         }
         if self.exclusions.is_excluded(path) {
@@ -166,7 +192,10 @@ impl Guard {
         let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
         if !is_link {
             let full = fsutil::real_path(path);
-            if self.exclusions.is_excluded(&full) || !self.inside_allowed_place(&full) {
+            if self.exclusions.is_excluded(&full)
+                || is_kept_file(&full)
+                || !self.inside_allowed_place(&full)
+            {
                 return false;
             }
         }
@@ -215,12 +244,26 @@ impl Guard {
 }
 
 /// True when `path` is one of the places in the home folder that hold keys, passwords,
-/// mail or browser profiles, or is inside one. Nothing there is ever moved.
+/// mail or browser profiles, or is inside one, or is a file with saved passwords or
+/// bookmarks anywhere. Nothing there is ever moved.
 pub(crate) fn is_always_kept(home: &Path, path: &Path) -> bool {
-    path.strip_prefix(home).is_ok_and(|rest| {
-        ALWAYS_KEPT
+    is_kept_file(path)
+        || path.strip_prefix(home).is_ok_and(|rest| {
+            ALWAYS_KEPT
+                .iter()
+                .any(|kept| starts_with_ignoring_case(rest, Path::new(kept)))
+        })
+}
+
+/// True when the last part of `path` names a file with saved passwords, their keys,
+/// bookmarks or autofill ([`ALWAYS_KEPT_FILES`]). Compared without case, as Windows and
+/// the Mac's usual disks do.
+pub(crate) fn is_kept_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        ALWAYS_KEPT_FILES
             .iter()
-            .any(|kept| starts_with_ignoring_case(rest, Path::new(kept)))
+            .any(|kept| kept.eq_ignore_ascii_case(&name))
     })
 }
 
@@ -407,6 +450,37 @@ mod tests {
         assert!(g.allows(&home.join("AppData/Local/Mozilla/Firefox/Profiles/a/cache2")));
         assert!(g.allows(&home.join("Library/Caches/Firefox/Profiles/a/cache2")));
         assert!(g.allows(&home.join(".var/app/org.gimp.GIMP/cache")));
+    }
+
+    #[test]
+    fn password_and_bookmark_files_are_always_kept() {
+        let home = Path::new("/Users/a");
+        let g = guard(home, Path::new("/tmp/allclean-none"), &[]);
+        let chrome = "Library/Application Support/Google/Chrome/Default";
+        assert!(g.allows(&home.join(chrome).join("History")));
+        for kept in [
+            "Login Data",
+            "Login Data-journal",
+            "Login Data For Account",
+            "Bookmarks",
+            "bookmarks.bak",
+            "Web Data",
+        ] {
+            let path = home.join(chrome).join(kept);
+            assert!(!g.allows(&path), "{kept}");
+            assert!(is_always_kept(home, &path), "{kept}");
+        }
+        for kept in [
+            ".config/google-chrome/Default/Login Data",
+            "AppData/Local/Microsoft/Edge/User Data/Default/Bookmarks",
+            ".var/app/org.mozilla.firefox/.mozilla/firefox/a/logins.json",
+            "snap/firefox/common/.mozilla/firefox/a/key4.db",
+            "snap/firefox/common/.mozilla/firefox/a/places.sqlite",
+            "Library/Safari/Bookmarks.plist",
+            "Downloads/backup/Login Data",
+        ] {
+            assert!(!g.allows(&home.join(kept)), "{kept}");
+        }
     }
 
     #[test]
