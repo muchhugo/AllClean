@@ -217,6 +217,13 @@ pub struct AppsRequest {
     pub home: Option<String>,
     /// Only for tests: folders to look for apps in, in place of the system ones.
     pub app_dirs: Vec<String>,
+    /// Only for tests: folders of apps that are never listed but whose files count as taken,
+    /// in place of `/System/Applications`. Used only with `app_dirs`.
+    pub system_app_dirs: Vec<String>,
+    /// Only for tests: a folder standing for the disk's root, so `<root>/Library` is read in
+    /// place of `/Library`. With a different `home` and no root, nothing outside the home
+    /// folder is looked at.
+    pub system_root: Option<String>,
 }
 
 impl Default for AppsRequest {
@@ -228,6 +235,8 @@ impl Default for AppsRequest {
             own_bundle_id: String::new(),
             home: None,
             app_dirs: Vec::new(),
+            system_app_dirs: Vec::new(),
+            system_root: None,
         }
     }
 }
@@ -255,6 +264,10 @@ pub enum MatchKind {
     /// Its name is the app's name, like `~/Library/Application Support/minecraft` for the
     /// Minecraft Launcher. Likely the app's, but worth a look before it goes.
     Name,
+    /// Its name starts with the team id that signs the app, like
+    /// `~/Library/Group Containers/<team id>.shared`, and no other installed app is signed by
+    /// that team. Likely the app's, but worth a look before it goes.
+    Team,
 }
 
 /// What a file an app keeps in the Library holds, so it can be cleared on its own.
@@ -289,6 +302,104 @@ pub struct InstalledApp {
     #[serde(default)]
     pub cache_size: u64,
     pub running: bool,
+    /// What the app left outside the home folder, which only an administrator can remove:
+    /// launch daemons, helper tools, receipts. Never removed unless the person ticks them.
+    #[serde(default)]
+    pub system_leftovers: Vec<SystemLeftover>,
+    /// The folder holding the app in an Applications folder (like `/Applications/Adobe X`),
+    /// when it holds nothing else. Removed once the app is gone, if it is empty by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_folder: Option<String>,
+}
+
+/// Something an app left outside the home folder. Removing it needs the administrator's
+/// password, and it is deleted for good.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemLeftover {
+    pub kind: SystemLeftoverKind,
+    /// The file's absolute path. For a receipt, the package id, like `com.acme.app.pkg`.
+    pub path: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SystemLeftoverKind {
+    /// `/Library/LaunchDaemons/<bundle id>….plist`
+    LaunchDaemon,
+    /// `/Library/LaunchAgents/<bundle id>….plist`
+    LaunchAgent,
+    /// `/Library/PrivilegedHelperTools/<bundle id>…`
+    HelperTool,
+    /// `/Library/Application Support/<app or vendor>`
+    AppSupport,
+    /// An installer package's receipt, forgotten with `pkgutil --forget`.
+    Receipt,
+}
+
+/// Removes what an app left outside the home folder, behind one administrator prompt.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SystemRemovalRequest {
+    /// The app the items belong to, as the listing gave it. Each item must still be one the
+    /// uninstaller would find for this app, or it is refused.
+    pub name: String,
+    pub file_stem: String,
+    pub bundle_id: String,
+    pub items: Vec<SystemLeftover>,
+    /// Shown in the password prompt.
+    pub prompt: String,
+    /// Only for tests: a folder standing for the disk's root.
+    pub system_root: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemRemovalResult {
+    /// Paths (or package ids) that are gone.
+    pub done: Vec<String>,
+    /// Still there: refused, or the system kept them.
+    pub failed: Vec<String>,
+    /// The person closed the password prompt. Nothing was removed.
+    #[serde(default)]
+    pub cancelled: bool,
+}
+
+/// Stops the user's launch agents an uninstall is about to remove, so they don't keep running
+/// from the Trash.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UnloadAgentsRequest {
+    /// Files in `~/Library/LaunchAgents`. Anything else is ignored.
+    pub paths: Vec<String>,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnloadAgentsResult {
+    pub unloaded: Vec<String>,
+}
+
+/// Removes the folder an uninstalled app sat in, like `/Applications/Adobe X`, when it holds
+/// nothing but a `.DS_Store`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EmptyFolderRequest {
+    pub path: String,
+    /// Only for tests: a different home folder.
+    pub home: Option<String>,
+    /// Only for tests: the Applications folders, in place of the system ones.
+    pub app_dirs: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmptyFolderResult {
+    pub removed: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -35,6 +35,21 @@ char *allclean_list_apps(const char *request_json, allclean_progress_fn progress
 char *allclean_list_apps_cancellable(const char *request_json, allclean_progress_fn progress, void *context,
                                      const allclean_cancel_token *token);
 
+// Removes what an app left outside the home folder (launch daemons, helper tools, its folder in
+// /Library/Application Support, receipts) behind one administrator password prompt. request_json
+// is a SystemRemovalRequest; returns a SystemRemovalResult. Items the uninstaller doesn't find
+// for that app are refused. Blocks until the person answers; call it off the main thread.
+char *allclean_remove_system_leftovers(const char *request_json);
+
+// Stops the person's launch agents among the given files in ~/Library/LaunchAgents, before an
+// uninstall moves them to the Trash. request_json is an UnloadAgentsRequest; returns an
+// UnloadAgentsResult.
+char *allclean_unload_launch_agents(const char *request_json);
+
+// Removes the folder an uninstalled app sat in (like /Applications/Adobe X) once it holds
+// nothing but a .DS_Store. request_json is an EmptyFolderRequest; returns an EmptyFolderResult.
+char *allclean_remove_empty_app_folder(const char *request_json);
+
 // Finds big files in the home folder, or on another mounted disk given as "root".
 // request_json is a LargeFilesRequest; returns a
 // LargeFilesResult. Blocks; call it off the main thread.
