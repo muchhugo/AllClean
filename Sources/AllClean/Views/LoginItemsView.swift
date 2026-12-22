@@ -42,6 +42,9 @@ struct LoginItemsView: View {
                           retry: { startup.load() })
             } else {
                 List {
+                    Section {
+                        OtherLoginItemsRow { startup.openSystemSettings() }
+                    }
                     if !startup.userItems.isEmpty {
                         Section(tr("Só para você", "Just for you", "Solo para ti")) {
                             ForEach(startup.userItems) { item in row(item) }
@@ -65,6 +68,38 @@ struct LoginItemsView: View {
         LoginItemRow(item: item, busy: startup.changing.contains(item.id)) { enabled in
             startup.set(item, enabled: enabled)
         }
+    }
+}
+
+/// The apps in "Open at Login" can only be read through private files or by asking System
+/// Events (which brings up a permission prompt), so this row points to where macOS shows them.
+private struct OtherLoginItemsRow: View {
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: "macwindow.on.rectangle")
+                .font(.system(size: 18))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Outros apps que abrem ao iniciar sessão", "Other apps that open at login",
+                        "Otras apps que se abren al iniciar sesión"))
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text(tr("A lista \"Abrir ao iniciar sessão\" fica nos Ajustes do Sistema.",
+                        "The \"Open at Login\" list is in System Settings.",
+                        "La lista \"Abrir al iniciar sesión\" está en Ajustes del Sistema."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: Space.s)
+            Button(tr("Ver nos Ajustes", "View in Settings", "Ver en Ajustes"), action: open)
+                .secondaryButton()
+        }
+        .padding(.vertical, Space.xs)
     }
 }
 
