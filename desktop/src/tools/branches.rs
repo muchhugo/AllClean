@@ -87,6 +87,7 @@ impl Branches {
                         path: w.path.clone(),
                         git_repo: Some(w.repo.clone()),
                         changes_accepted: w.dirty,
+                        ..TrashTarget::default()
                     };
                     (target, 0)
                 })

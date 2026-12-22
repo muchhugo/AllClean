@@ -75,6 +75,9 @@ enum Engine {
         /// For a worktree chosen knowing it has work not in a commit. The engine still
         /// refuses one that got such work after it was listed without it.
         var changesAccepted: Bool = false
+        /// For a duplicate: the copy that stays. The engine removes the duplicate only while
+        /// that copy is still there, with the same size.
+        var duplicateOf: String? = nil
     }
 
     struct TrashRequest: Codable {

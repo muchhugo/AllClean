@@ -654,6 +654,7 @@ impl Root {
                     git_repo: i.git_repo.clone(),
                     // Worktrees with work not in a commit are only listed when Settings allow it.
                     changes_accepted: !self.settings.skip_dirty_worktrees,
+                    ..TrashTarget::default()
                 };
                 (target, i.size)
             })

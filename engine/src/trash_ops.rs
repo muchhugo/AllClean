@@ -73,6 +73,25 @@ fn worktree_may_go(item: &TrashTarget) -> bool {
     })
 }
 
+/// A duplicate goes only while the copy that stays is still there: another file, of the
+/// same size. It may have gone from another page since the list was made.
+fn kept_copy_is_there(item: &TrashTarget) -> bool {
+    let Some(kept) = item.duplicate_of.as_deref().map(Path::new) else {
+        return true;
+    };
+    let path = Path::new(&item.path);
+    let (Ok(own), Ok(other)) = (
+        std::fs::symlink_metadata(path),
+        std::fs::symlink_metadata(kept),
+    ) else {
+        return false;
+    };
+    own.is_file()
+        && other.is_file()
+        && own.len() == other.len()
+        && fsutil::real_path(path) != fsutil::real_path(kept)
+}
+
 /// Moves each item to the Trash (the Recycle Bin on Windows), or deletes it for good when the
 /// request says so. Items the guard does not allow are refused and left in place either way.
 /// Afterwards, tells git about worktrees deleted for good or already gone. A worktree moved
@@ -129,7 +148,7 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
             repos.extend(item.git_repo.as_deref().map(PathBuf::from));
             continue;
         }
-        if !worktree_may_go(item) {
+        if !worktree_may_go(item) || !kept_copy_is_there(item) {
             result.refused.push(item.path.clone());
             continue;
         }
@@ -253,6 +272,7 @@ mod tests {
                     path: self.worktree.to_string_lossy().into_owned(),
                     git_repo: Some(self.repo.to_string_lossy().into_owned()),
                     changes_accepted,
+                    ..TrashTarget::default()
                 }],
                 permanent,
                 home: Some(self.home.to_string_lossy().into_owned()),
@@ -542,6 +562,43 @@ mod tests {
     fn set_modified(path: &Path, when: SystemTime) {
         let file = std::fs::File::options().write(true).open(path).unwrap();
         file.set_modified(when).unwrap();
+    }
+
+    #[test]
+    fn a_duplicate_goes_only_while_its_kept_copy_is_there() {
+        let home = std::env::temp_dir().join(format!("allclean-dupe-kept-{}", std::process::id()));
+        let downloads = home.join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let copy = |name: &str, bytes: &[u8]| {
+            let path = downloads.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let request = |path: &str, kept: &str| TrashRequest {
+            items: vec![TrashTarget {
+                path: path.into(),
+                duplicate_of: Some(kept.into()),
+                ..TrashTarget::default()
+            }],
+            permanent: true,
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let (a, b) = (copy("a.zip", b"same"), copy("b.zip", b"same"));
+        // The kept copy went from another page: the last one left stays too.
+        std::fs::remove_file(&a).unwrap();
+        assert_eq!(move_to_trash(&request(&b, &a)).refused, vec![b.clone()]);
+        assert!(Path::new(&b).exists());
+        // Changed since the list was made, or the very same file: no longer a copy.
+        let c = copy("c.zip", b"different");
+        assert_eq!(move_to_trash(&request(&b, &c)).refused, vec![b.clone()]);
+        assert_eq!(move_to_trash(&request(&b, &b)).refused, vec![b.clone()]);
+        // Still there: the duplicate goes.
+        let d = copy("d.zip", b"same");
+        assert_eq!(move_to_trash(&request(&b, &d)).done, vec![b.clone()]);
+        assert!(Path::new(&d).exists());
+        std::fs::remove_dir_all(&home).ok();
     }
 
     /// A TMPDIR set to the home folder must not turn the home folder into a temp sweep.
