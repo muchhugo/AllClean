@@ -100,11 +100,15 @@ final class AppModel: ObservableObject {
                     NSLog("AllClean scan cancelled")
                     return
                 }
-                let found = result?.items ?? []
-                model.scanFailed = result == nil
+                guard let result else {
+                    model.keepResultsAfterFailedScan()
+                    return
+                }
+                let found = result.items
+                model.scanFailed = false
                 model.items = found
                 model.selected = Set(found.filter { $0.preselect }.map { $0.id })
-                model.hasFullDiskAccess = result?.fullDiskAccess ?? Engine.hasFullDiskAccess()
+                model.hasFullDiskAccess = result.fullDiskAccess
                 model.lastScan = Date()
                 model.lastScanMode = chosenMode
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
@@ -112,7 +116,7 @@ final class AppModel: ObservableObject {
                 NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)
                 // The review groups come after the results are on screen, in the background.
                 // The notice that the analysis ended waits for them.
-                if model.scanFailed || groups.isEmpty {
+                if groups.isEmpty {
                     ReviewScan.shared.start([])
                     model.notifyScanFinished()
                 } else {
@@ -120,6 +124,16 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// A scan that failed changes nothing on screen: the results, the selection and the date of
+    /// the last scan that worked stay, so the overview never reads "All clean" by mistake. Only
+    /// the notice that the scan didn't finish is added.
+    private func keepResultsAfterFailedScan() {
+        scanFailed = true
+        hasFullDiskAccess = Engine.hasFullDiskAccess()
+        NSLog("AllClean scan failed; the last results stay")
+        notifyScanFinished()
     }
 
     /// Called by `ReviewScan` when the review groups ran to the end: the analysis is over.
