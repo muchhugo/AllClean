@@ -154,6 +154,25 @@ impl InstalledApps {
 #[cfg(target_os = "macos")]
 pub use platform::read_info_plist;
 
+/// Where Mac apps can be, with how many folders deep to look for them: the app folders,
+/// the Downloads folder, Steam's games and the Applications folder of other disks. An app
+/// found in any of them counts as installed, so its data is never called a leftover.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_app_roots(home: &Path, volumes: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u32)> {
+    let mut roots = vec![
+        (Path::new("/Applications").to_path_buf(), 3),
+        (Path::new("/System/Applications").to_path_buf(), 2),
+        (home.join("Applications"), 3),
+        (home.join("Downloads"), 1),
+        (
+            home.join("Library/Application Support/Steam/steamapps/common"),
+            2,
+        ),
+    ];
+    roots.extend(volumes.iter().map(|v| (v.join("Applications"), 2)));
+    roots
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
@@ -207,12 +226,14 @@ mod platform {
     }
 
     pub fn collect(apps: &mut InstalledApps, home: &Path) {
-        for root in [
-            Path::new("/Applications"),
-            Path::new("/System/Applications"),
-            &home.join("Applications"),
-        ] {
-            visit(apps, root, 2);
+        // Other disks are read only with Full Disk Access, so macOS never asks for them.
+        let volumes = if crate::scanner::has_full_disk_access_in(home) {
+            crate::volumes::external_roots()
+        } else {
+            Vec::new()
+        };
+        for (root, depth) in super::mac_app_roots(home, &volumes) {
+            visit(apps, &root, depth);
         }
         collect_binaries(apps, home);
     }
@@ -451,6 +472,30 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_apps_are_looked_for_outside_the_applications_folder_too() {
+        let home = Path::new("/Users/a");
+        let roots = mac_app_roots(home, &[Path::new("/Volumes/Games").to_path_buf()]);
+        for expected in [
+            "/Applications",
+            "/Users/a/Applications",
+            "/Users/a/Downloads",
+            "/Users/a/Library/Application Support/Steam/steamapps/common",
+            "/Volumes/Games/Applications",
+        ] {
+            assert!(
+                roots.iter().any(|(p, _)| p == Path::new(expected)),
+                "{expected}: {roots:?}"
+            );
+        }
+        // Apps in a folder inside a folder of /Applications ("Adobe/Tools/X.app").
+        assert!(
+            roots
+                .iter()
+                .any(|(p, depth)| p == Path::new("/Applications") && *depth >= 3)
+        );
+    }
 
     #[test]
     fn bundle_ids() {
