@@ -75,7 +75,8 @@ pub struct LinkedWorktree {
     pub branch: Option<String>,
     pub last_commit: Option<f64>,
     pub age_days: Option<i64>,
-    /// Has changes that are not committed. Also true when git could not tell.
+    /// Has work that would be lost with its folder: changes not in a commit, files git
+    /// ignores, or commits no branch holds. Also true when it is locked, or git could not tell.
     pub dirty: bool,
     /// Its folder is gone; `git worktree prune` would forget it.
     pub prunable: bool,
@@ -415,7 +416,7 @@ fn linked_worktrees(
                 branch: w.branch.clone(),
                 age_days: age(last_commit, now),
                 last_commit,
-                dirty: exists && git::has_uncommitted_changes(&w.path),
+                dirty: exists && (w.is_locked || git::has_work_to_lose(&w.path)),
                 prunable: w.is_prunable || !exists,
             }
         })

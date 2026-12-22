@@ -129,7 +129,15 @@ pub struct ScanResult {
 #[serde(rename_all = "camelCase", default)]
 pub struct TrashTarget {
     pub path: String,
+    /// For git worktrees: the main repository. The worktree is checked with git again
+    /// right before it goes.
     pub git_repo: Option<String>,
+    /// For git worktrees: the person chose it knowing it has work that is not in a commit,
+    /// so that alone does not stop it. A locked worktree is refused anyway.
+    pub changes_accepted: bool,
+    /// For a duplicate: the copy that stays. The item goes only while that copy is still
+    /// there, as another file of the same size.
+    pub duplicate_of: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

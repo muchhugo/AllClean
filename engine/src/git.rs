@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
+use crate::fsutil;
+
 /// A real git program, or none.
 ///
 /// On a Mac we never call /usr/bin/git, because without the developer tools it
@@ -170,6 +172,8 @@ pub struct Worktree {
     pub branch: Option<String>,
     pub is_main: bool,
     pub is_prunable: bool,
+    /// Locked with `git worktree lock`: its owner asked git to keep it.
+    pub is_locked: bool,
 }
 
 pub fn parse_worktrees(text: &str) -> Vec<Worktree> {
@@ -178,6 +182,7 @@ pub fn parse_worktrees(text: &str) -> Vec<Worktree> {
         let mut path = None;
         let mut branch = None;
         let mut prunable = false;
+        let mut locked = false;
         for line in block.lines() {
             if let Some(p) = line.strip_prefix("worktree ") {
                 path = Some(PathBuf::from(p));
@@ -188,6 +193,9 @@ pub fn parse_worktrees(text: &str) -> Vec<Worktree> {
             if line.starts_with("prunable") {
                 prunable = true;
             }
+            if line == "locked" || line.starts_with("locked ") {
+                locked = true;
+            }
         }
         if let Some(path) = path {
             result.push(Worktree {
@@ -195,6 +203,7 @@ pub fn parse_worktrees(text: &str) -> Vec<Worktree> {
                 branch,
                 is_main: index == 0,
                 is_prunable: prunable,
+                is_locked: locked,
             });
         }
     }
@@ -207,7 +216,15 @@ pub fn worktrees(repo: &Path) -> Vec<Worktree> {
         .unwrap_or_default()
 }
 
+/// True when deleting the worktree's folder could lose work: changes not in a commit,
+/// files git ignores (a `.env`, a local database), or a commit that no branch, tag or
+/// remote branch holds, as on a detached HEAD. Also true when git can't answer.
+pub fn has_work_to_lose(worktree: &Path) -> bool {
+    has_uncommitted_changes(worktree) || has_commits_only_here(worktree)
+}
+
 /// When git can't answer, assume there are changes, so the worktree is left alone.
+/// Files git ignores count too: they exist only in this folder.
 ///
 /// A worktree with submodules is one git can't answer for safely: checking them runs git
 /// again inside each one, under that submodule's own config.
@@ -220,12 +237,56 @@ pub fn has_uncommitted_changes(worktree: &Path) -> bool {
     };
     match query(
         worktree,
-        &["status", "--porcelain", "--ignore-submodules=dirty"],
+        &[
+            "status",
+            "--porcelain",
+            "--ignored",
+            "--ignore-submodules=dirty",
+        ],
         &filters,
     ) {
         Some((0, out)) => !out.trim().is_empty(),
         _ => true,
     }
+}
+
+/// True when HEAD holds a commit that no branch, tag or remote branch reaches: git would
+/// forget it once the worktree is gone. Also true when git can't answer.
+fn has_commits_only_here(worktree: &Path) -> bool {
+    match query(
+        worktree,
+        &[
+            "rev-list",
+            "-n",
+            "1",
+            "HEAD",
+            "--not",
+            "--branches",
+            "--tags",
+            "--remotes",
+            "--",
+        ],
+        &[],
+    ) {
+        Some((0, out)) => !out.trim().is_empty(),
+        _ => true,
+    }
+}
+
+/// Checked right before a worktree's folder goes: true only when git lists `path` as a
+/// linked worktree of `repo` that is not locked, and, unless `changes_accepted`, that has
+/// no work to lose. Anything git can't confirm keeps the folder.
+pub fn worktree_can_go(repo: &Path, path: &Path, changes_accepted: bool) -> bool {
+    let wanted = fsutil::real_path(path);
+    worktrees(repo)
+        .iter()
+        .find(|w| fsutil::real_path(&w.path) == wanted)
+        .is_some_and(|w| {
+            !w.is_main
+                && !w.is_locked
+                && !w.is_prunable
+                && (changes_accepted || !has_work_to_lose(&w.path))
+        })
 }
 
 pub fn prune(repo: &Path) {
@@ -273,9 +334,11 @@ mod tests {
 
     #[test]
     fn porcelain() {
-        let text = "worktree /r/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /r/wt\nHEAD def\nbranch refs/heads/feat/x\n\nworktree /r/gone\nHEAD 123\ndetached\nprunable gitdir file points to non-existent location\n";
+        let text = "worktree /r/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /r/wt\nHEAD def\nbranch refs/heads/feat/x\n\nworktree /r/gone\nHEAD 123\ndetached\nprunable gitdir file points to non-existent location\n\nworktree /r/usb\nHEAD 456\nbranch refs/heads/usb\nlocked\n\nworktree /r/why\nHEAD 789\ndetached\nlocked on a disk that comes and goes\n";
         let list = parse_worktrees(text);
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.len(), 5);
+        assert!(!list[0].is_locked && !list[1].is_locked && !list[2].is_locked);
+        assert!(list[3].is_locked && list[4].is_locked);
         assert!(list[0].is_main);
         assert_eq!(list[1].branch.as_deref(), Some("feat/x"));
         assert!(!list[1].is_main && !list[1].is_prunable);

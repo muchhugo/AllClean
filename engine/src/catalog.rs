@@ -132,6 +132,12 @@ impl Roots {
             system_wide,
         }
     }
+
+    /// False when the temporary folder is the home folder or holds it (a TMPDIR set to
+    /// `~`): cleaning it from the inside would take the person's own folders.
+    fn temp_is_apart_from_home(&self) -> bool {
+        !crate::fsutil::real_path(&self.home).starts_with(crate::fsutil::real_path(&self.temp))
+    }
 }
 
 /// The Windows folder from `%SystemRoot%`, then `%windir%`, then the usual place.
@@ -163,6 +169,9 @@ pub fn resolve(path: &str, roots: &Roots) -> Option<PathBuf> {
     };
     if let Some(rest) = path.strip_prefix("~/") {
         return under(&roots.home, rest);
+    }
+    if path.starts_with("$TEMP") || path.starts_with("$MAC_USER_CACHE") {
+        roots.temp_is_apart_from_home().then_some(())?;
     }
     if let Some(rest) = path.strip_prefix("$TEMP") {
         return under(&roots.temp, rest);
@@ -2236,6 +2245,14 @@ pub fn installer_extensions() -> &'static [&'static str] {
     }
 }
 
+/// Installer types that are often the app itself, run straight from Downloads: an
+/// AppImage on Linux, a portable `.exe` on Windows. Offered, but never ticked on their own.
+pub fn installer_may_be_the_app(extension: &str) -> bool {
+    ["appimage", "exe"]
+        .iter()
+        .any(|e| e.eq_ignore_ascii_case(extension))
+}
+
 fn rule(value: &str, pt: &str, en: &str, es: &str, lang: Lang) -> Rule {
     Rule {
         kind: RuleKind::Path,
@@ -2389,6 +2406,20 @@ pub fn default_rules(lang: Lang) -> Vec<Rule> {
                 "Backups do iPhone",
                 "iPhone backups",
                 "Copias de seguridad del iPhone",
+                lang,
+            ),
+            rule(
+                "~/Library/Application Support/Firefox",
+                "Perfis do Firefox",
+                "Firefox profiles",
+                "Perfiles de Firefox",
+                lang,
+            ),
+            rule(
+                "~/Library/Thunderbird",
+                "E-mails do Thunderbird",
+                "Thunderbird mail",
+                "Correo de Thunderbird",
                 lang,
             ),
         ]);

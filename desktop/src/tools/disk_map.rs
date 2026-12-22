@@ -112,7 +112,7 @@ impl DiskMap {
                 .map(|node| {
                     let target = TrashTarget {
                         path: node.path.clone(),
-                        git_repo: None,
+                        ..TrashTarget::default()
                     };
                     (target, node.size)
                 })

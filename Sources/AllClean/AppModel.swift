@@ -178,7 +178,11 @@ final class AppModel: ObservableObject {
     func moveToTrash(_ list: [FoundItem]) {
         guard !isCleaning, !list.isEmpty else { return }
         isCleaning = true
-        let targets = list.map { Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path) }
+        // Worktrees with work not in a commit are only listed when Settings allow it.
+        let changesAccepted = !SettingsStore.shared.skipDirtyWorktrees
+        let targets = list.map {
+            Engine.TrashTarget(path: $0.url.path, gitRepo: $0.gitRepo?.path, changesAccepted: changesAccepted)
+        }
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {

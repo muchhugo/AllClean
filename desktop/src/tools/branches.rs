@@ -86,6 +86,8 @@ impl Branches {
                     let target = TrashTarget {
                         path: w.path.clone(),
                         git_repo: Some(w.repo.clone()),
+                        changes_accepted: w.dirty,
+                        ..TrashTarget::default()
                     };
                     (target, 0)
                 })
@@ -375,6 +377,16 @@ mod tests {
                 .iter()
                 .all(|(t, _)| t.git_repo.as_deref() == Some("/r"))
         );
+        // Only the worktree shown with changes goes out with them accepted, so the engine
+        // still refuses one that got changes after the list was made.
+        let accepted: Vec<(String, bool)> = state
+            .plan()
+            .targets
+            .iter()
+            .map(|(t, _)| (t.path.clone(), t.changes_accepted))
+            .collect();
+        assert!(accepted.contains(&("/a".to_string(), false)));
+        assert!(accepted.contains(&("/b".to_string(), true)));
     }
 
     #[test]
