@@ -13,7 +13,7 @@ use gpui::{
 use crate::app::{Confirm, Phase, Root, trash_name};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, space, text_size};
-use crate::tools::branches::{Tab, folder_name};
+use crate::tools::branches::{Tab, can_choose_branch, folder_name};
 use crate::ui::category::{BAR_ROOM, ROW_HEIGHT, floating_bar};
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
@@ -340,7 +340,7 @@ impl Root {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let enabled = branch.can_delete;
+        let enabled = can_choose_branch(branch);
         let checked = enabled && self.branches.is_branch_chosen(branch);
         let (repo, name) = (branch.repo.clone(), branch.name.clone());
         let main = branch
@@ -363,6 +363,15 @@ impl Root {
                     &format!("Já está em {main}"),
                     &format!("Merged into {main}"),
                     &format!("Ya está en {main}"),
+                ),
+                theme.tint(Category::Developer),
+            ));
+        } else if branch.squash_merged {
+            tags.push(kit::tag(
+                tr(
+                    &format!("Mesclada por squash em {main}"),
+                    &format!("Squash merged into {main}"),
+                    &format!("Fusionada con squash en {main}"),
                 ),
                 theme.tint(Category::Developer),
             ));
@@ -613,17 +622,7 @@ impl Root {
                 &format!("Delete {what}?"),
                 &format!("¿Borrar {what}?"),
             ),
-            message: tr(
-                "Branches apagadas não vão para a Lixeira e não dá para restaurar por ela. O git só apaga as que já entraram na principal, então nenhum commit se perde.",
-                &format!(
-                    "Deleted branches don't go to the {} and can't be restored from it. git only deletes merged ones, so no commit is lost.",
-                    trash_name()
-                ),
-                &format!(
-                    "Las ramas borradas no van a la {} y no se pueden restaurar desde ella. git solo borra las ya fusionadas, así que no se pierde ningún commit.",
-                    trash_name()
-                ),
-            ),
+            message: delete_branches_message(self.branches.chosen_squashed()),
             action: tr(
                 &format!("Apagar {what}"),
                 &format!("Delete {what}"),
@@ -632,6 +631,40 @@ impl Root {
             permanent: true,
         }
     }
+}
+
+/// What deleting branches means. Squash merged ones lose their own commits (their changes
+/// are already in the main branch), so the question says so and how many there are.
+fn delete_branches_message(squashed: usize) -> String {
+    let trash = trash_name();
+    if squashed == 0 {
+        return tr(
+            "Branches apagadas não vão para a Lixeira e não dá para restaurar por ela. O git só apaga as que já entraram na principal, então nenhum commit se perde.",
+            &format!(
+                "Deleted branches don't go to the {trash} and can't be restored from it. git only deletes merged ones, so no commit is lost."
+            ),
+            &format!(
+                "Las ramas borradas no van a la {trash} y no se pueden restaurar desde ella. git solo borra las ya fusionadas, así que no se pierde ningún commit."
+            ),
+        );
+    }
+    let which = i18n::count(
+        squashed,
+        ("foi mesclada", "foram mescladas"),
+        ("was squash merged", "were squash merged"),
+        ("fue fusionada", "fueron fusionadas"),
+    );
+    tr(
+        &format!(
+            "Branches apagadas não vão para a Lixeira e não dá para restaurar por ela. {which} por squash: todas as mudanças já estão na principal, mas os commits originais delas deixam de existir. O AllClean confere isso de novo antes de apagar."
+        ),
+        &format!(
+            "Deleted branches don't go to the {trash} and can't be restored from it. {which}: all their changes are in the main branch, but their original commits go away. AllClean checks this again before deleting."
+        ),
+        &format!(
+            "Las ramas borradas no van a la {trash} y no se pueden restaurar desde ella. {which} con squash: todos sus cambios ya están en la principal, pero sus commits originales dejan de existir. AllClean lo revisa otra vez antes de borrar."
+        ),
+    )
 }
 
 /// What happens to the folders and their branches, for one worktree or several.
