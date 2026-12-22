@@ -119,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppModel.shared.scan(mode: env["ALLCLEAN_SCAN_MODE"].flatMap(ScanMode.init(rawValue:)))
         }
         Updater.shared.start()
+        SpaceWatch.shared.start()
         NotchController.shared.refresh()
         AppModel.shared.refreshFullDiskAccess()
     }

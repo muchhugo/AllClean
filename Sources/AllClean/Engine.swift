@@ -301,6 +301,30 @@ enum Engine {
         return decode(ReceiptOutcome.self, take(data))
     }
 
+    struct WatchRequest: Codable {
+        var free: UInt64
+        var total: UInt64
+        var lowSpaceAlerted: Bool
+        var now: UInt64
+        var lastScan: UInt64?
+        var lastReminder: UInt64?
+    }
+
+    struct WatchVerdict: Codable {
+        var lowSpace: Bool
+        var notifyLowSpace: Bool
+        var lowSpaceAlerted: Bool
+        var threshold: UInt64
+        var remindToScan: Bool
+    }
+
+    /// What a periodic check should post: a low space alert, once per episode, or the weekly
+    /// reminder to scan. Only reads the numbers given.
+    static func watch(_ request: WatchRequest) -> WatchVerdict? {
+        let data = json(request).withCString { allclean_watch($0) }
+        return decode(WatchVerdict.self, take(data))
+    }
+
     /// Finds big files in the home folder. Blocks, so call it off the main thread.
     static func findLargeFiles(rules list: [ExclusionRule], minSizeBytes: Int64,
                                progress: @escaping (String) -> Void) -> [LargeFile]? {

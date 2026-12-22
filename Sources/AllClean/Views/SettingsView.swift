@@ -137,12 +137,20 @@ struct GeneralSettings: View {
                           "Notify me when a scan or cleanup finishes",
                           "Avisarme cuando termine un análisis o una limpieza"),
                        isOn: $settings.notifyWhenDone)
+                Toggle(tr("Avisar quando o disco tiver pouco espaço",
+                          "Tell me when the disk is low on space",
+                          "Avisarme cuando el disco tenga poco espacio"),
+                       isOn: $settings.lowSpaceAlert)
+                Toggle(tr("Lembrar de analisar uma vez por semana",
+                          "Remind me to scan once a week",
+                          "Recordarme analizar una vez por semana"),
+                       isOn: $settings.scanReminder)
             } header: {
                 Text(tr("Avisos", "Notifications", "Avisos"))
             } footer: {
-                Text(tr("O aviso aparece só quando o AllClean está em segundo plano.",
-                        "The notification only shows when AllClean is in the background.",
-                        "El aviso solo aparece cuando AllClean está en segundo plano."))
+                Text(tr("O aviso aparece só quando o AllClean está em segundo plano. O de pouco espaço vem uma vez quando sobra menos de 10% do disco (no máximo 10 GB) e só volta depois que o espaço se recupera. Nenhum deles limpa nada sozinho.",
+                        "The notification only shows when AllClean is in the background. The low space one comes once when less than 10% of the disk is free (10 GB at most) and only again after the space recovers. None of them cleans anything by itself.",
+                        "El aviso solo aparece cuando AllClean está en segundo plano. El de poco espacio llega una vez cuando queda menos del 10% del disco (10 GB como máximo) y solo vuelve después de que el espacio se recupere. Ninguno limpia nada por sí solo."))
             }
             Section {
                 Toggle(tr("Mostrar na barra de menus", "Show in the menu bar", "Mostrar en la barra de menús"),

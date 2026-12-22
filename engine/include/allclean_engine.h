@@ -52,6 +52,11 @@ char *allclean_move_to_trash(const char *request_json);
 char *allclean_empty_from_trash(const char *request_json);
 char *allclean_put_back(const char *request_json);
 
+// What a periodic check should post: a low space alert, once per episode, or a weekly
+// reminder to scan. request_json is a WatchRequest ({"free", "total", "lowSpaceAlerted", "now",
+// "lastScan", "lastReminder"}); returns a WatchVerdict. Never scans or cleans.
+char *allclean_watch(const char *request_json);
+
 // Default "never delete" rules and project folders. lang is a tag like "pt-BR".
 char *allclean_defaults(const char *lang);
 

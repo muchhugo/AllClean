@@ -15,6 +15,7 @@ use crate::model::{AppsRequest, Defaults, LargeFilesRequest, ScanRequest, TrashR
 use crate::model::{DiskMapRequest, DuplicatesRequest, VolumesRequest};
 use crate::receipts::ReceiptRequest;
 use crate::review::ReviewRequest;
+use crate::space_watch::WatchRequest;
 use crate::startup::{SetStartupRequest, StartupRequest};
 use crate::trashes::{EmptyTrashesRequest, TrashesRequest};
 
@@ -240,6 +241,21 @@ pub unsafe extern "C" fn allclean_put_back(request_json: *const c_char) -> *mut 
         let text = unsafe { read(request_json) }?;
         let request: ReceiptRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         Ok(to_c(&crate::put_back(request.receipt)))
+    })
+}
+
+/// What a check from the menu bar should post: a low space alert (once per episode) or a
+/// reminder to scan. `request_json` is a WatchRequest. Returns a WatchVerdict. Only reads
+/// the numbers given: it never scans or cleans.
+///
+/// # Safety
+/// `request_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn allclean_watch(request_json: *const c_char) -> *mut c_char {
+    guarded(|| {
+        let text = unsafe { read(request_json) }?;
+        let request: WatchRequest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(to_c(&crate::space_watch::check(&request)))
     })
 }
 

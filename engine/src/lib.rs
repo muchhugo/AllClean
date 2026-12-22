@@ -29,6 +29,7 @@ pub mod receipts;
 pub mod review;
 pub mod scan_root;
 pub mod scanner;
+pub mod space_watch;
 pub mod sweep;
 pub mod trash_ops;
 pub mod uninstaller;

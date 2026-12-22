@@ -325,6 +325,7 @@ impl Root {
         root.load_trashes(cx);
         root.apply_tray(cx);
         root.schedule_update_checks(cx);
+        root.schedule_watch(cx);
         root
     }
 

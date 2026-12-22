@@ -20,6 +20,7 @@ mod tools;
 mod tray;
 mod ui;
 mod update;
+mod watch;
 
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Entity, Global, SharedString, Subscription,

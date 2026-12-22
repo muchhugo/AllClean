@@ -308,6 +308,15 @@ pub struct Settings {
     /// What the last scan found, so the tray has something to say after a restart.
     #[serde(deserialize_with = "summary_or_none")]
     pub last_scan: Option<ScanSummary>,
+    /// A notification when the disk is getting full. On by default: it only speaks once
+    /// per episode, when little is left (see `allclean_engine::space_watch`).
+    pub low_space_alert: bool,
+    /// The alert for the episode going on was already posted.
+    pub low_space_alerted: bool,
+    /// A reminder to scan, a week after the last scan. Off by default.
+    pub scan_reminder: bool,
+    /// When the last reminder was posted, or the reminder turned on (seconds since 1970).
+    pub last_reminder: Option<u64>,
 }
 
 /// The total a scan left to free, and when that scan ran.
@@ -337,6 +346,10 @@ impl Default for Settings {
             scan_mode: ScanMode::Full,
             custom_scan: ScanGroups::ALL,
             last_scan: None,
+            low_space_alert: true,
+            low_space_alerted: false,
+            scan_reminder: false,
+            last_reminder: None,
         }
     }
 }
