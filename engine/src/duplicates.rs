@@ -133,7 +133,11 @@ impl Finder<'_> {
                 continue;
             }
             let Ok(meta) = entry.metadata() else { continue };
-            if meta.len() < min_size || exclusions.is_excluded(entry.path()) {
+            // A name that isn't valid Unicode can't be named back to the engine to move.
+            if meta.len() < min_size
+                || exclusions.is_excluded(entry.path())
+                || fsutil::utf8_path(entry.path()).is_none()
+            {
                 continue;
             }
             if file_id::hard_link_key(&meta).is_some_and(|key| !seen_links.insert(key)) {
@@ -416,6 +420,27 @@ mod tests {
         assert_eq!(videos.files.iter().filter(|f| f.keep).count(), 1);
         assert_eq!(result.wasted_bytes, 600_000 + 5_000);
         assert!(!result.truncated && !result.cancelled);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_are_not_text_are_left_out() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let s = Sandbox::new("utf8");
+        let data = content(20_000, 5);
+        s.write("home/a/photo.jpg", &data);
+        s.write("home/b/photo.jpg", &data);
+        let odd = s
+            .base
+            .join("home/c")
+            .join(OsStr::from_bytes(b"photo-\xff.jpg"));
+        fs::create_dir_all(odd.parent().unwrap()).unwrap();
+        fs::write(&odd, &data).unwrap();
+        let result = find_duplicates(&s.request(), &mut |_| {});
+        assert_eq!(result.groups.len(), 1);
+        assert_eq!(names(&result.groups[0]), ["photo.jpg", "photo.jpg"]);
+        assert_eq!(result.wasted_bytes, 20_000);
     }
 
     #[test]

@@ -48,6 +48,13 @@ pub fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
 
+/// The path as text, or `None` when its name isn't valid Unicode (possible on Linux and
+/// Windows). Such a path can't make the round trip through the interface: the lossy text
+/// names a file that doesn't exist, so a clean would find it "already gone".
+pub fn utf8_path(p: &Path) -> Option<String> {
+    p.to_str().map(str::to_string)
+}
+
 pub fn file_name(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
