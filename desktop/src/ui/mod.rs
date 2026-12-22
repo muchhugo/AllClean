@@ -27,8 +27,8 @@ use gpui::{
 };
 
 use crate::app::{
-    CATEGORIES, Page, Phase, Root, SettingsTab, category_icon, category_title, group_icon,
-    group_page, startup_title, trash_bins_title,
+    Page, Phase, Root, SettingsTab, category_icon, category_title, group_icon, group_page,
+    shown_categories, startup_title, trash_bins_title,
 };
 use crate::i18n::{self, tr};
 use crate::settings::ScanGroup;
@@ -205,7 +205,7 @@ impl Root {
                 cx,
             ))
             .child(section(tr("Limpeza", "Cleanup", "Limpieza")));
-        for category in CATEGORIES {
+        for category in shown_categories(self.settings.show_privacy) {
             nav = nav.child(self.nav_row(
                 SharedString::from(format!("nav-{category:?}")),
                 Page::Category(category),

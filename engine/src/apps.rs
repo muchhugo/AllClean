@@ -56,18 +56,25 @@ fn matches_id(id: &str, set: &HashSet<String>) -> bool {
 
 impl InstalledApps {
     pub fn load(running: &RunningApps, home: &Path) -> InstalledApps {
-        let mut apps = InstalledApps::default();
+        let mut apps = InstalledApps::running_only(running);
         platform::collect(&mut apps, home);
-
-        apps.running_ids = running
-            .bundle_ids
-            .iter()
-            .map(|s| s.to_lowercase())
-            .collect();
-        apps.running_names = running.names.iter().map(|s| normalize(s)).collect();
         apps.bundle_ids.extend(apps.running_ids.iter().cloned());
         apps.names.extend(apps.running_names.iter().cloned());
         apps
+    }
+
+    /// Only what is open now, without looking for what is installed: enough for
+    /// [`InstalledApps::is_running`], and quick.
+    pub fn running_only(running: &RunningApps) -> InstalledApps {
+        InstalledApps {
+            running_ids: running
+                .bundle_ids
+                .iter()
+                .map(|s| s.to_lowercase())
+                .collect(),
+            running_names: running.names.iter().map(|s| normalize(s)).collect(),
+            ..InstalledApps::default()
+        }
     }
 
     /// `key` is an app name ("Cursor"), a bundle id ("com.todesktop.x") or a command line tool ("bin:ollama").

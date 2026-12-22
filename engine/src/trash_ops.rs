@@ -2,12 +2,14 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::apps::InstalledApps;
 use crate::catalog::{self, Roots};
 use crate::fsutil;
 use crate::git;
 use crate::guard::Guard;
 use crate::model::{TrashRequest, TrashResult, TrashTarget};
 use crate::options::Exclusions;
+use crate::privacy;
 use crate::sweep;
 use crate::volumes;
 
@@ -106,11 +108,32 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
     let roots = roots_for(request);
     let guard = guard_for(request, &roots);
     let swept = catalog::swept_places(&roots);
+    let running = InstalledApps::running_only(&request.running);
+    let remove = |p: &Path| {
+        if request.permanent {
+            delete_for_good(p)
+        } else {
+            to_trash(p)
+        }
+    };
     let mut result = TrashResult::default();
     let mut repos: BTreeSet<PathBuf> = BTreeSet::new();
     for item in &request.items {
         let path = Path::new(&item.path);
         if item.path.is_empty() {
+            continue;
+        }
+        // History, cookies and recent items: only the exact files of that group, and only
+        // while its browser is closed.
+        if item.privacy {
+            let os = privacy::Os::current();
+            let list = match privacy::clean(path, &roots.home, os, &guard, &running, &remove) {
+                privacy::Outcome::Done => &mut result.done,
+                privacy::Outcome::Missing => &mut result.missing,
+                privacy::Outcome::Refused => &mut result.refused,
+                privacy::Outcome::Failed => &mut result.failed,
+            };
+            list.push(item.path.clone());
             continue;
         }
         // A folder cleaned from the inside, like the temporary folder: the folder stays,
@@ -155,12 +178,7 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
             result.refused.push(item.path.clone());
             continue;
         }
-        let removed = if request.permanent {
-            delete_for_good(path).is_ok()
-        } else {
-            to_trash(path).is_ok()
-        };
-        if removed {
+        if remove(path).is_ok() {
             result.done.push(item.path.clone());
         } else if is_missing(path) {
             result.missing.push(item.path.clone());

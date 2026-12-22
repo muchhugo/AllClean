@@ -12,9 +12,10 @@ use crate::fsutil::{self, children, is_real_dir};
 use crate::git;
 use crate::guard::{self, Guard};
 use crate::l10n::Lang;
-use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
+use crate::model::{Category, Item, PrivacyKind, ScanRequest, ScanResult, TagKind};
 use crate::options::Exclusions;
 use crate::orphans;
+use crate::privacy;
 use crate::sweep::{self, Sweep};
 
 const MIN_SIZE: u64 = 1_000_000;
@@ -238,6 +239,10 @@ pub fn scan_cancellable(
     s.scan_system_junk();
     s.phase("Downloads", "Downloads", "Descargas");
     s.scan_downloads();
+    if request.privacy {
+        s.phase("Privacidade", "Privacy", "Privacidad");
+        s.scan_privacy(privacy::Os::current());
+    }
 
     if s.stopped() {
         return ScanResult {
@@ -381,6 +386,14 @@ impl Scanner<'_, '_> {
             .any(|c| c.starts_with(path) || path.starts_with(c))
     }
 
+    /// True when an item already listed holds `path` or sits inside it.
+    fn overlaps_listed(&self, path: &Path) -> bool {
+        self.items.iter().any(|item| {
+            let listed = Path::new(&item.path);
+            listed.starts_with(path) || path.starts_with(listed)
+        })
+    }
+
     fn add(&mut self, target: &Path, name: String, category: Category, opts: Add) {
         if self.stopped() {
             return;
@@ -502,6 +515,75 @@ impl Scanner<'_, '_> {
             app_icon: opts.app.and_then(|a| self.apps.icon_for(a)),
             read_only: opts.read_only,
             note: opts.note.map(str::to_string),
+            privacy: None,
+        });
+    }
+
+    // Privacy
+
+    /// History, cookies and recent items, listed only when the person turned it on. Each is
+    /// shown however small it is and never ticked. While its browser is open it is only
+    /// shown, with a note to close the browser first.
+    fn scan_privacy(&mut self, os: privacy::Os) {
+        for found in privacy::discover(&self.home, os) {
+            self.add_privacy(found);
+        }
+    }
+
+    fn add_privacy(&mut self, found: privacy::Found) {
+        // Checked against what is listed, not what was looked at: a browser's folder looked
+        // at as a leftover but too small to list must not hide its history.
+        if self.stopped()
+            || self.overlaps_listed(&found.path)
+            || self.exclusions.is_excluded(&found.path)
+        {
+            return;
+        }
+        let Some(path) = fsutil::utf8_path(&found.path) else {
+            return;
+        };
+        self.claimed.insert(found.path.clone());
+        let (mut size, mut newest) = (0u64, None);
+        for file in &found.files {
+            let (bytes, changed) = fsutil::measure(file);
+            size += bytes;
+            if changed.is_some_and(|c| newest.is_none_or(|n| c > n)) {
+                newest = changed;
+            }
+        }
+        let open = found.is_open(&self.apps);
+        let lang = self.lang;
+        let tag = if open {
+            self.tr("Aberto", "Open", "Abierto")
+        } else {
+            match found.kind {
+                PrivacyKind::History => self.tr("Histórico", "History", "Historial"),
+                PrivacyKind::Cookies => "Cookies",
+                PrivacyKind::Cache => self.cache_word(),
+                PrivacyKind::RecentItems => self.tr("Recentes", "Recent", "Recientes"),
+            }
+        };
+        let note = if open {
+            found.close_first(lang)
+        } else {
+            found.note(lang).to_string()
+        };
+        self.items.push(Item {
+            path,
+            name: found.name(lang),
+            category: Category::Privacy,
+            size,
+            modified: fsutil::unix_seconds(newest),
+            age_days: fsutil::days_since(newest, self.now),
+            tag: tag.to_string(),
+            tag_kind: TagKind::Info,
+            safe_cache: false,
+            preselect: false,
+            git_repo: None,
+            app_icon: found.running.first().and_then(|a| self.apps.icon_for(a)),
+            read_only: open,
+            note: Some(note),
+            privacy: Some(found.info(lang)),
         });
     }
 

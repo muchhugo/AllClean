@@ -1,12 +1,13 @@
 //! What is drawn over the pages: update banner, toast, the cleanup confirmations,
 //! and a title bar for desktops that leave window frames to the app (GNOME on Wayland).
 
+use allclean_engine::Category;
 use gpui::{
     AnyElement, Context, CursorStyle, FontWeight, IntoElement, MouseButton, ResizeEdge, Role,
     SharedString, Window, deferred, div, prelude::*, px,
 };
 
-use crate::app::{Confirm, Root, file_manager, trash_name};
+use crate::app::{Confirm, Page, Root, file_manager, trash_name};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, radius, space, text_size};
 use crate::ui::icons::Icon;
@@ -171,6 +172,16 @@ impl Root {
             pick("it", "them"),
             pick("restaurarlo", "restaurarlos"),
         );
+        // History and cookies: say first, browser by browser, what goes with them.
+        let losses = if confirm == Confirm::Items && self.page == Page::Category(Category::Privacy)
+        {
+            self.privacy_losses()
+                .into_iter()
+                .map(|loss| loss + " ")
+                .collect::<String>()
+        } else {
+            String::new()
+        };
         // Said again here because removing a copy must never feel like losing the file.
         let one_stays = if confirm == Confirm::Duplicates {
             tr(
@@ -188,19 +199,21 @@ impl Root {
                     &format!("Delete {what} forever?"),
                     &format!("¿Borrar {what} para siempre?"),
                 ),
-                message: tr(
-                    &format!(
-                        "{pt_the} {pt_deleted} agora, sem passar pela Lixeira. Isso não pode ser desfeito."
-                    ),
-                    &format!(
-                        "{en_the} will be deleted now, without going to the {}. This can't be undone.",
-                        trash_name()
-                    ),
-                    &format!(
-                        "{es_the} {es_deleted} ahora, sin pasar por la {}. Esto no se puede deshacer.",
-                        trash_name()
-                    ),
-                ) + &one_stays,
+                message: losses.clone()
+                    + &tr(
+                        &format!(
+                            "{pt_the} {pt_deleted} agora, sem passar pela Lixeira. Isso não pode ser desfeito."
+                        ),
+                        &format!(
+                            "{en_the} will be deleted now, without going to the {}. This can't be undone.",
+                            trash_name()
+                        ),
+                        &format!(
+                            "{es_the} {es_deleted} ahora, sin pasar por la {}. Esto no se puede deshacer.",
+                            trash_name()
+                        ),
+                    )
+                    + &one_stays,
                 action: tr(
                     &format!("Apagar {size} para sempre"),
                     &format!("Delete {size} forever"),
@@ -226,22 +239,24 @@ impl Root {
                 &format!("Move {what} to the {}?", trash_name()),
                 &format!("¿Mover {what} a la {}?", trash_name()),
             ),
-            message: tr(
-                &format!(
-                    "{pt_the} {pt_moved} à Lixeira. Você pode {pt_it} pelo {}.",
-                    file_manager()
-                ),
-                &format!(
-                    "{en_the} will be moved to the {}. You can restore {en_it} from the {}.",
-                    trash_name(),
-                    file_manager()
-                ),
-                &format!(
-                    "{es_the} {es_moved} a la {}. Puedes {es_it} desde el {}.",
-                    trash_name(),
-                    file_manager()
-                ),
-            ) + &freed_later
+            message: losses
+                + &tr(
+                    &format!(
+                        "{pt_the} {pt_moved} à Lixeira. Você pode {pt_it} pelo {}.",
+                        file_manager()
+                    ),
+                    &format!(
+                        "{en_the} will be moved to the {}. You can restore {en_it} from the {}.",
+                        trash_name(),
+                        file_manager()
+                    ),
+                    &format!(
+                        "{es_the} {es_moved} a la {}. Puedes {es_it} desde el {}.",
+                        trash_name(),
+                        file_manager()
+                    ),
+                )
+                + &freed_later
                 + &one_stays,
             action: tr(
                 &format!("Mover {size} à Lixeira"),

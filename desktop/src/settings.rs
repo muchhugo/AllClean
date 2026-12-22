@@ -308,6 +308,8 @@ pub struct Settings {
     /// What the last scan found, so the tray has something to say after a restart.
     #[serde(deserialize_with = "summary_or_none")]
     pub last_scan: Option<ScanSummary>,
+    /// Shows the Privacy category (history, cookies, recent items). Off unless turned on.
+    pub show_privacy: bool,
 }
 
 /// The total a scan left to free, and when that scan ran.
@@ -337,6 +339,7 @@ impl Default for Settings {
             scan_mode: ScanMode::Full,
             custom_scan: ScanGroups::ALL,
             last_scan: None,
+            show_privacy: false,
         }
     }
 }
@@ -543,6 +546,15 @@ mod tests {
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(s.language, Language::System);
         assert_eq!(s.language.lang(), None);
+    }
+
+    #[test]
+    fn the_privacy_cleanup_stays_off_unless_turned_on() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!s.show_privacy);
+        assert!(!Settings::default().show_privacy);
+        let s: Settings = serde_json::from_str(r#"{"showPrivacy": true}"#).unwrap();
+        assert!(s.show_privacy);
     }
 
     #[test]

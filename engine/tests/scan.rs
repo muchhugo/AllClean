@@ -267,6 +267,7 @@ fn dedupe_keeps_the_outer_folder() {
         app_icon: None,
         read_only: false,
         note: None,
+        privacy: None,
     };
     let kept = allclean_engine::scanner::dedupe(vec![
         item("/a/b/c", 1),

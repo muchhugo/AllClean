@@ -46,6 +46,15 @@ pub const CATEGORIES: [Category; 6] = [
     Category::OldFiles,
 ];
 
+/// The categories in the sidebar: the cleanup ones, and Privacy only when it is turned on.
+pub fn shown_categories(show_privacy: bool) -> Vec<Category> {
+    let mut list = CATEGORIES.to_vec();
+    if show_privacy {
+        list.push(Category::Privacy);
+    }
+    list
+}
+
 const TOAST_SECONDS: u64 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// A check that failed (no network, GitHub busy) is tried again sooner.
@@ -484,6 +493,7 @@ impl Root {
                     running: system::running_apps(),
                     home: None,
                     temp_dir: None,
+                    privacy: settings.show_privacy,
                 };
                 scan_cancellable(&request, &mut |m| progress.set(m), &cancel)
             },
@@ -689,6 +699,7 @@ impl Root {
                     git_repo: i.git_repo.clone(),
                     // Worktrees with work not in a commit are only listed when Settings allow it.
                     changes_accepted: !self.settings.skip_dirty_worktrees,
+                    privacy: i.category == Category::Privacy,
                     ..TrashTarget::default()
                 };
                 (target, i.size)
@@ -712,19 +723,26 @@ impl Root {
             .map(|(t, s)| (t.path.clone(), *s))
             .collect();
         let permanent = self.settings.cleanup_mode.is_permanent();
-        let request = TrashRequest {
+        let mut request = TrashRequest {
             items: plan.targets.into_iter().map(|(t, _)| t).collect(),
             rules: self.settings.engine_rules(),
             permanent,
             home: None,
             temp_dir: None,
             volumes: plan.volumes,
+            running: Default::default(),
         };
         let asked = sizes.len();
         self.trashing = true;
         self.run(
             cx,
-            move |_| move_to_trash(&request),
+            move |_| {
+                // A browser opened since the scan keeps its history and cookies.
+                if request.items.iter().any(|t| t.privacy) {
+                    request.running = system::running_apps();
+                }
+                move_to_trash(&request)
+            },
             |_, _, _| {},
             move |this, result, cx| {
                 this.trashing = false;
@@ -915,6 +933,39 @@ impl Root {
         self.settings.skip_running_apps = !self.settings.skip_running_apps;
         self.settings.save();
         cx.notify();
+    }
+
+    /// Shows or hides the Privacy category. Turned off, what it listed leaves every list
+    /// at once; turned on, it fills in with the next scan.
+    pub fn toggle_privacy(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_privacy = !self.settings.show_privacy;
+        self.settings.save();
+        if !self.settings.show_privacy {
+            let paths: HashSet<String> = self
+                .items_in(Category::Privacy)
+                .map(|i| i.path.clone())
+                .collect();
+            self.items.retain(|i| i.category != Category::Privacy);
+            self.selected.retain(|p| !paths.contains(p));
+            if self.page == Page::Category(Category::Privacy) {
+                self.open(Page::Overview, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// What the chosen privacy items take away, one sentence each, for the question before
+    /// they go: which browser signs you out of every site, which history is erased.
+    pub fn privacy_losses(&self) -> Vec<String> {
+        let mut losses: Vec<String> = Vec::new();
+        for item in self.chosen_items(Category::Privacy) {
+            if let Some(info) = &item.privacy
+                && !losses.contains(&info.loss)
+            {
+                losses.push(info.loss.clone());
+            }
+        }
+        losses
     }
 
     // Cleanup mode
@@ -1477,6 +1528,7 @@ pub fn category_title(category: Category) -> String {
         Category::Orphans => tr("Apps removidos", "Removed apps", "Apps eliminadas"),
         Category::Developer => tr("Desenvolvimento", "Developer", "Desarrollo"),
         Category::OldFiles => tr("Arquivos antigos", "Old files", "Archivos antiguos"),
+        Category::Privacy => tr("Privacidade", "Privacy", "Privacidad"),
     }
 }
 
@@ -1512,6 +1564,11 @@ pub fn category_subtitle(category: Category) -> String {
             "Installers and big forgotten files in Downloads.",
             "Instaladores y archivos grandes olvidados en Descargas.",
         ),
+        Category::Privacy => tr(
+            "Histórico, cookies e itens recentes. Nada vem marcado, e senhas e favoritos sempre ficam.",
+            "History, cookies and recent items. Nothing comes ticked, and passwords and bookmarks always stay.",
+            "Historial, cookies y elementos recientes. Nada viene marcado, y las contraseñas y los marcadores siempre se quedan.",
+        ),
     }
 }
 
@@ -1542,12 +1599,22 @@ pub fn category_icon(category: Category) -> crate::ui::icons::Icon {
         Category::Orphans => Icon::AppDashed,
         Category::Developer => Icon::Hammer,
         Category::OldFiles => Icon::History,
+        Category::Privacy => Icon::EyeOff,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_shows_in_the_sidebar_only_when_turned_on() {
+        assert!(!shown_categories(false).contains(&Category::Privacy));
+        assert_eq!(shown_categories(false), CATEGORIES.to_vec());
+        assert_eq!(shown_categories(true).last(), Some(&Category::Privacy));
+        // Never part of the overview's chart or the scan animation, which count space.
+        assert!(!CATEGORIES.contains(&Category::Privacy));
+    }
 
     #[test]
     fn clean_message_counts_what_stayed() {

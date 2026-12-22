@@ -124,6 +124,11 @@ impl Root {
             .flex_col()
             .gap(px(space::M))
             .child(self.cleanup_mode_section(theme, cx))
+            .child(
+                div()
+                    .pt(px(space::M))
+                    .child(self.privacy_section(theme, cx)),
+            )
             .child(div().pt(px(space::M)).child(kit::section_label(
                 tr("Aparência", "Appearance", "Apariencia"),
                 theme,
@@ -236,6 +241,32 @@ impl Root {
             ))
             .child(rows)
             .child(kit::footnote(note, theme))
+    }
+
+    /// The switch for the Privacy category, off unless turned on, with what it removes.
+    fn privacy_section(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = tr(
+            "Mostrar limpeza de privacidade",
+            "Show privacy cleanup",
+            "Mostrar limpieza de privacidad",
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(kit::section_label(
+                tr("Privacidade", "Privacy", "Privacidad"),
+                theme,
+            ))
+            .child(
+                kit::panel(theme).p(px(space::L)).child(
+                    setting_row(label.clone(), theme).child(
+                        kit::switch("show-privacy", self.settings.show_privacy, label, theme)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_privacy(cx))),
+                    ),
+                ),
+            )
+            .child(kit::footnote(privacy_note(), theme))
     }
 
     /// Trash or delete forever. Choosing "forever" asks first, in `set_cleanup_mode`.
@@ -529,6 +560,15 @@ impl Root {
 }
 
 /// "Start with Windows" on Windows, "Start with the computer" elsewhere.
+/// What turning on the privacy cleanup means, said before it is on.
+pub(super) fn privacy_note() -> String {
+    tr(
+        "Mostra uma categoria com o histórico e os cookies dos navegadores e as listas de itens recentes. Limpar os cookies tira você de todos os sites naquele navegador. Nada vem marcado, só dá para limpar com o navegador fechado, e senhas salvas, favoritos, extensões e preenchimento automático nunca saem. No Firefox, o histórico fica junto com os favoritos, então ele só pode ser apagado pelo próprio Firefox.",
+        "Shows a category with the browsers' history and cookies and the lists of recent items. Clearing cookies signs you out of every site in that browser. Nothing comes ticked, a browser must be closed to be cleaned, and saved passwords, bookmarks, extensions and autofill never go. Firefox keeps its history together with the bookmarks, so only Firefox itself can clear it.",
+        "Muestra una categoría con el historial y las cookies de los navegadores y las listas de elementos recientes. Borrar las cookies cierra tu sesión en todos los sitios de ese navegador. Nada viene marcado, el navegador tiene que estar cerrado para limpiarlo, y las contraseñas guardadas, los marcadores, las extensiones y el autocompletado nunca se borran. Firefox guarda su historial junto con los marcadores, así que solo Firefox puede borrarlo.",
+    )
+}
+
 pub(super) fn start_with_computer_label() -> String {
     if cfg!(windows) {
         tr(

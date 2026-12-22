@@ -10,6 +10,7 @@ pub enum Icon {
     ChevronRight,
     Copy,
     Disc,
+    EyeOff,
     File,
     FileLarge,
     FileText,
@@ -47,7 +48,7 @@ pub enum Icon {
 }
 
 #[cfg(test)]
-pub const ALL: [Icon; 42] = [
+pub const ALL: [Icon; 43] = [
     Icon::Alert,
     Icon::AppDashed,
     Icon::Archive,
@@ -56,6 +57,7 @@ pub const ALL: [Icon; 42] = [
     Icon::ChevronRight,
     Icon::Copy,
     Icon::Disc,
+    Icon::EyeOff,
     Icon::File,
     Icon::FileLarge,
     Icon::FileText,
@@ -103,6 +105,7 @@ impl Icon {
             Icon::ChevronRight => "icons/chevron-right.svg",
             Icon::Copy => "icons/copy.svg",
             Icon::Disc => "icons/disc.svg",
+            Icon::EyeOff => "icons/eye-off.svg",
             Icon::File => "icons/file.svg",
             Icon::FileLarge => "icons/file-large.svg",
             Icon::FileText => "icons/file-text.svg",
