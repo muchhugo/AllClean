@@ -301,6 +301,26 @@ final class AppModel: ObservableObject {
                               names: open.compactMap { $0.localizedName })
     }
 
+    /// Reads Full Disk Access again, off the main thread: at launch, each time AllClean comes back
+    /// to the front (the person may have just allowed it in System Settings) and on the tour.
+    func refreshFullDiskAccess() {
+        Task.detached(priority: .utility) {
+            let granted = Engine.hasFullDiskAccess()
+            await MainActor.run { AppModel.shared.adoptFullDiskAccess(granted) }
+        }
+    }
+
+    private func adoptFullDiskAccess(_ granted: Bool) {
+        guard granted != hasFullDiskAccess else { return }
+        hasFullDiskAccess = granted
+        // Results from before the access was allowed miss what it opens up.
+        if granted && lastScan != nil && !isBusy {
+            toast = tr("Acesso Total ao Disco liberado. Analise de novo para ver o que faltava.",
+                       "Full Disk Access is on. Scan again to see what was missing.",
+                       "Acceso total al disco activado. Analiza de nuevo para ver lo que faltaba.")
+        }
+    }
+
     func openFullDiskAccessSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
             NSWorkspace.shared.open(url)
