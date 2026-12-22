@@ -160,6 +160,63 @@ impl Root {
                 theme,
             ))
             .child(div().pt(px(space::M)).child(self.system_section(theme, cx)))
+            .child(div().pt(px(space::M)).child(self.alerts_section(theme, cx)))
+    }
+
+    /// The low space alert and the weekly reminder. Neither ever cleans by itself.
+    fn alerts_section(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let low_space = tr(
+            "Avisar quando o disco tiver pouco espaço",
+            "Tell me when the disk is low on space",
+            "Avisarme cuando el disco tenga poco espacio",
+        );
+        let reminder = tr(
+            "Lembrar de analisar uma vez por semana",
+            "Remind me to scan once a week",
+            "Recordarme analizar una vez por semana",
+        );
+        let rows = kit::panel(theme)
+            .p(px(space::L))
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(
+                setting_row(low_space.clone(), theme).child(
+                    kit::switch(
+                        "low-space-alert",
+                        self.settings.low_space_alert,
+                        low_space,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_low_space_alert(cx))),
+                ),
+            )
+            .child(kit::divider(theme))
+            .child(
+                setting_row(reminder.clone(), theme).child(
+                    kit::switch(
+                        "scan-reminder",
+                        self.settings.scan_reminder,
+                        reminder,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_scan_reminder(cx))),
+                ),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::M))
+            .child(kit::section_label(tr("Avisos", "Alerts", "Avisos"), theme))
+            .child(rows)
+            .child(kit::footnote(
+                tr(
+                    "O aviso vem uma vez quando sobra menos de 10% do disco (no máximo 10 GB) e só volta depois que o espaço se recupera. Nenhum dos dois limpa nada sozinho.",
+                    "The alert comes once when less than 10% of the disk is free (10 GB at most) and only again after the space recovers. Neither one cleans anything by itself.",
+                    "El aviso llega una vez cuando queda menos del 10% del disco (10 GB como máximo) y solo vuelve después de que el espacio se recupere. Ninguno de los dos limpia nada por sí solo.",
+                ),
+                theme,
+            ))
     }
 
     /// Starting with the computer and the tray icon, which go together: a start with the
@@ -226,9 +283,9 @@ impl Root {
             )
         } else {
             tr(
-                "Ao iniciar com o computador, o AllClean fica só na bandeja até você abrir. O ícone mostra quanto dá para liberar.",
-                "When it starts with the computer, AllClean waits in the tray until you open it. The icon shows how much you can free.",
-                "Al iniciar con el equipo, AllClean espera en la bandeja hasta que lo abras. El icono muestra cuánto puedes liberar.",
+                "Ao iniciar com o computador, o AllClean fica só na bandeja até você abrir. O ícone mostra quanto dá para limpar.",
+                "When it starts with the computer, AllClean waits in the tray until you open it. The icon shows how much there is to clean up.",
+                "Al iniciar con el equipo, AllClean espera en la bandeja hasta que lo abras. El icono muestra cuánto hay para limpiar.",
             )
         };
         div()

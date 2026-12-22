@@ -20,6 +20,7 @@ mod tools;
 mod tray;
 mod ui;
 mod update;
+mod watch;
 
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Entity, Global, SharedString, Subscription,
@@ -51,6 +52,11 @@ pub const BACKGROUND_FLAG: &str = "--background";
 const LAUNCH_POLL: Duration = Duration::from_millis(250);
 
 fn main() {
+    // Started by the system as administrator for a clean: do only that, before anything
+    // else of the app (no window, no log, no single-instance check).
+    if let Some(code) = allclean_engine::elevated::helper_from_args(std::env::args_os()) {
+        std::process::exit(code);
+    }
     log::init();
     let background = std::env::args().skip(1).any(|arg| arg == BACKGROUND_FLAG);
     let (claim, launches) = match instance::claim(!background) {
@@ -165,6 +171,11 @@ pub fn show_window(cx: &mut App) {
             let appearance = watched.read(cx).settings.appearance;
             Theme::refresh(appearance, window, cx);
             window.refresh();
+        });
+        // The first close with the tray icon on says once that AllClean stays there.
+        let asked = root.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            asked.update(cx, |root, cx| root.window_may_close(window, cx))
         });
         let main = cx.global_mut::<Main>();
         main.window = Some(window.window_handle());

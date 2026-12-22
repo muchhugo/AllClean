@@ -19,11 +19,26 @@ struct SettingsView: View {
             UpdateSettings()
                 .tabItem { Label(tr("Atualizações", "Updates", "Actualizaciones"), systemImage: "arrow.down.circle") }
                 .tag(Tab.updates)
-            AboutView()
+            AboutSettings()
                 .tabItem { Label(tr("Sobre", "About", "Acerca de"), systemImage: "info.circle") }
                 .tag(Tab.about)
         }
         .frame(width: 640, height: 560)
+    }
+}
+
+/// The About tab: the app's card, and the first-launch tour again, over the main window.
+private struct AboutSettings: View {
+    var body: some View {
+        VStack(spacing: Space.l) {
+            AboutView()
+            Button(tr("Ver o tour de novo", "Show the tour again", "Ver el recorrido otra vez")) {
+                SettingsStore.shared.onboardingDone = false
+                MainWindow.show()
+            }
+            .secondaryButton()
+        }
+        .padding(.bottom, Space.xl)
     }
 }
 
@@ -157,18 +172,26 @@ struct GeneralSettings: View {
                           "Notify me when a scan or cleanup finishes",
                           "Avisarme cuando termine un análisis o una limpieza"),
                        isOn: $settings.notifyWhenDone)
+                Toggle(tr("Avisar quando o disco tiver pouco espaço",
+                          "Tell me when the disk is low on space",
+                          "Avisarme cuando el disco tenga poco espacio"),
+                       isOn: $settings.lowSpaceAlert)
+                Toggle(tr("Lembrar de analisar uma vez por semana",
+                          "Remind me to scan once a week",
+                          "Recordarme analizar una vez por semana"),
+                       isOn: $settings.scanReminder)
             } header: {
                 Text(tr("Avisos", "Notifications", "Avisos"))
             } footer: {
-                Text(tr("O aviso aparece só quando o AllClean está em segundo plano.",
-                        "The notification only shows when AllClean is in the background.",
-                        "El aviso solo aparece cuando AllClean está en segundo plano."))
+                Text(tr("O aviso aparece só quando o AllClean está em segundo plano. O de pouco espaço vem uma vez quando sobra menos de 10% do disco (no máximo 10 GB) e só volta depois que o espaço se recupera. Nenhum deles limpa nada sozinho.",
+                        "The notification only shows when AllClean is in the background. The low space one comes once when less than 10% of the disk is free (10 GB at most) and only again after the space recovers. None of them cleans anything by itself.",
+                        "El aviso solo aparece cuando AllClean está en segundo plano. El de poco espacio llega una vez cuando queda menos del 10% del disco (10 GB como máximo) y solo vuelve después de que el espacio se recupere. Ninguno limpia nada por sí solo."))
             }
             Section {
                 Toggle(tr("Mostrar na barra de menus", "Show in the menu bar", "Mostrar en la barra de menús"),
                        isOn: $settings.showMenuBar)
-                Toggle(tr("Mostrar o total no ícone do Dock", "Show the total on the Dock icon",
-                          "Mostrar el total en el icono del Dock"),
+                Toggle(tr("Mostrar o tamanho da limpeza no ícone do Dock", "Show the cleanup size on the Dock icon",
+                          "Mostrar el tamaño de la limpieza en el icono del Dock"),
                        isOn: $settings.showDockBadge)
                 Toggle(tr("Mostrar no notch", "Show in the notch", "Mostrar en el notch"), isOn: $settings.showInNotch)
                     .disabled(!NotchController.anyScreenHasNotch)
@@ -338,52 +361,5 @@ struct ProtectionPage: View {
             ProtectionSettings()
         }
         .navigationTitle(tr("Nunca apagar", "Never delete", "Nunca borrar"))
-    }
-}
-
-/// The settings as a page of the main window, so they're one click away in the sidebar. The
-/// Settings window (⌘,) shows the same sections.
-struct SettingsPage: View {
-    enum Part: Hashable { case general, updates, about }
-
-    @State private var part = Part.general
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PageHeader(symbol: "gearshape", title: tr("Ajustes", "Settings", "Ajustes"),
-                       detail: tr("Para onde vai o que você limpa, início com o Mac, tema, idioma, avisos e atualizações.",
-                                  "Where cleaned files go, opening at login, theme, language, notifications and updates.",
-                                  "A dónde va lo que limpias, inicio con el Mac, tema, idioma, avisos y actualizaciones.")) {
-                Picker(tr("Seção", "Section", "Sección"), selection: $part) {
-                    Text(tr("Geral", "General", "General")).tag(Part.general)
-                    Text(tr("Atualizações", "Updates", "Actualizaciones")).tag(Part.updates)
-                    Text(tr("Sobre", "About", "Acerca de")).tag(Part.about)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 420)
-            }
-            Divider()
-            switch part {
-            case .general:
-                GeneralSettings()
-            case .updates:
-                UpdateSettings()
-            case .about:
-                ScrollView {
-                    VStack(spacing: Space.l) {
-                        AboutView()
-                        Button(tr("Ver o tour de novo", "Show the tour again", "Ver el recorrido otra vez")) {
-                            SettingsStore.shared.onboardingDone = false
-                        }
-                        .secondaryButton()
-                    }
-                    .frame(maxWidth: 480)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.xl)
-                }
-            }
-        }
-        .navigationTitle(tr("Ajustes", "Settings", "Ajustes"))
     }
 }

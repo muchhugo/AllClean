@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use allclean_engine::{
-    Category, Item, ScanRequest, TrashRequest, TrashTarget, Volume, move_to_trash, scan_cancellable,
+    Category, Item, ScanRequest, TrashRequest, TrashResult, TrashTarget, Volume, move_to_trash,
+    scan_cancellable,
 };
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, ScrollHandle, Subscription,
@@ -26,13 +27,17 @@ use crate::settings::{
 };
 use crate::system;
 use crate::theme::Theme;
+use crate::tools::admin_clean;
 use crate::tools::branches::{self, Branches};
 use crate::tools::deep_scan::DeepScan;
 use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
+use crate::tools::failures::{self, Failure};
 use crate::tools::large_files::LargeFiles;
+use crate::tools::receipt::CleanupReceipt;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
+use crate::tools::uninstaller::Uninstaller;
 use crate::tray::{self, Tray};
 use crate::ui::chart::Slice;
 use crate::update::{self, Outcome, Release};
@@ -55,7 +60,6 @@ pub fn shown_categories(show_privacy: bool) -> Vec<Category> {
     list
 }
 
-const TOAST_SECONDS: u64 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// A check that failed (no network, GitHub busy) is tried again sooner.
 const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
@@ -72,6 +76,7 @@ pub enum Page {
     Duplicates,
     Trashes,
     Startup,
+    Uninstaller,
     Branches,
     Settings,
 }
@@ -109,6 +114,14 @@ pub enum Confirm {
     Worktrees,
     DeleteBranches,
     PermanentMode,
+    /// Removing the program open in the uninstaller.
+    Uninstall,
+    /// The leftovers chosen in the uninstaller.
+    Leftovers,
+    /// Everything ticked in every cleanup category, from the overview.
+    AllChosen,
+    /// Shown once, the first time the window closes while the tray icon keeps AllClean running.
+    TrayNotice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -125,15 +138,19 @@ pub enum Phase {
 pub struct CleanPlan {
     pub targets: Vec<(TrashTarget, u64)>,
     pub volumes: Vec<String>,
+    /// System places only an administrator can clean, with their size: they go for good,
+    /// after one password prompt.
+    pub admin: Vec<(String, u64)>,
 }
 
 impl CleanPlan {
     pub fn count(&self) -> usize {
-        self.targets.len()
+        self.targets.len() + self.admin.len()
     }
 
     pub fn size(&self) -> u64 {
-        self.targets.iter().map(|(_, size)| size).sum()
+        let admin = self.admin.iter().map(|(_, size)| size);
+        self.targets.iter().map(|(_, size)| size).chain(admin).sum()
     }
 }
 
@@ -178,6 +195,7 @@ pub struct Root {
     pub dupes: Duplicates,
     pub trashes: Trashes,
     pub startup: Startup,
+    pub uninstaller: Uninstaller,
     pub branches: Branches,
     /// The groups a full or custom scan runs after the quick results show.
     pub deep: DeepScan,
@@ -198,6 +216,15 @@ pub struct Root {
 
     pub toast: Option<String>,
     toast_id: u64,
+    /// What the cleanup behind the toast moved to the Trash, while its buttons can still
+    /// empty it from the Trash or put it back.
+    pub toast_receipt: Option<CleanupReceipt>,
+    /// The toast offers "See details", the list of what the last cleanup left.
+    pub toast_details: bool,
+    /// What the last cleanup left where it was, and why.
+    pub failures: Vec<Failure>,
+    /// The list of `failures` is open.
+    pub showing_failures: bool,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
     /// This desktop can show a tray icon at all.
@@ -296,6 +323,7 @@ impl Root {
             dupes: Duplicates::default(),
             trashes: Trashes::default(),
             startup: Startup::default(),
+            uninstaller: Uninstaller::default(),
             branches: Branches::default(),
             deep: DeepScan::default(),
             volumes: Vec::new(),
@@ -309,6 +337,10 @@ impl Root {
             starts_with_computer: autostart::is_enabled(),
             toast: None,
             toast_id: 0,
+            toast_receipt: None,
+            toast_details: false,
+            failures: Vec::new(),
+            showing_failures: false,
             disk: None,
             tray: None,
             tray_supported: tray::available(),
@@ -327,6 +359,7 @@ impl Root {
         root.load_trashes(cx);
         root.apply_tray(cx);
         root.schedule_update_checks(cx);
+        root.schedule_watch(cx);
         root
     }
 
@@ -336,13 +369,23 @@ impl Root {
         self.items.iter().filter(move |i| i.category == category)
     }
 
-    /// The selected items of a category that may be cleaned. Read-only ones are only shown.
+    /// The selected items of a category that may be cleaned. Read-only ones are only shown,
+    /// unless a clean as administrator can take them.
     fn chosen_items(&self, category: Category) -> impl Iterator<Item = &Item> {
         self.items_in(category)
-            .filter(|i| !i.read_only && self.selected.contains(&i.path))
+            .filter(|i| admin_clean::can_be_chosen(i) && self.selected.contains(&i.path))
     }
 
     /// What cleaning the category can take. Read-only items are only shown.
+    /// How many items the cleanup categories hold. Privacy items are left out, as in the
+    /// space figures.
+    pub fn cleanup_item_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| CATEGORIES.contains(&i.category))
+            .count()
+    }
+
     pub fn total_in(&self, category: Category) -> u64 {
         crate::tools::freeable::cleanable_size(self.items_in(category))
     }
@@ -367,6 +410,12 @@ impl Root {
             })
             .cloned()
             .collect()
+    }
+
+    /// Everything ticked in the cleanup categories, by category, for the overview's
+    /// "review and clean" and its question.
+    pub fn chosen_by_category(&self) -> Vec<(Category, usize, u64)> {
+        crate::tools::freeable::chosen_by_category(&self.items, &self.selected)
     }
 
     pub fn chosen_in(&self, category: Category) -> (usize, u64) {
@@ -446,6 +495,7 @@ impl Root {
             }
             Page::Trashes => self.load_trashes(cx),
             Page::Startup => self.load_startup(cx),
+            Page::Uninstaller => self.load_programs(cx),
             Page::Branches => self.load_branches(cx),
             _ => {}
         }
@@ -620,6 +670,9 @@ impl Root {
     pub fn ask_confirm(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let count = match confirm {
             Confirm::PermanentMode => 1,
+            Confirm::Uninstall => {
+                usize::from(self.uninstaller.open.is_some() && !self.uninstaller.busy())
+            }
             Confirm::EmptyTrashes => self.trashes.chosen_total().0,
             Confirm::DeleteBranches => self.branches.chosen_branches().count(),
             _ => self.clean_plan(confirm).count(),
@@ -635,7 +688,10 @@ impl Root {
     /// Tab and Shift+Tab. With a question on screen they only move between its two
     /// buttons, so the keyboard never reaches the page behind it.
     pub fn move_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm.is_some() {
+        if self.showing_failures {
+            // The list has one button: the keyboard stays on it.
+            window.focus(&self.dialog_focus, cx);
+        } else if self.confirm.is_some() {
             let next = if self.dialog_focus.is_focused(window) {
                 &self.dialog_accept
             } else {
@@ -663,13 +719,17 @@ impl Root {
         window.focus(&self.focus, cx);
         match confirm {
             Confirm::PermanentMode => self.save_cleanup_mode(CleanupMode::Permanent, cx),
+            Confirm::TrayNotice => window.remove_window(),
             Confirm::EmptyTrashes => self.empty_chosen_trashes(cx),
             Confirm::DeleteBranches => self.delete_chosen_branches(cx),
+            Confirm::Uninstall => self.uninstall_open(cx),
             Confirm::Items
+            | Confirm::AllChosen
             | Confirm::LargeFiles
             | Confirm::DiskMap
             | Confirm::Duplicates
-            | Confirm::Worktrees => self.clean(confirm, cx),
+            | Confirm::Worktrees
+            | Confirm::Leftovers => self.clean(confirm, cx),
         }
     }
 
@@ -680,19 +740,37 @@ impl Root {
                 Page::Category(category) => self.category_plan(category),
                 _ => CleanPlan::default(),
             },
+            // The cleanup categories only: Privacy is cleaned from its own page, where the
+            // question says what each browser loses.
+            Confirm::AllChosen => self.items_plan(self.items.iter().filter(|i| {
+                CATEGORIES.contains(&i.category)
+                    && admin_clean::can_be_chosen(i)
+                    && self.selected.contains(&i.path)
+            })),
             Confirm::LargeFiles => self.large.plan(),
             Confirm::DiskMap => self.disk_map.plan(),
             Confirm::Duplicates => self.dupes.plan(),
             Confirm::Worktrees => self.branches.plan(),
-            Confirm::EmptyTrashes | Confirm::DeleteBranches | Confirm::PermanentMode => {
-                CleanPlan::default()
-            }
+            Confirm::Leftovers => self.uninstaller.plan(),
+            Confirm::EmptyTrashes
+            | Confirm::DeleteBranches
+            | Confirm::PermanentMode
+            | Confirm::Uninstall
+            | Confirm::TrayNotice => CleanPlan::default(),
         }
     }
 
     fn category_plan(&self, category: Category) -> CleanPlan {
-        let targets = self
-            .chosen_items(category)
+        self.items_plan(self.chosen_items(category))
+    }
+
+    /// What cleaning `items` would remove, each as a target with its size. Items only an
+    /// administrator can clean go apart, under `admin`.
+    fn items_plan<'a>(&self, items: impl Iterator<Item = &'a Item>) -> CleanPlan {
+        let (admin, own): (Vec<&Item>, Vec<&Item>) =
+            items.partition(|i| admin_clean::needs_password(i));
+        let targets = own
+            .into_iter()
             .map(|i| {
                 let target = TrashTarget {
                     path: i.path.clone(),
@@ -708,12 +786,17 @@ impl Root {
         CleanPlan {
             targets,
             volumes: Vec::new(),
+            admin: admin
+                .into_iter()
+                .map(|i| (i.path.clone(), i.size))
+                .collect(),
         }
     }
 
     fn clean(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
         let plan = self.clean_plan(confirm);
-        if plan.targets.is_empty() {
+        // Only system items that need the password is still a clean.
+        if plan.count() == 0 {
             cx.notify();
             return;
         }
@@ -721,11 +804,14 @@ impl Root {
             .targets
             .iter()
             .map(|(t, s)| (t.path.clone(), *s))
+            .chain(plan.admin.iter().cloned())
             .collect();
         let permanent = self.settings.cleanup_mode.is_permanent();
+        let admin: Vec<String> = plan.admin.into_iter().map(|(path, _)| path).collect();
+        let rules = self.settings.engine_rules();
         let mut request = TrashRequest {
             items: plan.targets.into_iter().map(|(t, _)| t).collect(),
-            rules: self.settings.engine_rules(),
+            rules: rules.clone(),
             permanent,
             home: None,
             temp_dir: None,
@@ -737,19 +823,33 @@ impl Root {
         self.run(
             cx,
             move |_| {
+                // The password first: if the person closes the prompt, nothing is cleaned.
+                let admin_run = admin_clean::run(&admin, &rules);
+                if admin_run.was_cancelled() {
+                    return (admin_run, admin, None);
+                }
                 // A browser opened since the scan keeps its history and cookies.
                 if request.items.iter().any(|t| t.privacy) {
                     request.running = system::running_apps();
                 }
-                move_to_trash(&request)
+                let trashed = (!request.items.is_empty()).then(|| move_to_trash(&request));
+                (admin_run, admin, trashed)
             },
             |_, _, _| {},
             move |this, result, cx| {
                 this.trashing = false;
-                let Some(result) = result else {
+                let Some((admin_run, admin, trashed)) = result else {
                     this.show_toast(clean_message(0, asked, permanent, 0, 0), cx);
                     return;
                 };
+                if admin_run.was_cancelled() {
+                    this.show_toast(admin_clean::cancelled_message(), cx);
+                    return;
+                }
+                // Only this part can be emptied from the Trash or put back: the rest went for good.
+                let trashed_bytes = trashed.as_ref().map_or(0, |t| t.freed_bytes(&sizes));
+                let mut result = trashed.unwrap_or_default();
+                admin_clean::merge(&mut result, &admin_run, &admin);
                 // Files in use or changed since the scan inside a swept folder (like Temp)
                 // stay, so they don't count.
                 let freed = result.freed_bytes(&sizes);
@@ -763,15 +863,19 @@ impl Root {
                         result.missing.len(),
                     )
                 } else {
-                    clean_message(
-                        freed,
-                        not_moved,
+                    admin_clean::clean_toast(
+                        admin_clean::Totals {
+                            freed,
+                            left: not_moved,
+                            done: done.len(),
+                            missing: result.missing.len(),
+                        },
                         permanent,
-                        done.len(),
-                        result.missing.len(),
+                        &admin_run,
+                        admin.len() == asked,
                     )
                 };
-                this.show_toast(message, cx);
+                this.show_cleanup_toast(message, &result, trashed_bytes, cx);
                 if confirm == Confirm::Worktrees {
                     // A branch that was checked out there may be free to delete now.
                     this.load_branches(cx);
@@ -794,6 +898,7 @@ impl Root {
         self.disk_map.forget(done);
         self.dupes.forget(done);
         self.branches.forget(done);
+        self.uninstaller.forget(done);
     }
 
     // Scan mode
@@ -1107,6 +1212,21 @@ impl Root {
         self.tray.is_some()
     }
 
+    /// Asked by the window before it closes. With the tray icon on, the first close says once
+    /// that AllClean keeps running there, and the window closes from that notice. Every
+    /// other close goes ahead.
+    pub fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.tray_running() || !self.settings.take_tray_notice() {
+            return true;
+        }
+        self.settings.save();
+        self.showing_failures = false;
+        self.confirm = Some(Confirm::TrayNotice);
+        window.focus(&self.dialog_accept, cx);
+        cx.notify();
+        false
+    }
+
     pub fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {
         self.settings.check_for_updates = !self.settings.check_for_updates;
         self.settings.save();
@@ -1232,9 +1352,9 @@ impl Root {
         .detach();
     }
 
-    /// The same total as the overview, scan groups included, or the last one saved.
+    /// What cleaning would take now, without the scan groups, or the last one saved.
     fn tray_summary(&self) -> Option<String> {
-        let current = (!self.never_scanned()).then(|| self.freeable().total());
+        let current = (!self.never_scanned()).then(|| self.freeable().tray());
         tray::summary(current, self.settings.last_scan)
     }
 
@@ -1260,7 +1380,7 @@ impl Root {
             return;
         };
         let summary = ScanSummary {
-            total: self.freeable().total(),
+            total: self.freeable().tray(),
             scanned_at: scanned
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -1276,23 +1396,73 @@ impl Root {
     }
 
     pub fn show_toast(&mut self, message: String, cx: &mut Context<Self>) {
+        self.put_toast(message, false, None, cx);
+    }
+
+    /// The toast after a cleanup. When something stayed, it offers "See details", which
+    /// lists each item that stayed and why. When things went to the Trash, it offers to
+    /// empty from the Trash just those, or to put them back; `trashed_bytes` is the space
+    /// they take.
+    fn show_cleanup_toast(
+        &mut self,
+        message: String,
+        result: &TrashResult,
+        trashed_bytes: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.failures = failures::of(result);
+        let details = !self.failures.is_empty();
+        let receipt = result.receipt.clone().map(|receipt| CleanupReceipt {
+            receipt,
+            bytes: trashed_bytes,
+        });
+        self.put_toast(message, details, receipt, cx);
+    }
+
+    fn put_toast(
+        &mut self,
+        message: String,
+        details: bool,
+        receipt: Option<CleanupReceipt>,
+        cx: &mut Context<Self>,
+    ) {
         self.toast_id += 1;
         let id = self.toast_id;
+        let buttons = usize::from(details) + if receipt.is_some() { 2 } else { 0 };
+        let time = failures::toast_time(&message, buttons);
         self.toast = Some(message);
+        self.toast_details = details;
+        self.toast_receipt = receipt;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(TOAST_SECONDS))
-                .await;
+            cx.background_executor().timer(time).await;
             this.update(cx, |this, cx| {
                 if this.toast_id == id {
                     this.toast = None;
+                    this.toast_details = false;
+                    this.toast_receipt = None;
                     cx.notify();
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Opens the list of what the last cleanup left, from the toast's button.
+    pub fn open_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toast = None;
+        self.toast_details = false;
+        self.toast_receipt = None;
+        self.showing_failures = true;
+        window.focus(&self.dialog_focus, cx);
+        cx.notify();
+    }
+
+    pub fn close_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.showing_failures = false;
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// Runs `work` on its own thread. `progress` gets the latest line now and then;
@@ -1492,6 +1662,10 @@ pub fn trash_bins_title() -> String {
 }
 
 /// What Windows and Linux desktops call the programs that open at sign-in.
+pub fn uninstaller_title() -> String {
+    tr("Desinstalar apps", "Uninstall apps", "Desinstalar apps")
+}
+
 pub fn startup_title() -> String {
     tr(
         "Aplicativos de inicialização",

@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use allclean_engine::{
-    Category, PrivacyKind, RunningApps, ScanRequest, TrashRequest, TrashTarget, move_to_trash, scan,
+    Category, FailReason, PrivacyKind, RunningApps, ScanRequest, TrashRequest, TrashResult,
+    TrashTarget, move_to_trash, scan,
 };
 
 /// Chrome's folder on this system, from the home folder.
@@ -74,8 +75,13 @@ impl Sandbox {
         scan(&request, &mut |_| {}).items
     }
 
-    /// Deletes for good, so no test touches the real Trash.
+    /// What went, from [`Sandbox::cleanup`].
     fn clean(&self, paths: &[PathBuf], privacy: bool, running: RunningApps) -> Vec<String> {
+        self.cleanup(paths, privacy, running).done
+    }
+
+    /// Deletes for good, so no test touches the real Trash.
+    fn cleanup(&self, paths: &[PathBuf], privacy: bool, running: RunningApps) -> TrashResult {
         let request = TrashRequest {
             items: paths
                 .iter()
@@ -91,7 +97,7 @@ impl Sandbox {
             running,
             ..TrashRequest::default()
         };
-        move_to_trash(&request).done
+        move_to_trash(&request)
     }
 }
 
@@ -156,11 +162,13 @@ fn an_open_browser_is_only_shown() {
         .expect("history listed");
     assert!(history.read_only && !history.preselect);
     assert!(history.note.as_deref().unwrap_or("").contains("Close"));
-    assert!(
-        s.clean(&[s.profile.join("History")], true, chrome_open())
-            .is_empty()
-    );
-    assert!(s.profile.join("History").exists());
+    let history = s.profile.join("History");
+    let result = s.cleanup(std::slice::from_ref(&history), true, chrome_open());
+    assert!(result.done.is_empty());
+    let key = history.to_string_lossy().into_owned();
+    assert_eq!(result.refused, vec![key.clone()]);
+    assert_eq!(result.reasons.get(&key), Some(&FailReason::InUse));
+    assert!(history.exists());
 }
 
 #[test]
@@ -185,10 +193,10 @@ fn passwords_and_bookmarks_are_refused_even_when_asked() {
     let s = Sandbox::new("asked");
     let kept = [s.profile.join("Login Data"), s.profile.join("Bookmarks")];
     for privacy in [true, false] {
-        assert!(
-            s.clean(&kept, privacy, RunningApps::default()).is_empty(),
-            "privacy: {privacy}"
-        );
+        let result = s.cleanup(&kept, privacy, RunningApps::default());
+        assert!(result.done.is_empty(), "privacy: {privacy}");
+        assert_eq!(result.refused.len(), kept.len(), "privacy: {privacy}");
+        assert_eq!(result.reasons.len(), kept.len(), "every refusal says why");
     }
     for path in &kept {
         assert!(path.exists(), "{path:?}");

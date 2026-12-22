@@ -87,6 +87,11 @@ final class SettingsStore: ObservableObject {
     @Published var checkForUpdates: Bool { didSet { save() } }
     /// A system notification when a scan, a search or a cleanup ends while AllClean is in the background.
     @Published var notifyWhenDone: Bool { didSet { save() } }
+    /// A notification when the startup disk is getting full, once per episode. On by default:
+    /// it only speaks when less than 10% (at most 10 GB) is free.
+    @Published var lowSpaceAlert: Bool { didSet { save(); SpaceWatch.shared.lowSpaceAlertChanged() } }
+    /// A reminder to scan, a week after the last scan. Off by default. Never cleans by itself.
+    @Published var scanReminder: Bool { didSet { save(); SpaceWatch.shared.scanReminderChanged(on: scanReminder) } }
     /// Cleaning deletes at once instead of using the Trash. Off unless the person turns it on.
     @Published var deleteForGood: Bool { didSet { save() } }
     /// The first-launch tour was seen or skipped.
@@ -142,6 +147,8 @@ final class SettingsStore: ObservableObject {
         showInNotch = defaults.object(forKey: "showInNotch") as? Bool ?? NotchController.mainScreenHasNotch
         checkForUpdates = defaults.object(forKey: "checkForUpdates") as? Bool ?? true
         notifyWhenDone = defaults.object(forKey: "notifyWhenDone") as? Bool ?? true
+        lowSpaceAlert = defaults.object(forKey: "lowSpaceAlert") as? Bool ?? true
+        scanReminder = defaults.object(forKey: "scanReminder") as? Bool ?? false
         deleteForGood = defaults.object(forKey: "deleteForGood") as? Bool ?? false
         onboardingDone = defaults.object(forKey: "onboardingDone") as? Bool ?? false
         // Full by default: its quick part shows as fast as a quick scan, and the rest fills in after.
@@ -165,6 +172,8 @@ final class SettingsStore: ObservableObject {
         defaults.set(showInNotch, forKey: "showInNotch")
         defaults.set(checkForUpdates, forKey: "checkForUpdates")
         defaults.set(notifyWhenDone, forKey: "notifyWhenDone")
+        defaults.set(lowSpaceAlert, forKey: "lowSpaceAlert")
+        defaults.set(scanReminder, forKey: "scanReminder")
         defaults.set(deleteForGood, forKey: "deleteForGood")
         defaults.set(onboardingDone, forKey: "onboardingDone")
         defaults.set(scanMode.rawValue, forKey: "scanMode")

@@ -2113,9 +2113,9 @@ pub fn linux() -> Vec<Location> {
             &[],
         )
         .shown_only([
-            "Para diminuir, rode no terminal: sudo journalctl --vacuum-time=2weeks",
-            "To shrink them, run in a terminal: sudo journalctl --vacuum-time=2weeks",
-            "Para reducirlos, ejecuta en una terminal: sudo journalctl --vacuum-time=2weeks",
+            "Limpar apaga só os registros com mais de 7 dias, pelo próprio journalctl. Pede administrador.",
+            "Cleaning deletes only logs older than 7 days, through journalctl itself. Needs an administrator.",
+            "Limpiar borra solo los registros de más de 7 días, con el propio journalctl. Necesita administrador.",
         ]),
         l(
             "Steam: cache de shaders",

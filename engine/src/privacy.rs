@@ -13,7 +13,7 @@ use crate::apps::InstalledApps;
 use crate::fsutil::{self, children, is_real_dir};
 use crate::guard::Guard;
 use crate::l10n::Lang;
-use crate::model::{PrivacyInfo, PrivacyKind};
+use crate::model::{FailReason, PrivacyInfo, PrivacyKind};
 
 /// The system whose folder layout to look for. Tests pick each one on any system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,8 +453,9 @@ pub enum Outcome {
     Done,
     /// Its files were already gone.
     Missing,
-    /// Not something this cleanup offers, a file the guard won't allow, or its browser is open.
-    Refused,
+    /// Not something this cleanup offers, a file the guard won't allow, or its browser is
+    /// open, as the reason says.
+    Refused(FailReason),
     /// Some file could not be removed.
     Failed,
 }
@@ -471,16 +472,24 @@ pub fn clean(
 ) -> Outcome {
     let Some(found) = find(home, os, path) else {
         return if fsutil::exists(path) {
-            Outcome::Refused
+            Outcome::Refused(FailReason::OutsidePlaces)
         } else {
             Outcome::Missing
         };
     };
-    if found.is_open(apps)
-        || guard.is_protected(path)
-        || !found.files.iter().all(|f| guard.allows_privacy_file(f))
-    {
-        return Outcome::Refused;
+    if found.is_open(apps) {
+        return Outcome::Refused(FailReason::InUse);
+    }
+    let blocked: Vec<&PathBuf> = found
+        .files
+        .iter()
+        .filter(|f| !guard.allows_privacy_file(f))
+        .collect();
+    if guard.is_protected(path) || blocked.iter().any(|f| guard.is_protected(f)) {
+        return Outcome::Refused(FailReason::Protected);
+    }
+    if !blocked.is_empty() {
+        return Outcome::Refused(FailReason::OutsidePlaces);
     }
     let failed = found
         .files
@@ -982,7 +991,11 @@ mod tests {
                     assert!(!g.allows(&path), "{path:?}");
                     let outcome =
                         clean(&path, &h.home, os, &g, &apps, &|p| std::fs::remove_file(p));
-                    assert_eq!(outcome, Outcome::Refused, "{path:?}");
+                    assert_eq!(
+                        outcome,
+                        Outcome::Refused(FailReason::OutsidePlaces),
+                        "{path:?}"
+                    );
                     assert!(path.exists(), "{path:?}");
                 }
             }
@@ -1013,7 +1026,7 @@ mod tests {
             let remove = |p: &Path| std::fs::remove_file(p);
             assert_eq!(
                 clean(&history, &h.home, os, &g, &chrome_open, &remove),
-                Outcome::Refused
+                Outcome::Refused(FailReason::InUse)
             );
             assert!(history.exists());
             assert_eq!(
@@ -1069,7 +1082,7 @@ mod tests {
         let outcome = clean(&history, &h.home, os, &g, &running(&[], &[]), &|p| {
             std::fs::remove_file(p)
         });
-        assert_eq!(outcome, Outcome::Refused);
+        assert_eq!(outcome, Outcome::Refused(FailReason::Protected));
         assert!(history.exists());
 
         let g = guard(&h.home, &[]);

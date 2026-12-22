@@ -65,9 +65,7 @@ struct BranchesView: View {
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
-            Text(tr("Branch apagada não vai para a Lixeira e não dá para restaurar por lá. Só saem as que já estão mescladas, e o git confere cada uma de novo.",
-                    "A deleted branch doesn't go to the Trash and can't be restored from there. Only merged branches go, and git checks each one again.",
-                    "Una rama borrada no va a la Papelera y no se puede restaurar desde allí. Solo se van las ya fusionadas, y git revisa cada una otra vez."))
+            Text(branchConfirmMessage)
         }
         .confirmationDialog(Removal.confirmTitle(count: git.chosenWorktrees.count, noun: .worktrees),
                             isPresented: $confirmingWorktrees, titleVisibility: .visible) {
@@ -185,6 +183,23 @@ struct BranchesView: View {
                           : tr("Apagar \(count) branches", "Delete \(count) branches", "Borrar \(count) ramas")
     }
 
+    private var branchConfirmMessage: String {
+        var message = tr("Branch apagada não vai para a Lixeira e não dá para restaurar por lá. Só saem as que já estão mescladas, e o git confere cada uma de novo.",
+                         "A deleted branch doesn't go to the Trash and can't be restored from there. Only merged branches go, and git checks each one again.",
+                         "Una rama borrada no va a la Papelera y no se puede restaurar desde allí. Solo se van las ya fusionadas, y git revisa cada una otra vez.")
+        let squashed = git.chosenSquashedCount
+        if squashed > 0 {
+            message += " " + (squashed == 1
+                ? tr("1 foi mesclada por squash: as mudanças já estão na principal, mas os commits originais dela deixam de existir.",
+                     "1 was squash merged: its changes are in the main branch, but its original commits go away.",
+                     "1 fue fusionada con squash: sus cambios ya están en la principal, pero sus commits originales dejan de existir.")
+                : tr("\(squashed) foram mescladas por squash: as mudanças já estão na principal, mas os commits originais delas deixam de existir.",
+                     "\(squashed) were squash merged: their changes are in the main branch, but their original commits go away.",
+                     "\(squashed) fueron fusionadas con squash: sus cambios ya están en la principal, pero sus commits originales dejan de existir."))
+        }
+        return message
+    }
+
     private var branchCount: String {
         let count = git.selectedBranches.count
         return count == 1 ? tr("1 branch", "1 branch", "1 rama")
@@ -289,6 +304,8 @@ private struct BranchRow: View {
         }
         if branch.merged {
             StateBadge(text: tr("Mesclada", "Merged", "Fusionada"), tint: .green)
+        } else if branch.isSquashMerged {
+            StateBadge(text: tr("Mesclada por squash", "Squash merged", "Fusionada con squash"), tint: .green)
         } else {
             StateBadge(text: notMergedText, tint: .orange)
         }

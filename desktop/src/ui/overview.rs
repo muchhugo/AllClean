@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::app::{
-    CATEGORIES, Page, Root, category_icon, category_subtitle, category_title, group_icon,
+    CATEGORIES, Confirm, Page, Root, category_icon, category_subtitle, category_title, group_icon,
     group_page,
 };
 use crate::i18n::{self, tr};
@@ -578,6 +578,7 @@ impl Root {
                             .text_color(theme.text_secondary)
                             .child(self.summary_line()),
                     )
+                    .children(self.clean_all(theme, cx))
                     .child(self.scan_controls(theme, cx))
                     .child(
                         div()
@@ -612,6 +613,50 @@ impl Root {
             )
     }
 
+    /// One button for everything ticked in the cleanup categories. It asks first, with each
+    /// category and its size. The scan groups never join it: their files wait on their pages.
+    fn clean_all(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let chosen = self.chosen_by_category();
+        if chosen.is_empty() {
+            return None;
+        }
+        let size = i18n::bytes(chosen.iter().map(|(_, _, size)| size).sum());
+        let button = kit::button_with_icon(
+            "clean-all",
+            Icon::Sparkles,
+            tr(
+                &format!("Revisar e limpar o que está marcado ({size})"),
+                &format!("Review and clean what's ticked ({size})"),
+                &format!("Revisar y limpiar lo marcado ({size})"),
+            ),
+            Kind::Primary,
+            !chosen.is_empty() && !self.trashing,
+            theme,
+        )
+        .on_click(
+            cx.listener(|this, _, window, cx| this.ask_confirm(Confirm::AllChosen, window, cx)),
+        );
+        Some(
+            div()
+                .pt(px(space::S))
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(space::XS))
+                .child(button)
+                .child(
+                    div()
+                        .text_size(px(text_size::CAPTION))
+                        .text_color(theme.text_secondary)
+                        .child(tr(
+                            "Mostra cada grupo antes de limpar. Arquivos grandes e duplicados ficam de fora.",
+                            "Shows each group before cleaning. Large files and duplicates stay out.",
+                            "Muestra cada grupo antes de limpiar. Los archivos grandes y los duplicados quedan fuera.",
+                        )),
+                ),
+        )
+    }
+
     /// Under the total: "Scan again" with the mode picker, or the groups still running.
     fn scan_controls(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let controls = div().pt(px(space::S)).flex().flex_col().gap(px(space::S));
@@ -643,7 +688,7 @@ impl Root {
     fn summary_line(&self) -> String {
         let when = self.last_scan.map(i18n::relative).unwrap_or_default();
         let scan = self.last_scan_mode.scan_name();
-        let count = self.items.len();
+        let count = self.cleanup_item_count();
         if count == 0 {
             return tr(
                 &format!("A última {scan} ({when}) não achou caches nem lixo para limpar."),

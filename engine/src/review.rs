@@ -56,6 +56,11 @@ pub struct ReviewRequest {
     pub duplicate_min_bytes: u64,
     /// Seconds each step may take before its summary is left out.
     pub step_budget_secs: u64,
+    /// Where the large files page looks: the root of another disk the person chose there.
+    /// None is the home folder.
+    pub large_files_root: Option<String>,
+    /// Where the duplicates page looks, the same way.
+    pub duplicates_root: Option<String>,
     /// Only for tests: a different home folder.
     pub home: Option<String>,
     /// Only for tests: a different temporary folder.
@@ -78,6 +83,8 @@ impl Default for ReviewRequest {
             large_file_min_bytes: LargeFilesRequest::default().min_size_bytes,
             duplicate_min_bytes: DuplicatesRequest::default().min_size_bytes,
             step_budget_secs: 45,
+            large_files_root: None,
+            duplicates_root: None,
             home: None,
             temp_dir: None,
         }
@@ -287,7 +294,7 @@ fn large_files_request(request: &ReviewRequest) -> LargeFilesRequest {
         min_size_bytes: request.large_file_min_bytes,
         limit: LARGE_FILES_LIMIT,
         home: request.home.clone(),
-        root: None,
+        root: request.large_files_root.clone(),
         min_age_days: None,
     }
 }
@@ -295,7 +302,7 @@ fn large_files_request(request: &ReviewRequest) -> LargeFilesRequest {
 fn duplicates_request(request: &ReviewRequest) -> DuplicatesRequest {
     DuplicatesRequest {
         rules: request.rules.clone(),
-        root: None,
+        root: request.duplicates_root.clone(),
         min_size_bytes: request.duplicate_min_bytes,
         limit: DUPLICATE_GROUPS_LIMIT,
         home: request.home.clone(),
@@ -479,6 +486,29 @@ mod tests {
     }
 
     #[test]
+    fn findings_look_where_each_page_looks() {
+        let home = sandbox("findings-root");
+        write(&home.join("Movies/film.mov"), 3_000_000, 1);
+        write(&home.join("Downloads/photo.jpg"), 200_000, 3);
+        write(&home.join("Documents/photo copy.jpg"), 200_000, 3);
+        let mut request = request_for(&home, vec![ReviewStep::LargeFiles, ReviewStep::Duplicates]);
+        let found = |request: &ReviewRequest| {
+            let findings = review_findings(request, &mut |_| {}, &AtomicBool::new(false));
+            let large = findings.large_files.map_or(0, |r| r.items.len());
+            let copies = findings.duplicates.map_or(0, |r| r.groups.len());
+            (large, copies)
+        };
+        assert_eq!(found(&request), (1, 1));
+        // A folder that is neither the home folder nor a disk is refused by both searches,
+        // which shows each one looked at the root it was given instead of the home folder.
+        let elsewhere = Some(home.join("Movies").to_string_lossy().into_owned());
+        request.large_files_root = elsewhere.clone();
+        request.duplicates_root = elsewhere;
+        assert_eq!(found(&request), (0, 0));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn findings_skip_steps_not_asked_for() {
         let home = sandbox("findings-steps");
         write(&home.join("Movies/film.mov"), 3_000_000, 1);
@@ -593,6 +623,8 @@ mod tests {
             ahead: None,
             behind: None,
             can_delete,
+            squash_merged: false,
+            can_delete_if_confirmed: false,
         };
         let worktree = |path: &str, age: Option<i64>, dirty: bool, prunable: bool| LinkedWorktree {
             repo: "/r".into(),

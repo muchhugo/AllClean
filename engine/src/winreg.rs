@@ -8,8 +8,8 @@ use std::ffi::c_void;
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
-    REG_BINARY, REG_EXPAND_SZ, REG_SAM_FLAGS, REG_SZ, RegCloseKey, RegEnumKeyExW, RegEnumValueW,
-    RegOpenKeyExW, RegQueryValueExW, RegSetKeyValueW,
+    REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SAM_FLAGS, REG_SZ, RegCloseKey, RegEnumKeyExW,
+    RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetKeyValueW,
 };
 
 /// The two registry hives AllClean reads.
@@ -56,6 +56,7 @@ const MAX_KEY_NAME: usize = 256;
 pub enum Value {
     Text(String),
     Binary(Vec<u8>),
+    Number(u32),
     Other,
 }
 
@@ -91,6 +92,10 @@ fn decode(kind: u32, bytes: &[u8]) -> Value {
             Value::Text(from_wide(&units))
         }
         REG_BINARY => Value::Binary(bytes.to_vec()),
+        REG_DWORD => match bytes.first_chunk::<4>() {
+            Some(word) => Value::Number(u32::from_le_bytes(*word)),
+            None => Value::Other,
+        },
         _ => Value::Other,
     }
 }

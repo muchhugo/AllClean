@@ -137,7 +137,7 @@ Cada sistema tem a sua lista de lugares conhecidos. Os principais:
 | **Desenvolvimento** | Worktrees do git, `node_modules` parados, DerivedData do Xcode e caches de npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo e Go | Worktrees do git, `node_modules` parados e caches de VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron e Playwright | Worktrees do git, `node_modules` parados e caches de VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron e Playwright |
 | **Arquivos antigos** | `.dmg` e `.pkg` esquecidos em Downloads | `.exe`, `.msi` e `.iso` esquecidos em Downloads | `.deb`, `.rpm`, `.AppImage` e `.iso` esquecidos em Downloads |
 
-Os lugares para revisar (como o Prefetch do Windows, que deixa os apps mais lentos para abrir por alguns dias) dizem o porquê na lista, nunca vêm marcados e nunca entram na limpeza de um clique. Lugares que só um administrador pode mexer aparecem com um cadeado. Das pastas temporárias só sai o que ninguém mexeu há um dia, e arquivos em uso ficam.
+Os lugares para revisar (como o Prefetch do Windows, que deixa os apps mais lentos para abrir por alguns dias) dizem o porquê na lista, nunca vêm marcados e nunca entram na limpeza de um clique. Lugares que só um administrador pode mexer aparecem com um cadeado. No Windows e no Linux os do sistema (downloads do Windows Update, o Temp do próprio Windows, despejos de memória, o journal, caches de pacotes) também podem ser marcados: a limpeza pede a senha de administrador uma vez e apaga esses para sempre. Das pastas temporárias só sai o que ninguém mexeu há um dia, e arquivos em uso ficam.
 
 Revise as pastas antes de remover sobras. A identificação não é exata, e essas pastas podem conter configurações e outros dados de apps.
 
@@ -153,11 +153,12 @@ Favoritos, senhas e histórico dos navegadores ficam. Worktrees com mudanças n�
 | Arquivos grandes, mapa de disco e duplicados | Sim | Sim | Sim |
 | Consulta à Lixeira e itens de inicialização | Sim | Sim | Sim |
 | Branches e worktrees do Git | Sim | Sim | Sim |
-| Desinstalar apps e revisar os arquivos associados | Sim | Não | Não |
+| Desinstalar apps e revisar os arquivos associados | Sim | Sim | Sim |
 
 - **Análise:** a rápida procura caches e lixo. A completa (padrão) também procura arquivos grandes, duplicados e branches antigas do Git. Na personalizada, você escolhe quais buscas extras fazer. No macOS, há também sugestões de apps para revisar. Os resultados extras ficam de fora da limpeza de caches em um clique.
 - **Arquivos grandes:** escolha o tamanho mínimo, de 100 MB a 5 GB, o local e os filtros de idade e tipo. Arquivos acima de 5 GB também podem aparecer.
-- **Desinstalar apps (só no Mac):** veja o tamanho de um app instalado e as pastas associadas, inclusive algumas fora de `~/Library`. Arquivos encontrados apenas pelo nome começam desmarcados, e dados compartilhados não são oferecidos. O AllClean remove o app primeiro e só processa os arquivos selecionados se essa etapa der certo. Feche o app antes de desinstalar. No Windows e no Linux, use o desinstalador do sistema ou o gerenciador de pacotes; o AllClean só procura possíveis sobras.
+- **Desinstalar apps (só no Mac):** veja o tamanho de um app instalado e as pastas associadas, inclusive algumas fora de `~/Library`. Arquivos encontrados apenas pelo nome começam desmarcados, e dados compartilhados não são oferecidos. O AllClean remove o app primeiro e só processa os arquivos selecionados se essa etapa der certo. Itens que o app deixou fora da sua pasta, como serviços do sistema, ferramentas auxiliares e recibos de instalação, aparecem à parte e começam desmarcados: para removê-los o macOS pede a senha de administrador uma vez, e eles são apagados para sempre. Feche o app antes de desinstalar.
+- **Desinstalar apps (Windows e Linux):** o AllClean abre o desinstalador do próprio app (no Windows, o mesmo que aparece nas Configurações; no Linux, `flatpak uninstall` ou `snap remove`) e espera ele terminar. Depois oferece o que ficou para trás: a pasta de instalação, pastas com exatamente o nome do app em AppData, ProgramData, `~/.config`, `~/.local/share` e `~/.cache`, e os atalhos do menu Iniciar. AppImages saem como qualquer item limpo. Apps do gerenciador de pacotes da distribuição nunca são removidos pelo AllClean: ele mostra o comando exato do `apt`, `dnf`, `zypper` ou `pacman` para rodar no terminal. Sobras achadas só pelo nome começam desmarcadas, pastas que outro app instalado poderia usar nunca são oferecidas, e pastas de todos os usuários só aparecem para consulta. O Registro não é mexido.
 
 ## Como ele protege você
 

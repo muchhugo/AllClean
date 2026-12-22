@@ -20,6 +20,7 @@ mod startup;
 pub mod tour;
 mod trashes;
 mod treemap;
+mod uninstaller;
 
 use gpui::{
     App, Context, Decorations, FontWeight, IntoElement, KeyBinding, Render, Role, SharedString,
@@ -28,7 +29,7 @@ use gpui::{
 
 use crate::app::{
     Page, Phase, Root, SettingsTab, category_icon, category_title, group_icon, group_page,
-    shown_categories, startup_title, trash_bins_title,
+    shown_categories, startup_title, trash_bins_title, uninstaller_title,
 };
 use crate::i18n::{self, tr};
 use crate::settings::ScanGroup;
@@ -76,6 +77,7 @@ impl Render for Root {
             Page::Duplicates => self.duplicates_page(&theme, cx).into_any_element(),
             Page::Trashes => self.trashes_page(&theme, cx).into_any_element(),
             Page::Startup => self.startup_page(&theme, cx).into_any_element(),
+            Page::Uninstaller => self.uninstaller_page(&theme, cx).into_any_element(),
             Page::Branches => self.branches_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
@@ -96,7 +98,9 @@ impl Render for Root {
             }))
             .on_action(cx.listener(|this, _: &Quit, _, cx| this.request_quit(cx)))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.confirm.is_some() {
+                if this.showing_failures {
+                    this.close_failures(window, cx);
+                } else if this.confirm.is_some() {
                     this.dismiss_confirm(window, cx);
                 } else if this.tour.is_some() {
                     this.finish_tour(window, cx);
@@ -148,9 +152,10 @@ impl Render for Root {
                             .child(page),
                     ),
             )
-            .children(self.toast_view(&theme))
+            .children(self.toast_view(&theme, cx))
             .children(self.tour_view(&theme, pose, cx))
             .children(self.confirm_view(&theme, cx))
+            .children(self.failures_view(&theme, cx))
             .when(client_frame, |d| d.children(overlays::resize_edges()))
     }
 }
@@ -244,6 +249,15 @@ impl Root {
                 Page::Startup,
                 Icon::Power,
                 startup_title(),
+                0,
+                theme,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-uninstaller",
+                Page::Uninstaller,
+                Icon::Package,
+                uninstaller_title(),
                 0,
                 theme,
                 cx,

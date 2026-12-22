@@ -38,6 +38,7 @@ final class BranchesModel: ObservableObject {
     func branches(in repo: String) -> [Engine.Branch] {
         branches.filter { $0.repo == repo }.sorted {
             if $0.canDelete != $1.canDelete { return $0.canDelete }
+            if $0.canBeChosen != $1.canBeChosen { return $0.canBeChosen }
             return $0.ageDays > $1.ageDays
         }
     }
@@ -75,7 +76,7 @@ final class BranchesModel: ObservableObject {
         branches = result.branches
         worktrees = result.worktrees.sorted { ($0.ageDays ?? 0) > ($1.ageDays ?? 0) }
         gitAvailable = result.gitAvailable
-        selectedBranches = selectedBranches.intersection(branches.filter(\.canDelete).map(\.id))
+        selectedBranches = selectedBranches.intersection(branches.filter(\.canBeChosen).map(\.id))
         selectedWorktrees = selectedWorktrees.intersection(worktrees.filter { canPick($0) }.map(\.path))
         phase = .loaded
     }
@@ -96,7 +97,8 @@ final class BranchesModel: ObservableObject {
 
     // MARK: Choosing
 
-    func canSelect(_ branch: Engine.Branch) -> Bool { branch.canDelete && !working }
+    /// Squash merged branches can be picked one by one; the question before deleting names them.
+    func canSelect(_ branch: Engine.Branch) -> Bool { branch.canBeChosen && !working }
 
     func canSelect(_ worktree: Engine.LinkedWorktree) -> Bool { canPick(worktree) && !working }
 
@@ -120,7 +122,12 @@ final class BranchesModel: ObservableObject {
         }
     }
 
-    /// Picks every branch that can be deleted.
+    /// How many chosen branches were merged with squash.
+    var chosenSquashedCount: Int {
+        branches.filter { selectedBranches.contains($0.id) && $0.needsConfirmation }.count
+    }
+
+    /// Picks every merged branch. Squash merged ones are left for the person to pick.
     func selectDeletableBranches() {
         guard !working else { return }
         selectedBranches = Set(branches.filter(\.canDelete).map(\.id))
@@ -130,13 +137,16 @@ final class BranchesModel: ObservableObject {
 
     // MARK: Cleaning
 
-    /// Deletes the chosen branches with `git branch -d`, off the main thread.
+    /// Deletes the chosen branches, off the main thread: merged ones with `git branch -d`, and
+    /// squash merged ones (which the question named) after the engine checks them again.
     func deleteSelectedBranches() {
-        let chosen = branches.filter { selectedBranches.contains($0.id) && $0.canDelete }
+        let chosen = branches.filter { selectedBranches.contains($0.id) && $0.canBeChosen }
         guard !working, !chosen.isEmpty else { return }
         working = true
         refusals = [:]
-        let targets = chosen.map { Engine.BranchTarget(repo: $0.repo, name: $0.name) }
+        let targets = chosen.map {
+            Engine.BranchTarget(repo: $0.repo, name: $0.name, squashConfirmed: $0.needsConfirmation)
+        }
         let devRoots = SettingsStore.shared.devRoots
         let rules = SettingsStore.shared.rules
         Task.detached(priority: .userInitiated) {
@@ -215,7 +225,7 @@ final class BranchesModel: ObservableObject {
         if let missing = result.missing, !missing.isEmpty {
             message += " " + Removal.missingMessage(missing.count)
         }
-        AppModel.shared.toast = message
+        AppModel.shared.showCleanupToast(message, result: result)
         // Clean worktrees are cleanup items too (Developer), so every page drops them.
         RemovedPaths.announce(gone)
         // Branches that were checked out in those worktrees may be free to delete now.

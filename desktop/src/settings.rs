@@ -310,13 +310,24 @@ pub struct Settings {
     pub last_scan: Option<ScanSummary>,
     /// Shows the Privacy category (history, cookies, recent items). Off unless turned on.
     pub show_privacy: bool,
+    /// A notification when the disk is getting full. On by default: it only speaks once
+    /// per episode, when little is left (see `allclean_engine::space_watch`).
+    pub low_space_alert: bool,
+    /// The alert for the episode going on was already posted.
+    pub low_space_alerted: bool,
+    /// A reminder to scan, a week after the last scan. Off by default.
+    pub scan_reminder: bool,
+    /// When the last reminder was posted, or the reminder turned on (seconds since 1970).
+    pub last_reminder: Option<u64>,
+    /// The notice that closing the window keeps AllClean in the tray was shown once.
+    pub tray_notice_shown: bool,
 }
 
 /// The total a scan left to free, and when that scan ran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
-    /// Bytes, as the overview's total.
+    /// Bytes cleaning would take, without the scan groups, as the tray shows them.
     pub total: u64,
     /// Seconds since 1970.
     pub scanned_at: u64,
@@ -340,6 +351,11 @@ impl Default for Settings {
             custom_scan: ScanGroups::ALL,
             last_scan: None,
             show_privacy: false,
+            low_space_alert: true,
+            low_space_alerted: false,
+            scan_reminder: false,
+            last_reminder: None,
+            tray_notice_shown: false,
         }
     }
 }
@@ -390,6 +406,12 @@ impl Settings {
         if let Err(error) = write_atomic(&path, self) {
             crate::log::line(&format!("could not save settings: {error}"));
         }
+    }
+
+    /// True the first time the window closes to the tray, so the notice shows once.
+    /// Marks it shown, ready to be saved.
+    pub fn take_tray_notice(&mut self) -> bool {
+        !std::mem::replace(&mut self.tray_notice_shown, true)
     }
 
     fn sanitized(mut self) -> Settings {
@@ -617,6 +639,17 @@ mod tests {
             serde_json::from_str(r#"{"lastScan": "soon", "showTray": false}"#).unwrap();
         assert_eq!(read.last_scan, None);
         assert!(!read.show_tray);
+    }
+
+    #[test]
+    fn the_tray_notice_shows_only_once() {
+        // Settings from before the notice existed have not shown it yet.
+        let mut s: Settings = serde_json::from_str(r#"{"showTray": true}"#).unwrap();
+        assert!(s.take_tray_notice());
+        assert!(!s.take_tray_notice());
+        let saved = serde_json::to_string(&s).unwrap();
+        let mut read: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!read.take_tray_notice(), "{saved}");
     }
 
     #[test]
