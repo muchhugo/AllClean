@@ -97,7 +97,7 @@ struct AppDetailView: View {
 
     private func actions(_ app: Engine.InstalledApp) -> some View {
         let busy = tools.clearing == app.id
-        let blocked = app.running || tools.clearing != nil
+        let blocked = app.running || tools.clearing != nil || tools.uninstalling != nil
         let cache = app.cacheSize ?? 0
         let chosenCache = tools.chosenCacheSize(of: app)
         let chosenData = tools.chosenLeftovers(of: app)
@@ -163,7 +163,7 @@ struct AppDetailView: View {
     @ViewBuilder
     private func files(_ app: Engine.InstalledApp) -> some View {
         if !app.leftovers.isEmpty {
-            let blocked = app.running || tools.clearing != nil
+            let blocked = app.running || tools.clearing != nil || tools.uninstalling != nil
             let chosen = tools.chosenLeftoverSize(of: app)
             VStack(alignment: .leading, spacing: Space.s) {
                 if app.leftovers.contains(where: \.foundByName) {
@@ -192,9 +192,11 @@ struct AppDetailView: View {
                     .padding(.top, Space.xs)
                 } label: {
                     HStack(spacing: Space.s) {
-                        Text(tr("Ver os \(app.leftovers.count) itens que ele guarda",
-                                "See the \(app.leftovers.count) items it keeps",
-                                "Ver los \(app.leftovers.count) elementos que guarda"))
+                        Text(app.leftovers.count == 1
+                             ? tr("Ver o item que ele guarda", "See the item it keeps", "Ver el elemento que guarda")
+                             : tr("Ver os \(app.leftovers.count) itens que ele guarda",
+                                  "See the \(app.leftovers.count) items it keeps",
+                                  "Ver los \(app.leftovers.count) elementos que guarda"))
                             .foregroundStyle(.secondary)
                         Spacer(minLength: Space.s)
                         Text(tr("\(Fmt.bytes(chosen)) marcados", "\(Fmt.bytes(chosen)) ticked",

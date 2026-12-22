@@ -24,17 +24,19 @@ struct QuickActions: View {
     @State private var confirming = false
 
     private var safeSize: Int64 { model.safeCaches.reduce(0) { $0 + $1.size } }
+    /// Like "1 cache" or "12 caches".
+    private var cachesCount: String { Removal.Noun.caches.counted(model.safeCaches.count) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             if confirming {
                 Text(Removal.isPermanent
-                     ? tr("Apagar \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) para sempre? Os apps criam de novo quando precisarem.",
-                          "Delete \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) for good? Apps recreate them when needed.",
-                          "¿Borrar \(model.safeCaches.count) cachés (\(Fmt.bytes(safeSize))) para siempre? Las apps las vuelven a crear cuando las necesitan.")
-                     : tr("Mover \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) para a Lixeira? Os apps criam de novo quando precisarem.",
-                          "Move \(model.safeCaches.count) caches (\(Fmt.bytes(safeSize))) to the Trash? Apps recreate them when needed.",
-                          "¿Mover \(model.safeCaches.count) cachés (\(Fmt.bytes(safeSize))) a la Papelera? Las apps las vuelven a crear cuando las necesitan."))
+                     ? tr("Apagar \(cachesCount) (\(Fmt.bytes(safeSize))) para sempre? Os apps criam de novo quando precisarem.",
+                          "Delete \(cachesCount) (\(Fmt.bytes(safeSize))) for good? Apps recreate them when needed.",
+                          "¿Borrar \(cachesCount) (\(Fmt.bytes(safeSize))) para siempre? Las apps las vuelven a crear cuando las necesitan.")
+                     : tr("Mover \(cachesCount) (\(Fmt.bytes(safeSize))) para a Lixeira? Os apps criam de novo quando precisarem.",
+                          "Move \(cachesCount) (\(Fmt.bytes(safeSize))) to the Trash? Apps recreate them when needed.",
+                          "¿Mover \(cachesCount) (\(Fmt.bytes(safeSize))) a la Papelera? Las apps las vuelven a crear cuando las necesitan."))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -47,6 +49,8 @@ struct QuickActions: View {
                         confirming = false
                     }
                     .primaryButton()
+                    // A scan may have started after the question showed up.
+                    .disabled(!model.canClean || model.safeCaches.isEmpty)
                 }
             } else {
                 Button {
@@ -61,7 +65,7 @@ struct QuickActions: View {
                         .frame(maxWidth: .infinity)
                 }
                 .primaryButton()
-                .disabled(model.safeCaches.isEmpty || model.isScanning)
+                .disabled(model.safeCaches.isEmpty || !model.canClean)
 
                 Button {
                     MainWindow.show()

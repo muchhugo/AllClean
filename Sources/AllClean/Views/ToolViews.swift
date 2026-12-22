@@ -150,7 +150,7 @@ struct UninstallerView: View {
                         tools.loadApps()
                     }
                     .secondaryButton()
-                    .disabled(tools.appsPhase == .loading)
+                    .disabled(tools.appsPhase == .loading || tools.uninstalling != nil)
                 }
             }
             Divider()
@@ -184,6 +184,7 @@ struct UninstallerView: View {
             } else {
                 List(shown) { app in
                     AppRow(app: app, reasons: tools.suggestionReasons(for: app),
+                           uninstalling: tools.uninstalling == app.id, canUninstall: tools.uninstalling == nil,
                            open: { tools.openedApp = app }, uninstall: { pending = app })
                 }
                 .listStyle(.inset)
@@ -206,7 +207,8 @@ struct UninstallerView: View {
             titleVisibility: .visible,
             presenting: pending
         ) { app in
-            Button(Removal.confirmButton(size: app.size + tools.chosenLeftoverSize(of: app)), role: .destructive) {
+            // Only a removal that can't be undone is destructive: by default it all goes to the Trash.
+            Button(uninstallButton(app), role: Removal.confirmRole) {
                 tools.uninstall(app)
             }
             Button(tr("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
@@ -215,22 +217,62 @@ struct UninstallerView: View {
         }
     }
 
+    private func uninstallButton(_ app: Engine.InstalledApp) -> String {
+        let amount = Fmt.bytes(app.size + tools.chosenLeftoverSize(of: app))
+        return tr("Desinstalar (\(amount))", "Uninstall (\(amount))", "Desinstalar (\(amount))")
+    }
+
     /// What an uninstall takes: the app and its ticked items. Items found only by the app's
-    /// name stay unless they were ticked on its screen.
+    /// name stay unless they were ticked on its screen. The app itself always goes to the Trash,
+    /// so it can't be left half deleted; see `ToolsModel.uninstall`.
     private func uninstallMessage(_ app: Engine.InstalledApp) -> String {
         let count = tools.chosenLeftovers(of: app).count
         let kept = app.leftovers.count - count
-        let main = Removal.isPermanent
-            ? tr("O app e \(count) itens que ele guarda são apagados na hora, sem passar pela Lixeira. Não dá para desfazer.",
-                 "The app and \(count) items it keeps are deleted right away, skipping the Trash. This can't be undone.",
-                 "La app y \(count) elementos que guarda se borran al momento, sin pasar por la Papelera. No se puede deshacer.")
-            : tr("O app e \(count) itens que ele guarda vão para a Lixeira. Você pode restaurá-los pelo Finder.",
-                 "The app and \(count) items it keeps go to the Trash. You can restore them from the Finder.",
-                 "La app y \(count) elementos que guarda van a la Papelera. Puedes restaurarlos desde el Finder.")
+        let main = Removal.isPermanent ? Self.permanentMessage(count) : Self.trashMessage(count)
         guard kept > 0 else { return main }
-        return main + " " + tr("\(kept) itens desmarcados ficam. Abra o app na lista para conferir.",
-                               "\(kept) unticked items stay. Open the app in the list to check them.",
-                               "\(kept) elementos sin marcar se quedan. Abre la app en la lista para revisarlos.")
+        let rest = kept == 1
+            ? tr("1 item desmarcado fica. Abra o app na lista para conferir.",
+                 "1 unticked item stays. Open the app in the list to check it.",
+                 "1 elemento sin marcar se queda. Abre la app en la lista para revisarlo.")
+            : tr("\(kept) itens desmarcados ficam. Abra o app na lista para conferir.",
+                 "\(kept) unticked items stay. Open the app in the list to check them.",
+                 "\(kept) elementos sin marcar se quedan. Abre la app en la lista para revisarlos.")
+        return main + " " + rest
+    }
+
+    private static func trashMessage(_ count: Int) -> String {
+        switch count {
+        case 0:
+            return tr("O app vai para a Lixeira. Você pode restaurá-lo pelo Finder.",
+                      "The app goes to the Trash. You can restore it from the Finder.",
+                      "La app va a la Papelera. Puedes restaurarla desde el Finder.")
+        case 1:
+            return tr("O app e 1 item que ele guarda vão para a Lixeira. Você pode restaurá-los pelo Finder.",
+                      "The app and 1 item it keeps go to the Trash. You can restore them from the Finder.",
+                      "La app y 1 elemento que guarda van a la Papelera. Puedes restaurarlos desde el Finder.")
+        default:
+            return tr("O app e \(count) itens que ele guarda vão para a Lixeira. Você pode restaurá-los pelo Finder.",
+                      "The app and \(count) items it keeps go to the Trash. You can restore them from the Finder.",
+                      "La app y \(count) elementos que guarda van a la Papelera. Puedes restaurarlos desde el Finder.")
+        }
+    }
+
+    private static func permanentMessage(_ count: Int) -> String {
+        let app = tr("O app vai para a Lixeira, para não ficar pela metade se alguma parte dele estiver protegida.",
+                     "The app goes to the Trash, so it can't be left half deleted if part of it is protected.",
+                     "La app va a la Papelera, para que no quede a medias si alguna parte está protegida.")
+        switch count {
+        case 0:
+            return app
+        case 1:
+            return app + " " + tr("O item que ele guarda é apagado na hora, sem passar pela Lixeira. Não dá para desfazer.",
+                                  "The item it keeps is deleted right away, skipping the Trash. This can't be undone.",
+                                  "El elemento que guarda se borra al momento, sin pasar por la Papelera. No se puede deshacer.")
+        default:
+            return app + " " + tr("Os \(count) itens que ele guarda são apagados na hora, sem passar pela Lixeira. Não dá para desfazer.",
+                                  "The \(count) items it keeps are deleted right away, skipping the Trash. This can't be undone.",
+                                  "Los \(count) elementos que guarda se borran al momento, sin pasar por la Papelera. No se puede deshacer.")
+        }
     }
 }
 
@@ -264,6 +306,10 @@ private struct AppRow: View {
     let app: Engine.InstalledApp
     /// Why the app is suggested, if it is.
     let reasons: [AppSuggestions.Reason]
+    /// This app is being removed now.
+    let uninstalling: Bool
+    /// No other uninstall is running, so this one can start.
+    let canUninstall: Bool
     let open: () -> Void
     let uninstall: () -> Void
     @EnvironmentObject private var model: AppModel
@@ -287,7 +333,12 @@ private struct AppRow: View {
                 }
             }
             Spacer(minLength: Space.s)
-            if app.running {
+            if uninstalling {
+                SweepingBroom(size: 16)
+                Text(tr("Desinstalando…", "Uninstalling…", "Desinstalando…"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if app.running {
                 Text(tr("Aberto", "Open", "Abierta"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -315,7 +366,7 @@ private struct AppRow: View {
             }
             Divider()
             Button(tr("Desinstalar…", "Uninstall…", "Desinstalar…"), action: uninstall)
-                .disabled(app.running)
+                .disabled(app.running || !canUninstall)
         }
     }
 

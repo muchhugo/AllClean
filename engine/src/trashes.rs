@@ -362,15 +362,19 @@ pub(crate) mod unix {
         "f2fs", "hfsplus", "apfs", "zfs", "jfs", "reiserfs", "nilfs2", "bcachefs", "udf",
     ];
 
-    /// Mount points from a Linux mount table (`/proc/self/mounts`).
+    /// File systems kept in memory, like a `/tmp` on tmpfs. What goes to the Trash from
+    /// there lands in a Trash on that same file system (`/tmp/.Trash-1000`) and takes the
+    /// same memory until it is emptied, so that Trash is listed too.
+    const MEMORY_FILE_SYSTEMS: &[&str] = &["tmpfs"];
+
+    /// Mount points from a Linux mount table (`/proc/self/mounts`) that can hold a Trash.
     pub fn parse_mounts(text: &str) -> Vec<PathBuf> {
         text.lines()
             .filter_map(|line| {
                 let mut fields = line.split_whitespace();
                 let point = fields.nth(1)?;
                 let kind = fields.next()?;
-                REAL_FILE_SYSTEMS
-                    .contains(&kind)
+                (REAL_FILE_SYSTEMS.contains(&kind) || MEMORY_FILE_SYSTEMS.contains(&kind))
                     .then(|| PathBuf::from(unescape_mount(point)))
             })
             .collect()
@@ -524,10 +528,21 @@ mod tests {
 
     #[test]
     fn reads_real_disks_from_the_mount_table() {
-        let text = "proc /proc proc rw 0 0\n/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /media/a/PEN\\040DRIVE vfat rw 0 0\ntmpfs /run tmpfs rw 0 0\n";
+        let text = "proc /proc proc rw 0 0\n/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /media/a/PEN\\040DRIVE vfat rw 0 0\nudev /dev devtmpfs rw 0 0\n";
         assert_eq!(
             unix::parse_mounts(text),
             [PathBuf::from("/"), PathBuf::from("/media/a/PEN DRIVE")]
+        );
+    }
+
+    /// Things from a `/tmp` kept in memory go to `/tmp/.Trash-<uid>`, and only emptying
+    /// that Trash gives the memory back, so the Trash bins page must list it.
+    #[test]
+    fn lists_the_trash_of_a_tmp_kept_in_memory() {
+        let text = "/dev/sda1 / ext4 rw 0 0\ntmpfs /tmp tmpfs rw,nosuid 0 0\n";
+        assert_eq!(
+            unix::parse_mounts(text),
+            [PathBuf::from("/"), PathBuf::from("/tmp")]
         );
     }
 

@@ -179,7 +179,7 @@ final class BranchesModel: ObservableObject {
         let chosen = chosenWorktrees.filter { canPick($0) }
         guard !working, !chosen.isEmpty else { return }
         working = true
-        let targets = chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: $0.repo) }
+        let targets = chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: $0.repo, changesAccepted: $0.dirty) }
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
         Task.detached(priority: .userInitiated) {
@@ -192,8 +192,6 @@ final class BranchesModel: ObservableObject {
         working = false
         let done = Set(result.done)
         let gone = done.union(result.missing ?? [])
-        worktrees.removeAll { gone.contains($0.path) }
-        selectedWorktrees.subtract(gone)
         let count = done.count
         var message: String
         if count == 0 {
@@ -218,7 +216,31 @@ final class BranchesModel: ObservableObject {
             message += " " + Removal.missingMessage(missing.count)
         }
         AppModel.shared.toast = message
+        // Clean worktrees are cleanup items too (Developer), so every page drops them.
+        RemovedPaths.announce(gone)
         // Branches that were checked out in those worktrees may be free to delete now.
         load(quietly: true)
+    }
+
+    /// Drops worktrees and repositories that a new "never delete" rule covers, as the engine
+    /// would leave them out.
+    func dropProtected(by rules: [ExclusionRule]) {
+        guard !working else { return }
+        worktrees.removeAll { NeverDelete.protects(rules, $0.path) }
+        selectedWorktrees = selectedWorktrees.filter { !NeverDelete.protects(rules, $0) }
+        branches.removeAll { NeverDelete.protects(rules, $0.repo) }
+        selectedBranches = selectedBranches.intersection(branches.map(\.id))
+    }
+
+    /// Drops worktrees removed here or from another page, and the branches of a repository
+    /// whose folder was removed, so the lists don't offer them again.
+    func forget(removed: Set<String>) {
+        guard !removed.isEmpty else { return }
+        worktrees.removeAll { RemovedPaths.covers(removed, $0.path) }
+        selectedWorktrees = selectedWorktrees.filter { !RemovedPaths.covers(removed, $0) }
+        let goneBranches = Set(branches.filter { RemovedPaths.covers(removed, $0.repo) }.map(\.id))
+        guard !goneBranches.isEmpty else { return }
+        branches.removeAll { goneBranches.contains($0.id) }
+        selectedBranches.subtract(goneBranches)
     }
 }

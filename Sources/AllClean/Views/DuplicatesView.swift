@@ -131,6 +131,14 @@ struct DuplicatesView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
+            if finder.clonedBytes > 0 {
+                Text(tr("Mais \(Fmt.bytes(finder.clonedBytes)) em clones do APFS, como os do Duplicar do Finder, ficam de fora: dividem o espaço com o original, então apagar não libera quase nada.",
+                        "Another \(Fmt.bytes(finder.clonedBytes)) in APFS clones, like those Finder’s Duplicate makes, is left out: they share space with the original, so removing them frees next to nothing.",
+                        "Otros \(Fmt.bytes(finder.clonedBytes)) en clones de APFS, como los de Duplicar del Finder, quedan fuera: comparten espacio con el original, así que borrarlos casi no libera nada."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

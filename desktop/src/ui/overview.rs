@@ -569,6 +569,9 @@ impl Root {
                     .when(freeable.review() > 0, |d| {
                         d.child(freeable_split(&freeable, theme))
                     })
+                    .when(freeable.needs_admin > 0, |d| {
+                        d.child(needs_admin_line(freeable.needs_admin, theme))
+                    })
                     .child(
                         div()
                             .text_size(px(text_size::CALLOUT))
@@ -1053,6 +1056,25 @@ fn freeable_split(freeable: &Freeable, theme: &Theme) -> impl IntoElement {
         .child(part(
             div().border_2().border_color(theme.text_secondary),
             review,
+        ))
+}
+
+/// Under the big total: what the scan found that only an administrator can remove, so it
+/// is left out of the total.
+fn needs_admin_line(size: u64, theme: &Theme) -> impl IntoElement {
+    let size = i18n::bytes(size);
+    div()
+        .id("needs-admin")
+        .flex()
+        .items_center()
+        .gap(px(space::XS))
+        .text_size(px(text_size::CAPTION))
+        .text_color(theme.text_secondary)
+        .child(icon(Icon::Lock, 12.0, theme.text_tertiary))
+        .child(tr(
+            &format!("Mais {size} pedem administrador e ficam fora desse total."),
+            &format!("Another {size} needs an administrator, so it is left out of this total."),
+            &format!("Otros {size} necesitan administrador y quedan fuera de este total."),
         ))
 }
 

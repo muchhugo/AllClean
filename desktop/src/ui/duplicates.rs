@@ -162,6 +162,10 @@ impl Root {
                 " Se muestran los que más ocupan.",
             ));
         }
+        if let Some(note) = shared_copies_note() {
+            summary.push(' ');
+            summary.push_str(&note);
+        }
         let any_chosen = !self.dupes.selected.is_empty();
         Some(
             div()
@@ -465,4 +469,16 @@ impl Root {
             )
             .child(self.reveal_button(&file.path, &file.name, theme, cx))
     }
+}
+
+/// Linux file systems like Btrfs and XFS can make a copy that shares its blocks with the
+/// original (`cp --reflink`). AllClean can't tell those apart there, so the page says it.
+fn shared_copies_note() -> Option<String> {
+    cfg!(target_os = "linux").then(|| {
+        tr(
+            "Cópias feitas com reflink (cp --reflink no Btrfs ou XFS) dividem o espaço com o original, então apagar essas libera menos.",
+            "Copies made with reflink (cp --reflink on Btrfs or XFS) share space with the original, so removing them frees less.",
+            "Las copias hechas con reflink (cp --reflink en Btrfs o XFS) comparten espacio con el original, así que borrarlas libera menos.",
+        )
+    })
 }

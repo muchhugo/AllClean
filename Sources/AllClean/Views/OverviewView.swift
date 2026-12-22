@@ -195,7 +195,7 @@ struct OverviewView: View {
                         }
                         .primaryButton()
                         .controlSize(.large)
-                        .disabled(model.isCleaning)
+                        .disabled(!model.canClean)
                     }
                     ScanAgainButton()
                 }
@@ -228,18 +228,29 @@ struct OverviewView: View {
                       "The \(scan) \(when) found no caches or junk to clean.",
                       "El \(scan) \(when) no encontró cachés ni basura que limpiar.")
         }
-        return tr("\(count) itens em \(kinds) grupos · \(scan) \(when), em \(model.lastScanSeconds) s",
-                  "\(count) items in \(kinds) groups · \(scan) \(when), in \(model.lastScanSeconds) s",
-                  "\(count) elementos en \(kinds) grupos · \(scan) \(when), en \(model.lastScanSeconds) s")
+        let found = Removal.Noun.items.counted(count)
+        let groups = Removal.Noun.groups.counted(kinds)
+        return tr("\(found) em \(groups) · \(scan) \(when), em \(model.lastScanSeconds) s",
+                  "\(found) in \(groups) · \(scan) \(when), in \(model.lastScanSeconds) s",
+                  "\(found) en \(groups) · \(scan) \(when), en \(model.lastScanSeconds) s")
+    }
+
+    /// A failed scan leaves the last results on screen, so the notice says where they came from.
+    private var failedScanText: String {
+        let main = tr("A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
+                      "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.",
+                      "El análisis no terminó. Inténtalo de nuevo; si sigue pasando, abre un issue en el GitHub del proyecto.")
+        guard model.lastScan != nil else { return main }
+        return main + " " + tr("Os resultados abaixo são da última análise que terminou.",
+                               "The results below are from the last scan that finished.",
+                               "Los resultados de abajo son del último análisis que terminó.")
     }
 
     @ViewBuilder
     private var notices: some View {
         if model.scanFailed && !model.isScanning {
             Notice(symbol: "exclamationmark.triangle",
-                   text: tr("A análise não terminou. Tente de novo; se continuar, abra uma issue no GitHub do projeto.",
-                            "The scan didn't finish. Try again; if it keeps happening, open an issue on the project's GitHub.",
-                            "El análisis no terminó. Inténtalo de nuevo; si sigue pasando, abre un issue en el GitHub del proyecto."),
+                   text: failedScanText,
                    action: tr("Analisar de novo", "Scan again", "Analizar de nuevo")) { model.scan() }
         }
         if !model.hasFullDiskAccess && !model.isScanning {
@@ -626,8 +637,10 @@ struct CategoryRing: View {
         }
         .animation(.easeOut(duration: 0.15), value: lit)
         .accessibilityElement()
-        .accessibilityLabel(Text(tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
-                                    "\(model.items.count) elementos encontrados")))
+        .accessibilityLabel(Text(model.items.count == 1
+                                 ? tr("1 item encontrado", "1 item found", "1 elemento encontrado")
+                                 : tr("\(model.items.count) itens encontrados", "\(model.items.count) items found",
+                                      "\(model.items.count) elementos encontrados")))
     }
 
     private static func width(of slice: Slice) -> CGFloat {

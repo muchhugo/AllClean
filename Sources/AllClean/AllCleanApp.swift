@@ -120,6 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Updater.shared.start()
         NotchController.shared.refresh()
+        AppModel.shared.refreshFullDiskAccess()
+    }
+
+    /// Coming back from System Settings is when Full Disk Access usually changes.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        AppModel.shared.refreshFullDiskAccess()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -237,7 +237,7 @@ impl Mapper<'_> {
             .count();
         let rest = children.split_off(keep);
         for child in &mut children {
-            child.protected = !self.guard.allows(Path::new(&child.path));
+            child.protected |= !self.guard.allows(Path::new(&child.path));
         }
         if !rest.is_empty() {
             children.push(self.other(&rest));
@@ -258,13 +258,16 @@ impl Mapper<'_> {
     }
 }
 
+/// A name that isn't valid Unicode still counts in the map, but can't be chosen: its text
+/// would name a file that doesn't exist.
 fn node(path: &Path, size: u64, is_dir: bool, children: Vec<DiskNode>) -> DiskNode {
+    let text = fsutil::utf8_path(path);
     DiskNode {
         name: fsutil::file_name(path),
-        path: path.to_string_lossy().into_owned(),
+        protected: text.is_none(),
+        path: text.unwrap_or_else(|| path.to_string_lossy().into_owned()),
         size,
         is_dir,
-        protected: false,
         children,
         other_count: None,
     }
@@ -389,6 +392,27 @@ mod tests {
         let projects = child(&tree, "Projects");
         assert!(child(projects, "keep").protected);
         assert!(!child(projects, "old").protected);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_are_not_text_count_but_cannot_be_chosen() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let s = Sandbox::new("utf8");
+        let odd = s
+            .base
+            .join("home/Projects")
+            .join(OsStr::from_bytes(b"old-\xff"));
+        fs::create_dir_all(&odd).unwrap();
+        fs::write(odd.join("a.bin"), vec![3u8; 100_000]).unwrap();
+        s.write("home/Projects/new/b.bin", 100_000);
+        let tree = map(&s.request()).root.unwrap();
+        let projects = child(&tree, "Projects");
+        let node = child(projects, "old-\u{FFFD}");
+        assert!(node.protected);
+        assert!(node.size >= 100_000);
+        assert!(!child(projects, "new").protected);
     }
 
     #[cfg(unix)]

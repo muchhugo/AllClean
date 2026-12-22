@@ -72,6 +72,12 @@ enum Engine {
     struct TrashTarget: Codable {
         var path: String
         var gitRepo: String?
+        /// For a worktree chosen knowing it has work not in a commit. The engine still
+        /// refuses one that got such work after it was listed without it.
+        var changesAccepted: Bool = false
+        /// For a duplicate: the copy that stays. The engine removes the duplicate only while
+        /// that copy is still there, with the same size.
+        var duplicateOf: String? = nil
     }
 
     struct TrashRequest: Codable {
@@ -92,6 +98,9 @@ enum Engine {
         /// Bytes left in swept folders (files in use in the temporary folder). Missing from
         /// older engines.
         var skippedBytes: Int64?
+        /// For each swept folder in `done` (like the temporary folder): the bytes that really
+        /// went. Replaces that item's scanned size. Missing from older engines.
+        var sweptBytes: [String: Int64]?
     }
 
     struct AppsRequest: Codable {
