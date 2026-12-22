@@ -694,14 +694,10 @@ impl Root {
                     this.show_toast(clean_message(0, asked, permanent, 0, 0), cx);
                     return;
                 };
+                // Files in use or changed since the scan inside a swept folder (like Temp)
+                // stay, so they don't count.
+                let freed = result.freed_bytes(&sizes);
                 let done: HashSet<&String> = result.done.iter().collect();
-                // Files in use inside a swept folder (like Temp) stay, so they don't count.
-                let freed: u64 = sizes
-                    .iter()
-                    .filter(|(p, _)| done.contains(p))
-                    .map(|(_, s)| s)
-                    .sum::<u64>()
-                    .saturating_sub(result.skipped_bytes);
                 let gone = done.iter().copied().chain(result.missing.iter()).collect();
                 this.forget_cleaned(&gone);
                 let not_moved = result.failed.len() + result.refused.len();

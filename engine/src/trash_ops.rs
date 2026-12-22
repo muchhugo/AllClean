@@ -97,6 +97,9 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             let outcome = sweep::clean(path, &place.sweep, &|p| guard.allows(p), &remove);
             result.skipped += outcome.skipped;
             result.skipped_bytes += outcome.kept_bytes;
+            result
+                .swept_bytes
+                .insert(item.path.clone(), outcome.removed_bytes);
             result.done.push(item.path.clone());
             continue;
         }

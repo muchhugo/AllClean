@@ -539,3 +539,52 @@ fn names_that_are_not_text_are_left_out() {
     assert!(!paths.iter().any(|p| p.contains('\u{FFFD}')), "{paths:?}");
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }
+
+/// A log written to again after the scan stays in the temporary folder, so it is not freed.
+#[test]
+fn what_stays_in_the_temporary_folder_is_not_counted_as_freed() {
+    use allclean_engine::{TrashRequest, TrashTarget, move_to_trash};
+    let (home, temp) = sandbox("swept-freed");
+    let mb = 1_000_000;
+    for name in ["old.bin", "app.log"] {
+        big_file(&temp.join(name), 2 * mb);
+        age(&temp.join(name), 5);
+    }
+    let req = ScanRequest {
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_: &str| {});
+    let item = result
+        .items
+        .iter()
+        .find(|i| Path::new(&i.path) == temp)
+        .expect("temp folder");
+    assert!(item.size >= 4 * mb as u64);
+
+    // The app writes to its log again before the clean.
+    fs::OpenOptions::new()
+        .append(true)
+        .open(temp.join("app.log"))
+        .unwrap()
+        .write_all(b"more")
+        .unwrap();
+    let res = move_to_trash(&TrashRequest {
+        items: vec![TrashTarget {
+            path: item.path.clone(),
+            git_repo: None,
+        }],
+        permanent: true,
+        home: req.home.clone(),
+        temp_dir: req.temp_dir.clone(),
+        ..TrashRequest::default()
+    });
+    assert!(temp.join("app.log").exists() && !temp.join("old.bin").exists());
+    let freed = res.freed_bytes(&[(item.path.clone(), item.size)]);
+    assert!(
+        (2 * mb as u64..3 * mb as u64).contains(&freed),
+        "freed {freed}, only old.bin went"
+    );
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
