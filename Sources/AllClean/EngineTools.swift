@@ -231,7 +231,8 @@ extension Engine {
         var branch: String?
         var lastCommit: Double?
         var ageDays: Int?
-        /// Has changes that are not committed, or git could not tell.
+        /// Has work that would be lost with its folder (changes not in a commit, ignored
+        /// files, commits no branch holds), is locked, or git could not tell.
         var dirty: Bool
         /// Its folder is gone already.
         var prunable: Bool

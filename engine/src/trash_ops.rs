@@ -6,7 +6,7 @@ use crate::catalog::{self, Roots};
 use crate::fsutil;
 use crate::git;
 use crate::guard::Guard;
-use crate::model::{TrashRequest, TrashResult};
+use crate::model::{TrashRequest, TrashResult, TrashTarget};
 use crate::options::Exclusions;
 use crate::sweep;
 use crate::volumes;
@@ -61,11 +61,29 @@ fn is_missing(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
 }
 
+/// A git worktree is checked again right before it goes: the scan may be old, and work
+/// may have landed in it since. Anything else needs no such check.
+fn worktree_may_go(item: &TrashTarget) -> bool {
+    item.git_repo.as_deref().is_none_or(|repo| {
+        git::worktree_can_go(
+            Path::new(repo),
+            Path::new(&item.path),
+            item.changes_accepted,
+        )
+    })
+}
+
 /// Moves each item to the Trash (the Recycle Bin on Windows), or deletes it for good when the
 /// request says so. Items the guard does not allow are refused and left in place either way.
-/// Afterwards, tells git about worktrees that are gone.
+/// Afterwards, tells git about worktrees deleted for good or already gone. A worktree moved
+/// to the Trash stays known to git, so "Put Back" gives a working worktree again.
 pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
     let ctx = context();
+    move_with(request, &|p| ctx.delete(p).map_err(io::Error::other))
+}
+
+/// [`move_to_trash`], with `to_trash` doing the move to the Trash.
+fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>) -> TrashResult {
     let roots = roots_for(request);
     let guard = guard_for(request, &roots);
     let swept = catalog::swept_places(&roots);
@@ -91,7 +109,7 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
                 if request.permanent {
                     sweep::remove_what_can_go(p)
                 } else {
-                    ctx.delete(p).map_err(std::io::Error::other)
+                    to_trash(p)
                 }
             };
             let outcome = sweep::clean(path, &place.sweep, &|p| guard.allows(p), &remove);
@@ -104,12 +122,21 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             result.refused.push(item.path.clone());
             continue;
         }
-        let removed = !is_missing(path)
-            && if request.permanent {
-                delete_for_good(path).is_ok()
-            } else {
-                ctx.delete(path).is_ok()
-            };
+        if is_missing(path) {
+            result.missing.push(item.path.clone());
+            // A worktree folder deleted outside the app still needs git to forget it.
+            repos.extend(item.git_repo.as_deref().map(PathBuf::from));
+            continue;
+        }
+        if !worktree_may_go(item) {
+            result.refused.push(item.path.clone());
+            continue;
+        }
+        let removed = if request.permanent {
+            delete_for_good(path).is_ok()
+        } else {
+            to_trash(path).is_ok()
+        };
         if removed {
             result.done.push(item.path.clone());
         } else if is_missing(path) {
@@ -118,9 +145,8 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
             result.failed.push(item.path.clone());
             continue;
         }
-        // A worktree folder deleted outside the app still needs git to forget it.
-        if let Some(repo) = &item.git_repo {
-            repos.insert(PathBuf::from(repo));
+        if request.permanent {
+            repos.extend(item.git_repo.as_deref().map(PathBuf::from));
         }
     }
     for repo in repos {
@@ -132,7 +158,6 @@ pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::TrashTarget;
 
     #[test]
     fn missing_items_do_not_count_as_cleaned() {
@@ -141,7 +166,7 @@ mod tests {
         let req = TrashRequest {
             items: vec![TrashTarget {
                 path: missing.to_string_lossy().into_owned(),
-                git_repo: None,
+                ..TrashTarget::default()
             }],
             home: Some(home.to_string_lossy().into_owned()),
             ..TrashRequest::default()
@@ -173,56 +198,176 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_worktree_already_gone_is_still_pruned() {
-        let home = std::env::temp_dir().join(format!("allclean-gone-wt-{}", std::process::id()));
-        let repo = home.join("Projects/app");
-        let worktree = home.join("Projects/app-feature");
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&repo).unwrap();
-        let git = |args: &[&str]| {
-            let status = std::process::Command::new("git")
+    /// A repo with one commit, its `.gitignore` and a linked worktree on its own branch,
+    /// inside a home folder of its own. None when git is not installed.
+    struct WorktreeSandbox {
+        home: PathBuf,
+        repo: PathBuf,
+        worktree: PathBuf,
+    }
+
+    impl WorktreeSandbox {
+        fn new(name: &str) -> Option<WorktreeSandbox> {
+            if !git::is_available() {
+                return None;
+            }
+            let home =
+                std::env::temp_dir().join(format!("allclean-wt-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&home);
+            let sandbox = WorktreeSandbox {
+                repo: home.join("Projects/app"),
+                worktree: home.join("Projects/app-feature"),
+                home,
+            };
+            std::fs::create_dir_all(&sandbox.repo).unwrap();
+            sandbox.git(&sandbox.repo, &["init", "-q"]);
+            std::fs::write(sandbox.repo.join(".gitignore"), ".env\n").unwrap();
+            sandbox.git(&sandbox.repo, &["add", ".gitignore"]);
+            sandbox.git(&sandbox.repo, &["commit", "-q", "-m", "init"]);
+            let path = sandbox.worktree.to_string_lossy().into_owned();
+            sandbox.git(
+                &sandbox.repo,
+                &["worktree", "add", "-q", "-b", "feature", &path],
+            );
+            Some(sandbox)
+        }
+
+        fn git(&self, dir: &Path, args: &[&str]) -> String {
+            let out = std::process::Command::new("git")
                 .arg("-C")
-                .arg(&repo)
-                .args([
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@t",
-                    "-c",
-                    "commit.gpgsign=false",
-                ])
+                .arg(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(["-c", "commit.gpgsign=false"])
                 .args(args)
                 .output()
                 .unwrap();
-            assert!(status.status.success(), "git {args:?} failed");
-            String::from_utf8_lossy(&status.stdout).into_owned()
-        };
-        git(&["init", "-q"]);
-        git(&["commit", "-q", "--allow-empty", "-m", "init"]);
-        git(&[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "feature",
-            &worktree.to_string_lossy(),
-        ]);
-        std::fs::remove_dir_all(&worktree).unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        }
 
-        let req = TrashRequest {
-            items: vec![TrashTarget {
-                path: worktree.to_string_lossy().into_owned(),
-                git_repo: Some(repo.to_string_lossy().into_owned()),
-            }],
-            home: Some(home.to_string_lossy().into_owned()),
-            temp_dir: Some(home.join("other-temp").to_string_lossy().into_owned()),
-            ..TrashRequest::default()
+        fn request(&self, permanent: bool, changes_accepted: bool) -> TrashRequest {
+            TrashRequest {
+                items: vec![TrashTarget {
+                    path: self.worktree.to_string_lossy().into_owned(),
+                    git_repo: Some(self.repo.to_string_lossy().into_owned()),
+                    changes_accepted,
+                }],
+                permanent,
+                home: Some(self.home.to_string_lossy().into_owned()),
+                // The test's home sits in the temporary folder, which is itself a cleanable place.
+                temp_dir: Some(self.home.join("other-temp").to_string_lossy().into_owned()),
+                ..TrashRequest::default()
+            }
+        }
+
+        /// True while git still lists the worktree.
+        fn known_to_git(&self) -> bool {
+            self.git(&self.repo, &["worktree", "list", "--porcelain"])
+                .contains("app-feature")
+        }
+
+        fn assert_refused(&self, request: &TrashRequest, why: &str) {
+            let res = move_to_trash(request);
+            assert_eq!(res.refused.len(), 1, "{why}");
+            assert!(res.done.is_empty(), "{why}");
+            assert!(self.worktree.exists(), "{why}");
+        }
+    }
+
+    impl Drop for WorktreeSandbox {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.home);
+        }
+    }
+
+    #[test]
+    fn a_worktree_already_gone_is_still_pruned() {
+        let Some(s) = WorktreeSandbox::new("gone") else {
+            return;
         };
-        let res = move_to_trash(&req);
-        assert_eq!(res.missing, vec![worktree.to_string_lossy().into_owned()]);
-        assert!(!git(&["worktree", "list", "--porcelain"]).contains("app-feature"));
-        let _ = std::fs::remove_dir_all(&home);
+        std::fs::remove_dir_all(&s.worktree).unwrap();
+        let res = move_to_trash(&s.request(false, false));
+        assert_eq!(res.missing, vec![s.worktree.to_string_lossy().into_owned()]);
+        assert!(!s.known_to_git());
+    }
+
+    #[test]
+    fn a_worktree_that_got_changes_since_the_scan_is_refused() {
+        let Some(s) = WorktreeSandbox::new("changed") else {
+            return;
+        };
+        std::fs::write(s.worktree.join("notes.txt"), b"new work").unwrap();
+        s.assert_refused(&s.request(true, false), "changes not in a commit");
+        assert!(s.worktree.join("notes.txt").exists());
+
+        // Chosen knowing it has changes: it goes, and git forgets it.
+        let res = move_to_trash(&s.request(true, true));
+        assert_eq!(res.done.len(), 1);
+        assert!(!s.worktree.exists());
+        assert!(!s.known_to_git());
+    }
+
+    #[test]
+    fn ignored_files_count_as_work_to_lose() {
+        let Some(s) = WorktreeSandbox::new("ignored") else {
+            return;
+        };
+        std::fs::write(s.worktree.join(".env"), b"SECRET=1").unwrap();
+        s.assert_refused(&s.request(true, false), "an ignored .env");
+    }
+
+    #[test]
+    fn a_commit_no_branch_holds_counts_as_work_to_lose() {
+        let Some(s) = WorktreeSandbox::new("detached") else {
+            return;
+        };
+        s.git(&s.worktree, &["checkout", "-q", "--detach"]);
+        s.git(
+            &s.worktree,
+            &["commit", "-q", "--allow-empty", "-m", "only here"],
+        );
+        s.assert_refused(&s.request(true, false), "a detached commit");
+
+        // The same detached HEAD, once a branch holds its commit, has nothing to lose.
+        s.git(&s.worktree, &["branch", "kept"]);
+        let res = move_to_trash(&s.request(true, false));
+        assert_eq!(res.done.len(), 1);
+    }
+
+    #[test]
+    fn a_locked_worktree_is_always_refused() {
+        let Some(s) = WorktreeSandbox::new("locked") else {
+            return;
+        };
+        let path = s.worktree.to_string_lossy().into_owned();
+        s.git(&s.repo, &["worktree", "lock", &path]);
+        s.assert_refused(&s.request(true, false), "locked");
+        s.assert_refused(&s.request(true, true), "locked, changes accepted");
+        assert!(s.known_to_git());
+    }
+
+    #[test]
+    fn a_worktree_moved_to_the_trash_can_be_put_back() {
+        let Some(s) = WorktreeSandbox::new("put-back") else {
+            return;
+        };
+        let trash = s.home.join("Trash/app-feature");
+        std::fs::create_dir_all(trash.parent().unwrap()).unwrap();
+        let res = move_with(&s.request(false, false), &|p| std::fs::rename(p, &trash));
+        assert_eq!(res.done.len(), 1);
+        assert!(!s.worktree.exists());
+        assert!(
+            s.known_to_git(),
+            "git must not forget a worktree in the Trash"
+        );
+
+        // "Put Back", and the worktree works as before.
+        std::fs::rename(&trash, &s.worktree).unwrap();
+        s.git(&s.worktree, &["status", "--porcelain"]);
+        assert_eq!(
+            s.git(&s.worktree, &["branch", "--show-current"]).trim(),
+            "feature"
+        );
     }
 
     #[test]
@@ -236,7 +381,7 @@ mod tests {
         std::fs::write(&kept, b"keep").unwrap();
         let target = |p: &Path| TrashTarget {
             path: p.to_string_lossy().into_owned(),
-            git_repo: None,
+            ..TrashTarget::default()
         };
         let req = TrashRequest {
             items: vec![target(&caches), target(&kept)],
@@ -268,7 +413,7 @@ mod tests {
         let req = TrashRequest {
             items: vec![TrashTarget {
                 path: link.to_string_lossy().into_owned(),
-                git_repo: None,
+                ..TrashTarget::default()
             }],
             permanent: true,
             home: Some(home.to_string_lossy().into_owned()),
@@ -311,7 +456,7 @@ mod tests {
         let req = TrashRequest {
             items: vec![TrashTarget {
                 path: temp.to_string_lossy().into_owned(),
-                git_repo: None,
+                ..TrashTarget::default()
             }],
             permanent: true,
             home: Some(home.to_string_lossy().into_owned()),
@@ -338,11 +483,11 @@ mod tests {
             items: vec![
                 TrashTarget {
                     path: "/definitely/not/here/allclean-test".into(),
-                    git_repo: None,
+                    ..TrashTarget::default()
                 },
                 TrashTarget {
                     path: fsutil::home().to_string_lossy().into_owned(),
-                    git_repo: None,
+                    ..TrashTarget::default()
                 },
             ],
             ..TrashRequest::default()

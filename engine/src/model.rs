@@ -127,7 +127,12 @@ pub struct ScanResult {
 #[serde(rename_all = "camelCase", default)]
 pub struct TrashTarget {
     pub path: String,
+    /// For git worktrees: the main repository. The worktree is checked with git again
+    /// right before it goes.
     pub git_repo: Option<String>,
+    /// For git worktrees: the person chose it knowing it has work that is not in a commit,
+    /// so that alone does not stop it. A locked worktree is refused anyway.
+    pub changes_accepted: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

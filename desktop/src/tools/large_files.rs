@@ -107,7 +107,7 @@ impl LargeFiles {
                 .map(|f| {
                     let target = TrashTarget {
                         path: f.path.clone(),
-                        git_repo: None,
+                        ..TrashTarget::default()
                     };
                     (target, f.size)
                 })

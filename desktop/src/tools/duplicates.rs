@@ -162,7 +162,7 @@ impl Duplicates {
                 .map(|(f, size)| {
                     let target = TrashTarget {
                         path: f.path.clone(),
-                        git_repo: None,
+                        ..TrashTarget::default()
                     };
                     (target, size)
                 })

@@ -989,7 +989,10 @@ impl Scanner<'_, '_> {
                     if wt.is_main || wt.is_prunable || !fsutil::exists(&wt.path) {
                         continue;
                     }
-                    if self.req.skip_dirty_worktrees && git::has_uncommitted_changes(&wt.path) {
+                    // A locked worktree is one its owner asked git to keep: never offered.
+                    if wt.is_locked
+                        || (self.req.skip_dirty_worktrees && git::has_work_to_lose(&wt.path))
+                    {
                         self.claimed.insert(wt.path.clone());
                         continue;
                     }
