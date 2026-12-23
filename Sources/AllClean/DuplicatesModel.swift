@@ -16,6 +16,8 @@ final class DuplicatesModel: ObservableObject {
     @Published private(set) var wastedBytes: Int64 = 0
     /// More groups were found than the list shows.
     @Published private(set) var truncated = false
+    /// Copies left out of the groups because APFS cloned them: they share blocks on disk.
+    @Published private(set) var clonedBytes: Int64 = 0
     @Published private(set) var progressText = ""
     /// Paths of the copies chosen for removal.
     @Published private(set) var selected: Set<String> = []
@@ -72,6 +74,7 @@ final class DuplicatesModel: ObservableObject {
         groups = result.groups.filter { $0.files.count > 1 }
         wastedBytes = result.wastedBytes
         truncated = result.truncated
+        clonedBytes = result.clonedBytes ?? 0
         searchedPlace = place
         selected = []
         phase = .loaded
@@ -88,6 +91,7 @@ final class DuplicatesModel: ObservableObject {
         groups = result.groups.filter { $0.files.count > 1 }
         wastedBytes = result.wastedBytes
         truncated = result.truncated
+        clonedBytes = result.clonedBytes ?? 0
         place = DiskChoice.home
         searchedPlace = DiskChoice.home
         selected = []

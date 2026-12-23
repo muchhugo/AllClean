@@ -91,6 +91,9 @@ pub(crate) fn find_in(
         if !entry.file_type().is_file() {
             continue;
         }
+        let Some(path) = fsutil::utf8_path(entry.path()) else {
+            continue;
+        };
         let Ok(meta) = entry.metadata() else { continue };
         let size = fsutil::allocated(&meta);
         if size < request.min_size_bytes {
@@ -101,7 +104,7 @@ pub(crate) fn find_in(
         }
         let modified = meta.modified().ok();
         items.push(LargeFile {
-            path: entry.path().to_string_lossy().into_owned(),
+            path,
             name: fsutil::file_name(entry.path()),
             size,
             modified: fsutil::unix_seconds(modified),
@@ -228,6 +231,31 @@ mod tests {
         assert_eq!(result.items[0].kind, FileKind::Video);
         assert!(!result.items[0].protected);
         assert!(result.items[1].protected);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_are_not_text_are_left_out() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let home = std::env::temp_dir().join(format!("allclean-large-utf8-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write(
+            &home
+                .join("Downloads")
+                .join(OsStr::from_bytes(b"movie-\xff.mp4")),
+            3_000_000,
+        );
+        write(&home.join("Downloads/movie.mp4"), 3_000_000);
+        let request = LargeFilesRequest {
+            min_size_bytes: 1_000_000,
+            home: Some(home.to_string_lossy().into_owned()),
+            ..LargeFilesRequest::default()
+        };
+        let result = find_large_files(&request, &mut |_| {});
+        let names: Vec<&str> = result.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["movie.mp4"]);
         let _ = fs::remove_dir_all(&home);
     }
 

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::l10n::Lang;
@@ -173,10 +175,26 @@ pub struct TrashResult {
     /// or refused by the system. Normal for temporary folders, so not an error.
     #[serde(default)]
     pub skipped: usize,
-    /// Bytes those skipped entries hold. They were counted in the item's size, so the
-    /// space freed is the size of what is `done` minus this.
+    /// Bytes those skipped entries hold. Kept for older interfaces: `swept_bytes` is exact.
     #[serde(default)]
     pub skipped_bytes: u64,
+    /// For each folder in `done` that is cleaned from the inside (like the temporary
+    /// folder): the bytes that really went. Entries changed since the scan, in use or
+    /// refused add nothing, so this replaces that item's scanned size.
+    #[serde(default)]
+    pub swept_bytes: BTreeMap<String, u64>,
+}
+
+impl TrashResult {
+    /// The space the cleaned items took, from their scanned `sizes` (path, bytes): what is
+    /// `done`, with each swept folder counted by what really left it.
+    pub fn freed_bytes(&self, sizes: &[(String, u64)]) -> u64 {
+        sizes
+            .iter()
+            .filter(|(path, _)| self.done.contains(path))
+            .map(|(path, size)| self.swept_bytes.get(path).copied().unwrap_or(*size))
+            .fold(0, u64::saturating_add)
+    }
 }
 
 /// Starting settings for a new install on this system.
@@ -502,6 +520,10 @@ pub struct DuplicatesResult {
     pub truncated: bool,
     /// True when the search was stopped before the end. `groups` is empty then.
     pub cancelled: bool,
+    /// Space of copies left out because the file system cloned them from a listed copy
+    /// (APFS on a Mac): they share its blocks, so removing them frees next to nothing.
+    #[serde(default)]
+    pub cloned_bytes: u64,
 }
 
 #[cfg(test)]

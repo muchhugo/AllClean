@@ -444,6 +444,9 @@ impl Scanner<'_, '_> {
         if size < MIN_SIZE || self.stopped() {
             return;
         }
+        let Some(path) = fsutil::utf8_path(&target) else {
+            return;
+        };
         let age = fsutil::days_since(newest, self.now);
         if age < opts.min_days {
             return;
@@ -481,7 +484,7 @@ impl Scanner<'_, '_> {
         };
 
         self.items.push(Item {
-            path: target.to_string_lossy().into_owned(),
+            path,
             name,
             category,
             size,

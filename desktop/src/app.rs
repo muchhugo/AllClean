@@ -316,8 +316,9 @@ impl Root {
             .filter(|i| !i.read_only && self.selected.contains(&i.path))
     }
 
+    /// What cleaning the category can take. Read-only items are only shown.
     pub fn total_in(&self, category: Category) -> u64 {
-        self.items_in(category).map(|i| i.size).sum()
+        crate::tools::freeable::cleanable_size(self.items_in(category))
     }
 
     pub fn never_scanned(&self) -> bool {
@@ -697,14 +698,10 @@ impl Root {
                     this.show_toast(clean_message(0, asked, permanent, 0, 0), cx);
                     return;
                 };
+                // Files in use or changed since the scan inside a swept folder (like Temp)
+                // stay, so they don't count.
+                let freed = result.freed_bytes(&sizes);
                 let done: HashSet<&String> = result.done.iter().collect();
-                // Files in use inside a swept folder (like Temp) stay, so they don't count.
-                let freed: u64 = sizes
-                    .iter()
-                    .filter(|(p, _)| done.contains(p))
-                    .map(|(_, s)| s)
-                    .sum::<u64>()
-                    .saturating_sub(result.skipped_bytes);
                 let gone = done.iter().copied().chain(result.missing.iter()).collect();
                 this.forget_cleaned(&gone);
                 let not_moved = result.failed.len() + result.refused.len();

@@ -135,6 +135,9 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
             let outcome = sweep::clean(path, &place.sweep, &allowed, &remove);
             result.skipped += outcome.skipped;
             result.skipped_bytes += outcome.kept_bytes;
+            result
+                .swept_bytes
+                .insert(item.path.clone(), outcome.removed_bytes);
             result.done.push(item.path.clone());
             continue;
         }
@@ -562,6 +565,62 @@ mod tests {
     fn set_modified(path: &Path, when: SystemTime) {
         let file = std::fs::File::options().write(true).open(path).unwrap();
         file.set_modified(when).unwrap();
+    }
+
+    /// A log written to again after the scan stays in the temporary folder, so it is not freed.
+    #[test]
+    fn what_stays_in_the_temporary_folder_is_not_counted_as_freed() {
+        let base =
+            std::env::temp_dir().join(format!("allclean-swept-freed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (home, temp) = (base.join("home"), base.join("tmp"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&temp).unwrap();
+        let mb = 1_000_000;
+        for name in ["old.bin", "app.log"] {
+            std::fs::write(temp.join(name), vec![7u8; 2 * mb]).unwrap();
+        }
+        let scan_request = crate::ScanRequest {
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(temp.to_string_lossy().into_owned()),
+            ..crate::ScanRequest::default()
+        };
+        let item = two_days_later(|| crate::scan(&scan_request, &mut |_| {}))
+            .items
+            .into_iter()
+            .find(|i| Path::new(&i.path) == temp)
+            .expect("temp folder");
+        assert!(item.size >= 4 * mb as u64);
+
+        // The app writes to its log again a moment before the clean.
+        std::thread::sleep(Duration::from_secs(1));
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(temp.join("app.log"))
+            .unwrap();
+        std::io::Write::write_all(&mut log, b"more").unwrap();
+        drop(log);
+        let req = TrashRequest {
+            items: vec![TrashTarget {
+                path: item.path.clone(),
+                ..TrashTarget::default()
+            }],
+            permanent: true,
+            home: scan_request.home.clone(),
+            temp_dir: scan_request.temp_dir.clone(),
+            ..TrashRequest::default()
+        };
+        // The clock moved so that old.bin arrived a day and half a second ago: old enough,
+        // while the log written to a second after it is still too new.
+        let almost_a_day = Duration::from_secs(86_400) - Duration::from_millis(500);
+        let res = fsutil::clock::moved_ahead(almost_a_day, || move_to_trash(&req));
+        assert!(temp.join("app.log").exists() && !temp.join("old.bin").exists());
+        let freed = res.freed_bytes(&[(item.path.clone(), item.size)]);
+        std::fs::remove_dir_all(&base).ok();
+        assert!(
+            (2 * mb as u64..3 * mb as u64).contains(&freed),
+            "freed {freed}, only old.bin went"
+        );
     }
 
     #[test]

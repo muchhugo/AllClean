@@ -70,6 +70,9 @@ pub struct Outcome {
     pub skipped: usize,
     /// Bytes still there in entries that could only partly go, or not at all.
     pub kept_bytes: u64,
+    /// Bytes that really went: each entry as measured right before it was removed, less
+    /// what of it stayed. Entries skipped as too new or refused add nothing.
+    pub removed_bytes: u64,
 }
 
 /// Removes the entries in `dir` that `sweep` allows right now and `allowed` agrees to.
@@ -87,15 +90,18 @@ pub fn clean(
         }
         // Judged again now: the scan may be minutes old, and a new installer may have
         // started writing here since.
-        if judge(&child, sweep, fsutil::now()).is_none() || !allowed(&child) {
+        let Some(entry) = judge(&child, sweep, fsutil::now()).filter(|_| allowed(&child)) else {
             outcome.skipped += 1;
             continue;
-        }
+        };
         if remove(&child).is_ok() && !fsutil::exists(&child) {
             outcome.removed += 1;
+            outcome.removed_bytes += entry.size;
         } else {
             outcome.skipped += 1;
-            outcome.kept_bytes += fsutil::measure(&child).0;
+            let kept = fsutil::measure(&child).0;
+            outcome.kept_bytes += kept;
+            outcome.removed_bytes += entry.size.saturating_sub(kept);
         }
     }
     outcome

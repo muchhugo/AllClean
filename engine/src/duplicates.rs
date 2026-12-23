@@ -4,7 +4,9 @@
 //! compared byte by byte, so two files are called copies only when every byte
 //! matches. The same folders the big-files list skips are skipped here, links are
 //! not followed, and two names of one file (a hard link) don't count: deleting one
-//! frees nothing. Files on the "never delete" list are left out.
+//! frees nothing. Neither do copies that APFS cloned (Finder's Duplicate makes them):
+//! they share their blocks on disk, so they are left out of the groups and counted apart.
+//! Files on the "never delete" list are left out.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -91,8 +93,44 @@ pub(crate) fn find_in(
             ..DuplicatesResult::default()
         };
     }
+    let (sets, cloned_bytes) = drop_clones(sets, &file_id::clone_key);
     let guard = root.guard(&request.rules, home, request.temp_dir.as_deref());
-    summarize(sets, &guard, request.limit)
+    DuplicatesResult {
+        cloned_bytes,
+        ..summarize(sets, &guard, request.limit)
+    }
+}
+
+/// Keeps one file of each set of pure clones, the oldest, and drops sets left with one file.
+/// Returns the sets and the bytes of the clones left out. `clone_key` tells which files
+/// share their data on disk; `None` means a file shares it with no one.
+fn drop_clones(
+    sets: Vec<Vec<Candidate>>,
+    clone_key: &dyn Fn(&Path) -> Option<(u64, u64)>,
+) -> (Vec<Vec<Candidate>>, u64) {
+    let mut cloned = 0u64;
+    let mut kept_sets = Vec::with_capacity(sets.len());
+    for mut set in sets {
+        set.sort_by(|a, b| {
+            (a.modified.is_none(), a.modified, &a.path).cmp(&(
+                b.modified.is_none(),
+                b.modified,
+                &b.path,
+            ))
+        });
+        let mut seen = HashSet::new();
+        set.retain(|file| {
+            let first = clone_key(&file.path).is_none_or(|key| seen.insert(key));
+            if !first {
+                cloned = cloned.saturating_add(file.size);
+            }
+            first
+        });
+        if set.len() > 1 {
+            kept_sets.push(set);
+        }
+    }
+    (kept_sets, cloned)
 }
 
 struct Finder<'a> {
@@ -133,7 +171,11 @@ impl Finder<'_> {
                 continue;
             }
             let Ok(meta) = entry.metadata() else { continue };
-            if meta.len() < min_size || exclusions.is_excluded(entry.path()) {
+            // A name that isn't valid Unicode can't be named back to the engine to move.
+            if meta.len() < min_size
+                || exclusions.is_excluded(entry.path())
+                || fsutil::utf8_path(entry.path()).is_none()
+            {
                 continue;
             }
             if file_id::hard_link_key(&meta).is_some_and(|key| !seen_links.insert(key)) {
@@ -269,7 +311,7 @@ fn summarize(sets: Vec<Vec<Candidate>>, guard: &Guard, limit: usize) -> Duplicat
         groups,
         wasted_bytes,
         truncated,
-        cancelled: false,
+        ..DuplicatesResult::default()
     }
 }
 
@@ -416,6 +458,56 @@ mod tests {
         assert_eq!(videos.files.iter().filter(|f| f.keep).count(), 1);
         assert_eq!(result.wasted_bytes, 600_000 + 5_000);
         assert!(!result.truncated && !result.cancelled);
+    }
+
+    #[test]
+    fn clones_share_their_blocks_so_they_are_counted_apart() {
+        let file = |path: &str, days: u64| Candidate {
+            path: PathBuf::from(path),
+            size: 100,
+            modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(days * 86_400)),
+        };
+        // "photo copy" is Finder's clone of "photo"; "backup" is a real second copy.
+        // "a" and "b" are clones of each other with no other copy: nothing to free.
+        let sets = vec![
+            vec![
+                file("/h/photo copy", 9),
+                file("/h/photo", 1),
+                file("/h/backup", 5),
+            ],
+            vec![file("/h/a", 1), file("/h/b", 2)],
+        ];
+        let key = |p: &Path| match p.to_str()? {
+            "/h/photo" | "/h/photo copy" => Some((1, 7)),
+            "/h/a" | "/h/b" => Some((1, 8)),
+            _ => None,
+        };
+        let (sets, cloned) = drop_clones(sets, &key);
+        assert_eq!(cloned, 200);
+        assert_eq!(sets.len(), 1);
+        let paths: Vec<&Path> = sets[0].iter().map(|c| c.path.as_path()).collect();
+        assert_eq!(paths, [Path::new("/h/photo"), Path::new("/h/backup")]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_are_not_text_are_left_out() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let s = Sandbox::new("utf8");
+        let data = content(20_000, 5);
+        s.write("home/a/photo.jpg", &data);
+        s.write("home/b/photo.jpg", &data);
+        let odd = s
+            .base
+            .join("home/c")
+            .join(OsStr::from_bytes(b"photo-\xff.jpg"));
+        fs::create_dir_all(odd.parent().unwrap()).unwrap();
+        fs::write(&odd, &data).unwrap();
+        let result = find_duplicates(&s.request(), &mut |_| {});
+        assert_eq!(result.groups.len(), 1);
+        assert_eq!(names(&result.groups[0]), ["photo.jpg", "photo.jpg"]);
+        assert_eq!(result.wasted_bytes, 20_000);
     }
 
     #[test]

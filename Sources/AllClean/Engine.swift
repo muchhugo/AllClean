@@ -98,6 +98,9 @@ enum Engine {
         /// Bytes left in swept folders (files in use in the temporary folder). Missing from
         /// older engines.
         var skippedBytes: Int64?
+        /// For each swept folder in `done` (like the temporary folder): the bytes that really
+        /// went. Replaces that item's scanned size. Missing from older engines.
+        var sweptBytes: [String: Int64]?
     }
 
     struct AppsRequest: Codable {

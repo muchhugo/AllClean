@@ -528,3 +528,31 @@ fn linux_caches_and_places_worth_a_look() {
     assert!(find("/var/tmp").is_none());
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }
+
+/// Linux lets a file name hold bytes that aren't text. Such a path can't be named back to the
+/// engine, so it is left out instead of listed under a name that reads as already gone.
+#[cfg(target_os = "linux")]
+#[test]
+fn names_that_are_not_text_are_left_out() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let (home, temp) = sandbox("not-utf8");
+    let ext = catalog::installer_extensions()[0];
+    let name = [b"setup-\xff.".as_slice(), ext.as_bytes()].concat();
+    let odd = home.join("Downloads").join(OsStr::from_bytes(&name));
+    let plain = home.join(format!("Downloads/setup.{ext}"));
+    for path in [&odd, &plain] {
+        big_file(path, 2_000_000);
+        age(path, 30);
+    }
+    let req = ScanRequest {
+        home: Some(home.to_string_lossy().into()),
+        temp_dir: Some(temp.to_string_lossy().into()),
+        ..ScanRequest::default()
+    };
+    let result = scan(&req, &mut |_: &str| {});
+    let paths: Vec<&str> = result.items.iter().map(|i| i.path.as_str()).collect();
+    assert!(paths.iter().any(|p| Path::new(p) == plain), "{paths:?}");
+    assert!(!paths.iter().any(|p| p.contains('\u{FFFD}')), "{paths:?}");
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
