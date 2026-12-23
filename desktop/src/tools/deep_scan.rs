@@ -93,17 +93,11 @@ impl Root {
         }
         let group = self.deep.queue.remove(0);
         self.deep.running = Some(group);
-        // A scan looks at the home folder, whatever disk the page showed last.
+        // Each group looks where its page looks: the disk chosen there stays chosen.
         match group {
             ScanGroup::Branches => self.load_branches(cx),
-            ScanGroup::LargeFiles => {
-                self.large.place = None;
-                self.find_large(cx);
-            }
-            ScanGroup::Duplicates => {
-                self.dupes.place = None;
-                self.find_dupes(cx);
-            }
+            ScanGroup::LargeFiles => self.find_large(cx),
+            ScanGroup::Duplicates => self.find_dupes(cx),
         }
         cx.notify();
     }

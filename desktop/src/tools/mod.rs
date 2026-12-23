@@ -5,6 +5,7 @@ pub mod branches;
 pub mod deep_scan;
 pub mod disk_map;
 pub mod duplicates;
+pub mod failures;
 pub mod freeable;
 pub mod large_files;
 pub mod places;

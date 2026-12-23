@@ -101,6 +101,14 @@ enum Engine {
         /// For each swept folder in `done` (like the temporary folder): the bytes that really
         /// went. Replaces that item's scanned size. Missing from older engines.
         var sweptBytes: [String: Int64]?
+        /// Why each path in `failed` or `refused` stayed, as the engine's codes ("inUse",
+        /// "noPermission", …). Missing from older engines.
+        var reasons: [String: String]?
+
+        /// Every path that stayed, in the order the engine reported them, with its reason.
+        var failures: [CleanupFailure] {
+            (failed + (refused ?? [])).map { CleanupFailure(path: $0, reason: reasons?[$0]) }
+        }
     }
 
     struct AppsRequest: Codable {

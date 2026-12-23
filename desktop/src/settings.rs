@@ -308,13 +308,15 @@ pub struct Settings {
     /// What the last scan found, so the tray has something to say after a restart.
     #[serde(deserialize_with = "summary_or_none")]
     pub last_scan: Option<ScanSummary>,
+    /// The notice that closing the window keeps AllClean in the tray was shown once.
+    pub tray_notice_shown: bool,
 }
 
 /// The total a scan left to free, and when that scan ran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
-    /// Bytes, as the overview's total.
+    /// Bytes cleaning would take, without the scan groups, as the tray shows them.
     pub total: u64,
     /// Seconds since 1970.
     pub scanned_at: u64,
@@ -337,6 +339,7 @@ impl Default for Settings {
             scan_mode: ScanMode::Full,
             custom_scan: ScanGroups::ALL,
             last_scan: None,
+            tray_notice_shown: false,
         }
     }
 }
@@ -387,6 +390,12 @@ impl Settings {
         if let Err(error) = write_atomic(&path, self) {
             crate::log::line(&format!("could not save settings: {error}"));
         }
+    }
+
+    /// True the first time the window closes to the tray, so the notice shows once.
+    /// Marks it shown, ready to be saved.
+    pub fn take_tray_notice(&mut self) -> bool {
+        !std::mem::replace(&mut self.tray_notice_shown, true)
     }
 
     fn sanitized(mut self) -> Settings {
@@ -605,6 +614,17 @@ mod tests {
             serde_json::from_str(r#"{"lastScan": "soon", "showTray": false}"#).unwrap();
         assert_eq!(read.last_scan, None);
         assert!(!read.show_tray);
+    }
+
+    #[test]
+    fn the_tray_notice_shows_only_once() {
+        // Settings from before the notice existed have not shown it yet.
+        let mut s: Settings = serde_json::from_str(r#"{"showTray": true}"#).unwrap();
+        assert!(s.take_tray_notice());
+        assert!(!s.take_tray_notice());
+        let saved = serde_json::to_string(&s).unwrap();
+        let mut read: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!read.take_tray_notice(), "{saved}");
     }
 
     #[test]

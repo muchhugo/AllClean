@@ -1,5 +1,5 @@
-//! What "can be freed" adds up to on the overview, in the sidebar and in the tray: the
-//! cleanup categories plus what the scan groups found. The groups are never chosen for
+//! What "can be freed" adds up to on the overview and in the sidebar: the cleanup
+//! categories plus what the scan groups found. The tray shows only the cleanup part. The groups are never chosen for
 //! cleaning, so the screens show them apart, as something to look at first.
 //!
 //! The same bytes can turn up in more than one list: an old installer in Downloads is also a
@@ -18,9 +18,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use allclean_engine::{DuplicateGroup, Item, LargeFile};
+use allclean_engine::{Category, DuplicateGroup, Item, LargeFile};
 
-use crate::app::Root;
+use crate::app::{CATEGORIES, Root};
 use crate::settings::ScanGroup;
 use crate::tools::deep_scan::GroupState;
 
@@ -45,6 +45,12 @@ impl Freeable {
 
     pub fn total(&self) -> u64 {
         self.cleanup + self.review()
+    }
+
+    /// The figure the tray shows: only what cleaning takes. Large files and duplicates are
+    /// the person's own files, so a figure that held them would read as junk.
+    pub fn tray(&self) -> u64 {
+        self.cleanup
     }
 
     /// A group's share of [`Freeable::review`].
@@ -111,6 +117,28 @@ pub fn cleanable_size<'a>(items: impl IntoIterator<Item = &'a Item>) -> u64 {
         .filter(|i| !i.read_only)
         .map(|i| i.size)
         .sum()
+}
+
+/// What cleaning everything ticked takes, by cleanup category, in the order the categories
+/// show: how many items and their size. Read-only items are only shown, and categories with
+/// nothing ticked are left out. The scan groups (large files, duplicates, branches) have
+/// their own lists, so they are never part of it.
+pub fn chosen_by_category(
+    items: &[Item],
+    selected: &HashSet<String>,
+) -> Vec<(Category, usize, u64)> {
+    CATEGORIES
+        .into_iter()
+        .map(|category| {
+            let chosen = items
+                .iter()
+                .filter(|i| i.category == category && !i.read_only && selected.contains(&i.path));
+            chosen.fold((category, 0, 0), |(c, n, size), i| {
+                (c, n + 1, size + i.size)
+            })
+        })
+        .filter(|(_, count, _)| *count > 0)
+        .collect()
 }
 
 /// True when `path`, or a folder it sits in, was counted.
@@ -186,6 +214,54 @@ mod tests {
             wasted: size * (files.len() as u64 - 1),
             files,
         }
+    }
+
+    #[test]
+    fn everything_ticked_is_split_by_category() {
+        let mut browser = item("/home/a/.cache/browser", 30);
+        browser.category = Category::Browsers;
+        let mut shown_only = item("/var/cache/thing", 500);
+        shown_only.category = Category::Browsers;
+        shown_only.read_only = true;
+        let mut unticked = item("/home/a/proj/target", 700);
+        unticked.category = Category::Developer;
+        let items = [
+            item("/home/a/.cache/x", 100),
+            browser,
+            item("/home/a/.cache/y", 20),
+            shown_only,
+            unticked,
+        ];
+        let selected: HashSet<String> = [
+            "/home/a/.cache/x",
+            "/home/a/.cache/y",
+            "/home/a/.cache/browser",
+            "/var/cache/thing",
+            "/home/a/movie.mkv",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(
+            chosen_by_category(&items, &selected),
+            [(Category::System, 2, 120), (Category::Browsers, 1, 30)]
+        );
+    }
+
+    #[test]
+    fn the_tray_counts_only_the_cleanup() {
+        let items = [item("/home/a/.cache/x", 100)];
+        let files = [large("/home/a/movie.mkv", 1_000, false)];
+        let groups = [group(
+            50,
+            vec![
+                copy("/home/a/p1.jpg", true, false),
+                copy("/home/a/p2.jpg", false, false),
+            ],
+        )];
+        let freeable = add_up(&items, Some(&files), Some((&groups, 50)));
+        assert_eq!(freeable.total(), 1_150);
+        assert_eq!(freeable.tray(), 100);
     }
 
     #[test]
