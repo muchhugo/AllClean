@@ -2408,6 +2408,20 @@ pub fn default_rules(lang: Lang) -> Vec<Rule> {
                 "Copias de seguridad del iPhone",
                 lang,
             ),
+            rule(
+                "~/Library/Application Support/Firefox",
+                "Perfis do Firefox",
+                "Firefox profiles",
+                "Perfiles de Firefox",
+                lang,
+            ),
+            rule(
+                "~/Library/Thunderbird",
+                "E-mails do Thunderbird",
+                "Thunderbird mail",
+                "Correo de Thunderbird",
+                lang,
+            ),
         ]);
     }
     list

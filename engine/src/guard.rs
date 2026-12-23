@@ -39,6 +39,9 @@ const ALWAYS_KEPT: &[&str] = &[
     "Library/Messages",
     "Library/Mobile Documents",
     "Library/CloudStorage",
+    // Browser and mail profiles: every Firefox edition shares one profiles folder.
+    "Library/Application Support/Firefox",
+    "Library/Thunderbird",
     // Windows: saved passwords, encryption keys, certificates, synced files, mail and browser profiles.
     "AppData/Roaming/Microsoft/Credentials",
     "AppData/Local/Microsoft/Credentials",
@@ -189,13 +192,13 @@ impl Guard {
         {
             return fsutil::extension(path) == "app";
         }
-        let Some(rest) = self.home.as_deref().and_then(|h| path.strip_prefix(h).ok()) else {
+        let Some(home) = self.home.as_deref() else {
             return self.inside_volume(path);
         };
-        if ALWAYS_KEPT
-            .iter()
-            .any(|kept| starts_with_ignoring_case(rest, Path::new(kept)))
-        {
+        let Ok(rest) = path.strip_prefix(home) else {
+            return self.inside_volume(path);
+        };
+        if is_always_kept(home, path) {
             return false;
         }
         let mut parts = rest.components();
@@ -209,6 +212,16 @@ impl Guard {
                 .iter()
                 .any(|k| k.eq_ignore_ascii_case(&first)))
     }
+}
+
+/// True when `path` is one of the places in the home folder that hold keys, passwords,
+/// mail or browser profiles, or is inside one. Nothing there is ever moved.
+pub(crate) fn is_always_kept(home: &Path, path: &Path) -> bool {
+    path.strip_prefix(home).is_ok_and(|rest| {
+        ALWAYS_KEPT
+            .iter()
+            .any(|kept| starts_with_ignoring_case(rest, Path::new(kept)))
+    })
 }
 
 impl Guard {
@@ -385,10 +398,14 @@ mod tests {
             ".password-store/mail.gpg",
             ".thunderbird/a/Mail",
             ".mozilla/firefox/a/places.sqlite",
+            "Library/Application Support/Firefox/Profiles/a.dev-edition-default/logins.json",
+            "Library/Application Support/firefox/profiles.ini",
+            "Library/Thunderbird/Profiles/a/Mail",
         ] {
             assert!(!g.allows(&home.join(kept)), "{kept}");
         }
         assert!(g.allows(&home.join("AppData/Local/Mozilla/Firefox/Profiles/a/cache2")));
+        assert!(g.allows(&home.join("Library/Caches/Firefox/Profiles/a/cache2")));
         assert!(g.allows(&home.join(".var/app/org.gimp.GIMP/cache")));
     }
 

@@ -165,6 +165,71 @@ fn linux_matches_launchers_flatpaks_snaps_and_programs() {
     let _ = fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
+#[test]
+fn linux_keeps_data_of_apps_in_opt_appimages_user_tools_and_logins() {
+    let base = sandbox("linux-more");
+    let home = base.join("home");
+    let root = base.join("root");
+    let launchers = root.join("usr/share/applications");
+    fs::create_dir_all(&launchers).unwrap();
+    // Brave starts through a link in /usr/bin and keeps its data in "BraveSoftware".
+    fs::write(
+        launchers.join("brave-browser.desktop"),
+        "[Desktop Entry]\nName=Brave Web Browser\nExec=/usr/bin/brave-browser-stable %U\n",
+    )
+    .unwrap();
+    // Unity Hub keeps its data in "unity3d".
+    fs::write(
+        launchers.join("unityhub.desktop"),
+        "[Desktop Entry]\nName=Unity Hub\nExec=/opt/unityhub/unityhub %U\n",
+    )
+    .unwrap();
+    // A program in its maker's folder in /opt, started through a link with a short name.
+    fs::write(
+        launchers.join("pf.desktop"),
+        "[Desktop Entry]\nName=PF\nExec=env GDK_SCALE=2 /usr/bin/pf %F\n",
+    )
+    .unwrap();
+    big_file(&root.join("opt/acme/pixelforge/pf"), 1);
+    for program in [
+        "htop", "nvim", "git", "obs", "vlc", "steam", "curl", "wget", "less",
+    ] {
+        big_file(&root.join("usr/bin").join(program), 1);
+    }
+    big_file(&home.join("Applications/LM-Studio-0.3.5-x64.AppImage"), 1);
+    big_file(&home.join("Downloads/Obsidian-1.5.3.AppImage"), 1);
+    big_file(&home.join("go/bin/lazygit"), 1);
+    big_file(&home.join(".bun/bin/opencode"), 1);
+    big_file(&root.join("home/linuxbrew/.linuxbrew/bin/btop"), 1);
+    for dir in [
+        ".config/BraveSoftware",
+        ".cache/BraveSoftware",
+        ".config/unity3d",
+        ".config/pixelforge",
+        ".config/LM Studio",
+        ".config/obsidian",
+        ".config/lazygit",
+        ".local/share/opencode",
+        ".config/btop",
+        ".config/gcloud",
+        ".config/github-copilot",
+        ".config/gh",
+        ".config/rclone",
+        ".local/share/webkitgtk",
+        ".cache/webkitgtk-6.0",
+        ".config/OldPaintTool",
+    ] {
+        fs::create_dir_all(home.join(dir)).unwrap();
+    }
+
+    let known = linux_known_apps(&home, &root, &InstalledApps::default());
+    let found = linux_leftovers(&home, &known);
+    let names: Vec<&str> = found.iter().map(|l| l.app.as_str()).collect();
+    assert_eq!(names, ["OldPaintTool"]);
+    let _ = fs::remove_dir_all(&base);
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn the_scan_lists_old_leftovers_and_leaves_recent_or_protected_ones() {
