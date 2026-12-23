@@ -134,7 +134,9 @@ final class ReviewScan: ObservableObject {
             status = .cancelled
         }
         statuses[group] = status
-        // The group's list now counts in the total the badge shows.
+        // The group may have listed paths that were removed while it ran. Dropping them also
+        // sets the badge, now that the group's list counts in its total.
+        AppModel.shared.dropRemovedDuringScan()
         AppModel.shared.updateDockBadge()
         NSLog("AllClean scan part %@ ended: %@", group.rawValue, status.rawValue)
     }

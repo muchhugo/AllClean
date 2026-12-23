@@ -12,9 +12,21 @@ struct CategoryListView: View {
 
     private var all: [FoundItem] { model.items(in: category) }
 
+    /// The filters that have something to show. A filter whose last item was cleaned goes away.
+    private var availableFilters: Set<Filter> {
+        var filters: Set<Filter> = [.all]
+        if all.contains(where: { $0.tagKind == .old }) { filters.insert(.unused) }
+        if all.contains(where: { $0.tagKind == .gone }) { filters.insert(.removed) }
+        return filters
+    }
+
+    /// The chosen filter, or All once the chosen one has nothing left, so the list never sticks
+    /// on "No items found".
+    private var activeFilter: Filter { availableFilters.contains(filter) ? filter : .all }
+
     private var visible: [FoundItem] {
         all.filter { item in
-            switch filter {
+            switch activeFilter {
             case .all: return true
             case .unused: return item.tagKind == .old
             case .removed: return item.tagKind == .gone
@@ -27,8 +39,11 @@ struct CategoryListView: View {
         }
     }
 
-    private var chosen: [FoundItem] { all.filter { model.isSelected($0) } }
+    /// What a clean takes: only the ticked items on screen. Ticked items that the search or the
+    /// filter hide stay, and the bar says how many.
+    private var chosen: [FoundItem] { visible.filter { model.isSelected($0) } }
     private var chosenSize: Int64 { chosen.reduce(0) { $0 + $1.size } }
+    private var hiddenChosenCount: Int { all.filter { model.isSelected($0) }.count - chosen.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -49,6 +64,9 @@ struct CategoryListView: View {
         }
         .overlay(alignment: .bottom) { actionBar }
         .navigationTitle(category.title)
+        .onChange(of: availableFilters) {
+            if !availableFilters.contains(filter) { filter = .all }
+        }
         .confirmationDialog(
             Removal.confirmTitle(count: chosen.count, noun: .items),
             isPresented: $confirming,
@@ -73,7 +91,7 @@ struct CategoryListView: View {
         PageHeader(symbol: category.symbol, tint: category.tint, title: category.title, detail: category.subtitle) {
             HStack(spacing: Space.m) {
                 InlineSearch(text: $search, prompt: tr("Buscar", "Search", "Buscar"))
-                if all.contains(where: { $0.tagKind == .old || $0.tagKind == .gone }) {
+                if availableFilters.count > 1 {
                     filterPicker
                 }
                 Spacer(minLength: 0)
@@ -89,13 +107,31 @@ struct CategoryListView: View {
         }
     }
 
+    /// Where things go, or why the button waits, or how many ticked items the search or the
+    /// filter hide.
+    private var barHint: String {
+        if model.isScanning {
+            return tr("Dá para limpar quando a análise terminar.", "You can clean once the scan finishes.",
+                      "Podrás limpiar cuando termine el análisis.")
+        }
+        let hidden = hiddenChosenCount
+        guard hidden > 0 else { return Removal.hint }
+        return hidden == 1
+            ? tr("1 item marcado está escondido pela busca ou pelo filtro e fica de fora.",
+                 "1 ticked item is hidden by the search or the filter and stays out.",
+                 "1 elemento marcado está oculto por la búsqueda o el filtro y queda fuera.")
+            : tr("\(hidden) itens marcados estão escondidos pela busca ou pelo filtro e ficam de fora.",
+                 "\(hidden) ticked items are hidden by the search or the filter and stay out.",
+                 "\(hidden) elementos marcados están ocultos por la búsqueda o el filtro y quedan fuera.")
+    }
+
     private var filterPicker: some View {
         Picker(tr("Mostrar", "Show", "Mostrar"), selection: $filter) {
             Text(tr("Todos (\(all.count))", "All (\(all.count))", "Todos (\(all.count))")).tag(Filter.all)
-            if all.contains(where: { $0.tagKind == .old }) {
+            if availableFilters.contains(.unused) {
                 Text(tr("Sem uso há tempo", "Unused for a while", "Sin usar desde hace tiempo")).tag(Filter.unused)
             }
-            if all.contains(where: { $0.tagKind == .gone }) {
+            if availableFilters.contains(.removed) {
                 Text(tr("De apps removidos", "From removed apps", "De apps eliminadas")).tag(Filter.removed)
             }
         }
@@ -132,12 +168,14 @@ struct CategoryListView: View {
                     HStack(spacing: Space.xs) {
                         Text(Fmt.bytes(chosenSize))
                             .foregroundStyle(chosen.isEmpty ? Color.secondary : Color.brand)
-                        Text(tr("· \(chosen.count) selecionados", "· \(chosen.count) selected",
-                                "· \(chosen.count) seleccionados"))
+                        Text(chosen.count == 1
+                             ? tr("· 1 selecionado", "· 1 selected", "· 1 seleccionado")
+                             : tr("· \(chosen.count) selecionados", "· \(chosen.count) selected",
+                                  "· \(chosen.count) seleccionados"))
                     }
                     .font(.headline)
                     .monospacedDigit()
-                    Text(Removal.hint)
+                    Text(barHint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -156,7 +194,7 @@ struct CategoryListView: View {
                 }
                 .primaryButton()
                 .controlSize(.large)
-                .disabled(chosen.isEmpty || model.isCleaning)
+                .disabled(chosen.isEmpty || !model.canClean)
                 .keyboardShortcut(.delete, modifiers: .command)
             }
             .padding(.leading, Space.l)

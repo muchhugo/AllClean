@@ -164,54 +164,88 @@ final class ToolsModel: ObservableObject {
                 model.progressText = ""
                 if let items {
                     Notifier.post(tr("Busca concluída", "Search finished", "Búsqueda terminada"),
-                                  tr("\(items.count) arquivos grandes encontrados.", "\(items.count) large files found.",
-                                     "\(items.count) archivos grandes encontrados."))
+                                  items.count == 1
+                                      ? tr("1 arquivo grande encontrado.", "1 large file found.",
+                                           "1 archivo grande encontrado.")
+                                      : tr("\(items.count) arquivos grandes encontrados.", "\(items.count) large files found.",
+                                           "\(items.count) archivos grandes encontrados."))
                 }
             }
         }
     }
 
-    /// Moves the app and its ticked leftovers to the Trash. An open app is never moved.
+    /// The app being uninstalled, so its row and its screen can show it and nothing else starts.
+    @Published private(set) var uninstalling: String?
+
+    /// What the engine did with an app and with its leftovers.
+    private struct UninstallOutcome {
+        let app: Engine.TrashResult
+        /// Nil when the app stayed, so its data was never touched.
+        let leftovers: Engine.TrashResult?
+    }
+
+    /// Removes the app and its ticked leftovers off the main thread, so a big app like Xcode
+    /// doesn't freeze the window. An open app is never removed.
+    ///
+    /// The app bundle always goes to the Trash, even when Settings say to delete for good: a
+    /// move to the Trash takes the whole bundle or nothing, while deleting file by file can stop
+    /// halfway at a part the system protects and leave an app that no longer opens. Its leftovers
+    /// follow the setting.
     func uninstall(_ app: Engine.InstalledApp) {
+        guard uninstalling == nil, clearing == nil else { return }
         guard !isRunning(app) else {
             AppModel.shared.toast = tr("Feche o \(app.name) antes de desinstalar.",
                                        "Quit \(app.name) before uninstalling it.",
                                        "Cierra \(app.name) antes de desinstalar.")
             return
         }
-        // The app goes first. Its data follows only once the app itself is in the Trash,
-        // so an app that can't be moved never loses its data.
+        uninstalling = app.id
+        let chosen = chosenLeftovers(of: app)
         let rules = SettingsStore.shared.rules
         let permanent = SettingsStore.shared.deleteForGood
-        let first = Engine.moveToTrash([Engine.TrashTarget(path: app.path, gitRepo: nil)], rules: rules,
-                                       permanent: permanent)
-        let appGone = first.done.contains(app.path)
-        var freed: Int64 = appGone ? app.size : 0
-        var notMoved = 0
-        var moved = appGone ? 1 : 0
-        var missing = 0
-        if appGone {
-            let chosen = chosenLeftovers(of: app)
-            if !chosen.isEmpty {
-                let rest = Engine.moveToTrash(chosen.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
-                                              rules: rules, permanent: permanent)
-                let done = Set(rest.done)
-                freed += chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
-                notMoved = Removal.notRemoved(rest)
-                moved += done.count
-                missing = rest.missing?.count ?? 0
+        Task.detached(priority: .userInitiated) {
+            let outcome = ToolsModel.removeApp(app, leftovers: chosen, rules: rules, permanent: permanent)
+            await MainActor.run {
+                ToolsModel.shared.finishUninstall(app, leftovers: chosen, outcome: outcome, permanent: permanent)
             }
         }
+    }
 
-        if appGone {
+    /// The app goes first. Its data follows only once the app itself is in the Trash, so an app
+    /// that can't be moved never loses its data. Blocks, so it runs off the main thread.
+    nonisolated private static func removeApp(_ app: Engine.InstalledApp, leftovers: [Engine.Leftover],
+                                              rules: [ExclusionRule], permanent: Bool) -> UninstallOutcome {
+        let first = Engine.moveToTrash([Engine.TrashTarget(path: app.path, gitRepo: nil)], rules: rules,
+                                       permanent: false)
+        guard first.done.contains(app.path), !leftovers.isEmpty else {
+            return UninstallOutcome(app: first, leftovers: nil)
+        }
+        let rest = Engine.moveToTrash(leftovers.map { Engine.TrashTarget(path: $0.path, gitRepo: nil) },
+                                      rules: rules, permanent: permanent)
+        return UninstallOutcome(app: first, leftovers: rest)
+    }
+
+    private func finishUninstall(_ app: Engine.InstalledApp, leftovers chosen: [Engine.Leftover],
+                                 outcome: UninstallOutcome, permanent: Bool) {
+        uninstalling = nil
+        if outcome.app.done.contains(app.path) {
+            let rest = outcome.leftovers
+            let done = Set(rest?.done ?? [])
+            let gone = done.union(rest?.missing ?? [])
+            let freed = chosen.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
             apps.removeAll { $0.id == app.id }
             forgetChoices(of: app)
-            AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
-                                                        changed: moved, missing: missing)
-        } else if first.missing?.contains(app.path) == true {
+            AppModel.shared.toast = Self.uninstallMessage(app, freedLeftovers: freed, removedLeftovers: done.count,
+                                                          notRemoved: rest.map(Removal.notRemoved) ?? 0,
+                                                          missing: rest?.missing?.count ?? 0, permanent: permanent)
+            var sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
+            sizes[app.path] = app.size
+            RemovedPaths.announce(gone.union([app.path]), sizes: sizes, remeasureApps: false)
+        } else if outcome.app.missing?.contains(app.path) == true {
             apps.removeAll { $0.id == app.id }
             forgetChoices(of: app)
             AppModel.shared.toast = Removal.missingMessage(1)
+            RemovedPaths.announce([app.path], remeasureApps: false)
         } else {
             AppModel.shared.toast = tr(
                 "Não deu para remover o \(app.name). Apps instalados pelo sistema ou por outro usuário pedem que você use o Finder.",
@@ -219,6 +253,33 @@ final class ToolsModel: ObservableObject {
                 "No se pudo quitar \(app.name). Para las apps instaladas por el sistema o por otro usuario, usa el Finder.")
             loadApps()
         }
+    }
+
+    /// The toast after an uninstall. The app always went to the Trash; its leftovers went
+    /// there too, or were deleted for good when Settings say so.
+    private static func uninstallMessage(_ app: Engine.InstalledApp, freedLeftovers: Int64, removedLeftovers: Int,
+                                         notRemoved: Int, missing: Int, permanent: Bool) -> String {
+        guard permanent else {
+            return Removal.doneMessage(freed: app.size + freedLeftovers, notMoved: notRemoved, permanent: false,
+                                       changed: 1 + removedLeftovers, missing: missing)
+        }
+        let problems = Removal.problems(notMoved: notRemoved, missing: missing)
+        let amount = Fmt.bytes(freedLeftovers)
+        let message: String
+        switch removedLeftovers {
+        case 0:
+            message = tr("O \(app.name) foi para a Lixeira.", "\(app.name) moved to the Trash.",
+                         "\(app.name) se movió a la Papelera.")
+        case 1:
+            message = tr("O \(app.name) foi para a Lixeira e 1 item que ele guardava foi apagado para sempre (≈ \(amount)).",
+                         "\(app.name) moved to the Trash and 1 item it kept was deleted for good (≈ \(amount)).",
+                         "\(app.name) se movió a la Papelera y 1 elemento que guardaba se borró para siempre (≈ \(amount)).")
+        default:
+            message = tr("O \(app.name) foi para a Lixeira e \(removedLeftovers) itens que ele guardava foram apagados para sempre (≈ \(amount)).",
+                         "\(app.name) moved to the Trash and \(removedLeftovers) items it kept were deleted for good (≈ \(amount)).",
+                         "\(app.name) se movió a la Papelera y \(removedLeftovers) elementos que guardaba se borraron para siempre (≈ \(amount)).")
+        }
+        return problems.isEmpty ? message : message + " " + problems
     }
 
     /// What clearing an app's storage takes away, like Android's "Clear cache" and "Clear storage".
@@ -235,7 +296,7 @@ final class ToolsModel: ObservableObject {
     /// Moves an app's caches, or all of its data, to the Trash. The app itself stays,
     /// and nothing is touched while it is open.
     func clear(_ kind: ClearKind, of app: Engine.InstalledApp) {
-        guard clearing == nil else { return }
+        guard clearing == nil, uninstalling == nil else { return }
         guard !isRunning(app) else {
             AppModel.shared.toast = tr("Feche o \(app.name) antes de limpar.", "Quit \(app.name) before clearing it.",
                                        "Cierra \(app.name) antes de limpiarla.")
@@ -261,6 +322,10 @@ final class ToolsModel: ObservableObject {
                                                             permanent: permanent, changed: done.count,
                                                             missing: result.missing?.count ?? 0)
                 model.clearing = nil
+                let gone = done.union(result.missing ?? [])
+                let sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
+                // The page reads the apps again right below, with progress.
+                RemovedPaths.announce(gone, sizes: sizes, remeasureApps: false)
                 model.loadApps()
             }
         }
@@ -332,13 +397,12 @@ final class ToolsModel: ObservableObject {
                 let done = Set(result.done)
                 let freed = movable.filter { done.contains($0.path) }.reduce(Int64(0)) { $0 + $1.size }
                 let gone = done.union(result.missing ?? [])
-                model.largeFiles.removeAll { gone.contains($0.path) }
                 model.removingLargeFiles = false
-                DuplicatesModel.shared.forget(removed: gone)
-                AppModel.shared.forget(removed: gone)
                 AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
                                                             permanent: permanent, changed: done.count,
                                                             missing: result.missing?.count ?? 0)
+                let sizes = RemovedPaths.sizes(of: movable, in: gone, path: { $0.path }, size: { $0.size })
+                RemovedPaths.announce(gone, sizes: sizes)
             }
         }
     }
@@ -368,10 +432,32 @@ final class ToolsModel: ObservableObject {
         largeFilesPhase = .loaded
     }
 
-    /// Drops large files that were removed from another page, so this list doesn't offer them again.
+    /// Drops large files that were removed, here or from another page, so this list doesn't
+    /// offer them again.
     func forgetLargeFiles(removed: Set<String>) {
         guard !removed.isEmpty else { return }
         largeFiles.removeAll { RemovedPaths.covers(removed, $0.path) }
+    }
+
+    /// Shows large files that a new "never delete" rule covers as protected, as the engine
+    /// would list them, so they can't be picked and don't count.
+    func markProtected(by rules: [ExclusionRule]) {
+        guard largeFiles.contains(where: { !$0.protected && NeverDelete.protects(rules, $0.path) }) else { return }
+        largeFiles = largeFiles.map { file -> Engine.LargeFile in
+            var copy = file
+            if NeverDelete.protects(rules, file.path) { copy.protected = true }
+            return copy
+        }
+    }
+
+    /// Drops apps whose bundle was removed from another page, like the disk map, so the
+    /// uninstaller and the suggestions don't offer them again.
+    func forgetApps(removed: Set<String>) {
+        guard !removed.isEmpty else { return }
+        let gone = apps.filter { RemovedPaths.covers(removed, $0.path) }
+        guard !gone.isEmpty else { return }
+        apps.removeAll { RemovedPaths.covers(removed, $0.path) }
+        for app in gone { forgetChoices(of: app) }
     }
 
     /// Checked again right before uninstalling, since the list may be minutes old.

@@ -48,8 +48,9 @@ final class OnboardingTrigger: ObservableObject {
     private init() {}
 }
 
-/// Four short steps: what AllClean does, how a cleanup goes, where things go, and the tools.
-/// The last step has the "open when the Mac starts" switch. Skippable at any step.
+/// Five short steps: what AllClean does, how a cleanup goes, where things go, Full Disk Access
+/// with its live status, and the tools. The last step has the "open when the Mac starts" switch.
+/// Skippable at any step.
 struct OnboardingView: View {
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -64,7 +65,7 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             ZStack {
                 OnboardingStepView(step: steps[step]) {
-                    if step == steps.count - 1 { lastStepExtras }
+                    extras(for: step)
                 }
                 .id(step)
                 .transition(slide)
@@ -82,6 +83,15 @@ struct OnboardingView: View {
         if reduceMotion { return .opacity }
         return .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
                            removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity))
+    }
+
+    @ViewBuilder
+    private func extras(for index: Int) -> some View {
+        if steps[index].showsDiskAccess {
+            DiskAccessStatus()
+        } else if index == steps.count - 1 {
+            lastStepExtras
+        }
     }
 
     private var lastStepExtras: some View {
@@ -136,6 +146,8 @@ struct OnboardingStep {
     var title: String
     var detail: String
     var points: [(symbol: String, text: String)]
+    /// Shows whether Full Disk Access is on, with a button to System Settings.
+    var showsDiskAccess = false
 
     @MainActor
     static var all: [OnboardingStep] {
@@ -171,6 +183,12 @@ struct OnboardingStep {
                                ("clock", tr("O que mudou nos últimos dias é pulado", "Anything changed in the last few days is skipped",
                                             "Lo que cambió en los últimos días se omite")),
                            ]),
+            OnboardingStep(symbol: "lock.open", tint: .brand,
+                           title: tr("Acesso Total ao Disco", "Full Disk Access", "Acceso total al disco"),
+                           detail: tr("Sem ele, o AllClean não vê os caches do Safari, do Mail e de alguns apps. Libere o AllClean em Ajustes do Sistema › Privacidade e Segurança › Acesso Total ao Disco e volte aqui.",
+                                      "Without it, AllClean can't see Safari, Mail and some app caches. Allow AllClean in System Settings › Privacy & Security › Full Disk Access, then come back here.",
+                                      "Sin él, AllClean no ve las cachés de Safari, de Mail ni de algunas apps. Permite AllClean en Ajustes del Sistema › Privacidad y seguridad › Acceso total al disco y vuelve aquí."),
+                           points: [], showsDiskAccess: true),
             OnboardingStep(symbol: "wrench.and.screwdriver", tint: .teal,
                            title: tr("Ferramentas para ir além", "Tools to go further", "Herramientas para ir más allá"),
                            detail: tr("Na barra lateral: desinstalar apps, mapa do disco, lixeiras e itens de login. O que a análise acha fica em Limpeza.",
@@ -219,6 +237,39 @@ private struct OnboardingStepView<Extras: View>: View {
             Spacer(minLength: Space.l)
         }
         .padding(.horizontal, Space.xxl)
+    }
+}
+
+/// The tour's Full Disk Access status. It reads the access again when it shows, and AllClean
+/// reads it each time it comes back to the front, so it turns on while the step is open.
+private struct DiskAccessStatus: View {
+    @ObservedObject private var model = AppModel.shared
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: model.hasFullDiskAccess ? "checkmark.circle.fill" : "lock")
+                .foregroundStyle(model.hasFullDiskAccess ? Color.brand : Color.secondary)
+                .accessibilityHidden(true)
+            Text(model.hasFullDiskAccess
+                 ? tr("O AllClean já tem Acesso Total ao Disco.", "AllClean has Full Disk Access.",
+                      "AllClean ya tiene acceso total al disco.")
+                 : tr("O AllClean ainda não tem Acesso Total ao Disco.", "AllClean doesn't have Full Disk Access yet.",
+                      "AllClean aún no tiene acceso total al disco."))
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !model.hasFullDiskAccess {
+                Button(tr("Abrir Ajustes", "Open Settings", "Abrir Ajustes")) {
+                    model.openFullDiskAccessSettings()
+                }
+                .secondaryButton()
+                .fixedSize()
+            }
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.m)
+        .panel()
+        .frame(maxWidth: 420)
+        .onAppear { model.refreshFullDiskAccess() }
     }
 }
 

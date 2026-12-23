@@ -128,24 +128,33 @@ struct ContentView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
-                Text(toast)
-                    .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Space.l)
-                    .padding(.vertical, Space.m)
-                    .frame(maxWidth: 520)
-                    .floatingSurface()
-                    .padding(.bottom, 96)
-                    .transition(.opacity)
-                    .accessibilityAddTraits(.isStaticText)
+                HStack(spacing: Space.m) {
+                    Text(toast)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isStaticText)
+                    if let action = model.toastAction {
+                        Button(action.title) { model.performToastAction() }
+                            .secondaryButton()
+                            .fixedSize()
+                    }
+                }
+                .padding(.horizontal, Space.l)
+                .padding(.vertical, Space.m)
+                .frame(maxWidth: 560)
+                .floatingSurface()
+                .padding(.bottom, 96)
+                .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .onAppear { MainWindow.opener = openWindow }
         .task { await SmokeTour.walk { selection = $0 } }
         .task(id: model.toast) {
-            guard model.toast != nil else { return }
-            try? await Task.sleep(for: .seconds(5))
+            guard let toast = model.toast else { return }
+            try? await Task.sleep(for: .seconds(Toast.seconds(toast, hasAction: model.toastAction != nil)))
+            // A newer toast cancels this wait; it must not close the newer one.
+            guard !Task.isCancelled, model.toast == toast else { return }
             model.toast = nil
         }
         .modifier(OnboardingPresenter(settings: SettingsStore.shared))

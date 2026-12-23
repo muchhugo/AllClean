@@ -162,16 +162,39 @@ final class DiskMapModel: ObservableObject {
         let done = Set(result.done)
         let freed = chosen.filter { done.contains($0.key) }.reduce(Int64(0)) { $0 + $1.value }
         let gone = done.union(result.missing ?? [])
-        if let root {
-            self.root = Self.pruned(root, removing: gone)
-        }
-        for path in gone { selection[path] = nil }
-        // Keep only the part of the trail that still exists.
-        let reachable = max(0, breadcrumb.count - 1)
-        if reachable < trail.count { trail = Array(trail.prefix(reachable)) }
         AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
                                                     permanent: permanent, changed: done.count,
                                                     missing: result.missing?.count ?? 0)
+        // The map itself is pruned there too, with every other page.
+        RemovedPaths.announce(gone, sizes: chosen.filter { gone.contains($0.key) })
+    }
+
+    /// Takes removed paths off the map, here or from another page, with the sizes above them
+    /// made smaller, and drops them from the selection.
+    func forget(removed: Set<String>) {
+        guard !removed.isEmpty, let root else { return }
+        self.root = Self.pruned(root, removing: removed)
+        selection = selection.filter { !RemovedPaths.covers(removed, $0.key) }
+        // Keep only the part of the trail that still exists.
+        let reachable = max(0, breadcrumb.count - 1)
+        if reachable < trail.count { trail = Array(trail.prefix(reachable)) }
+    }
+
+    /// Shows places that a new "never delete" rule covers as protected, as the engine would map
+    /// them, and unpicks them.
+    func markProtected(by rules: [ExclusionRule]) {
+        guard let root, !removing else { return }
+        self.root = Self.marked(root, by: rules)
+        selection = selection.filter { !NeverDelete.protects(rules, $0.key) }
+    }
+
+    private static func marked(_ node: Engine.DiskNode, by rules: [ExclusionRule]) -> Engine.DiskNode {
+        var copy = node
+        if !node.isOther && !node.protected && NeverDelete.protects(rules, node.path) {
+            copy.protected = true
+        }
+        copy.children = node.children.map { marked($0, by: rules) }
+        return copy
     }
 
     /// The tree without the removed paths, with the sizes above them made smaller.

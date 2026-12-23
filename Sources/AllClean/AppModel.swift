@@ -19,13 +19,41 @@ final class AppModel: ObservableObject {
     @Published var progressText = ""
     @Published var lastScan: Date?
     @Published var lastScanSeconds: Int = 0
-    @Published var toast: String?
+    /// A short message over the bottom of the window. Setting it takes away the button of the
+    /// message before; `showToast(_:action:)` adds one.
+    @Published var toast: String? {
+        didSet {
+            toastAction = nil
+            if let toast { Toast.announce(toast) }
+        }
+    }
+    /// A button on the toast, like Undo.
+    @Published private(set) var toastAction: ToastAction?
     @Published var hasFullDiskAccess = true
     @Published var scanFailed = false
     /// When the running scan started, for the elapsed time on the overview.
     @Published var scanStarted: Date?
 
     private init() {}
+
+    // MARK: - Toast
+
+    struct ToastAction {
+        let title: String
+        let perform: () -> Void
+    }
+
+    func showToast(_ text: String, action: ToastAction) {
+        toast = text
+        toastAction = action
+    }
+
+    /// Runs the toast's button and closes the toast.
+    func performToastAction() {
+        let action = toastAction
+        toast = nil
+        action?.perform()
+    }
 
     // MARK: - Totals
 
@@ -55,11 +83,19 @@ final class AppModel: ObservableObject {
     /// Bumped on every start and cancel, so a late answer from an old scan is ignored.
     private var scanGeneration = 0
 
+    /// Paths removed while an analysis runs. The analysis may have listed them before they went,
+    /// so they are taken off its lists again as they arrive. Emptied when a new analysis starts.
+    private var removedDuringScan: Set<String> = []
+
     /// True before the first scan finishes. The overview shows a start screen then.
     var neverScanned: Bool { lastScan == nil }
 
     /// Any part of an analysis is running, so Cancel shows.
     var isBusy: Bool { isScanning || isReviewing }
+
+    /// Cleaning waits while the quick part of a scan runs: its results replace the lists, and
+    /// would bring back what was just cleaned.
+    var canClean: Bool { !isScanning && !isCleaning }
 
     /// Starts an analysis in `mode`, which becomes the one the toolbar and ⌘R run, or in the
     /// last mode chosen. The quick part runs first and shows its results; the review groups the
@@ -74,6 +110,7 @@ final class AppModel: ObservableObject {
         let generation = scanGeneration
         let cancel = Engine.ScanCancel()
         scanCancel = cancel
+        removedDuringScan = []
         isScanning = true
         scanFailed = false
         progressText = tr("Começando…", "Starting…", "Empezando…")
@@ -100,11 +137,15 @@ final class AppModel: ObservableObject {
                     NSLog("AllClean scan cancelled")
                     return
                 }
-                let found = result?.items ?? []
-                model.scanFailed = result == nil
+                guard let result else {
+                    model.keepResultsAfterFailedScan()
+                    return
+                }
+                let found = result.items.filter { !RemovedPaths.covers(model.removedDuringScan, $0.id) }
+                model.scanFailed = false
                 model.items = found
                 model.selected = Set(found.filter { $0.preselect }.map { $0.id })
-                model.hasFullDiskAccess = result?.fullDiskAccess ?? Engine.hasFullDiskAccess()
+                model.hasFullDiskAccess = result.fullDiskAccess
                 model.lastScan = Date()
                 model.lastScanMode = chosenMode
                 model.lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
@@ -112,7 +153,8 @@ final class AppModel: ObservableObject {
                 NSLog("AllClean scan finished: %d items in %d s", found.count, model.lastScanSeconds)
                 // The review groups come after the results are on screen, in the background.
                 // The notice that the analysis ended waits for them.
-                if model.scanFailed || groups.isEmpty {
+                if groups.isEmpty {
+                    model.removedDuringScan = []
                     ReviewScan.shared.start([])
                     model.notifyScanFinished()
                 } else {
@@ -122,8 +164,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A scan that failed changes nothing on screen: the results, the selection and the date of
+    /// the last scan that worked stay, so the overview never reads "All clean" by mistake. Only
+    /// the notice that the scan didn't finish is added.
+    private func keepResultsAfterFailedScan() {
+        scanFailed = true
+        hasFullDiskAccess = Engine.hasFullDiskAccess()
+        NSLog("AllClean scan failed; the last results stay")
+        notifyScanFinished()
+    }
+
     /// Called by `ReviewScan` when the review groups ran to the end: the analysis is over.
     func reviewFinished() {
+        removedDuringScan = []
         if let started = scanStarted {
             lastScanSeconds = Int(Date().timeIntervalSince(started).rounded())
         }
@@ -151,9 +204,9 @@ final class AppModel: ObservableObject {
                              "Puedes liberar \(all): \(cleanup) de limpieza y \(review) para revisar."))
         } else {
             Notifier.post(tr("Análise concluída", "Scan finished", "Análisis terminado"),
-                          tr("Dá para liberar \(Fmt.bytes(total)) em \(items.count) itens.",
-                             "You can free \(Fmt.bytes(total)) in \(items.count) items.",
-                             "Puedes liberar \(Fmt.bytes(total)) en \(items.count) elementos."))
+                          tr("Dá para liberar \(Fmt.bytes(total)) em \(Removal.Noun.items.counted(items.count)).",
+                             "You can free \(Fmt.bytes(total)) in \(Removal.Noun.items.counted(items.count)).",
+                             "Puedes liberar \(Fmt.bytes(total)) en \(Removal.Noun.items.counted(items.count))."))
         }
     }
 
@@ -166,6 +219,7 @@ final class AppModel: ObservableObject {
         scanCancel = nil
         scanGeneration += 1
         isScanning = false
+        removedDuringScan = []
         progressText = ""
         toast = tr("Análise cancelada.", "Scan cancelled.", "Análisis cancelado.")
     }
@@ -176,6 +230,11 @@ final class AppModel: ObservableObject {
     /// when the person chose that in Settings. Runs off the main thread, so the window keeps
     /// answering and the broom can sweep.
     func moveToTrash(_ list: [FoundItem]) {
+        guard !isScanning else {
+            toast = tr("Espere a análise terminar para limpar.", "Wait for the scan to finish before cleaning.",
+                       "Espera a que termine el análisis para limpiar.")
+            return
+        }
         guard !isCleaning, !list.isEmpty else { return }
         isCleaning = true
         // Worktrees with work not in a commit are only listed when Settings allow it.
@@ -206,41 +265,95 @@ final class AppModel: ObservableObject {
         let notMoved = result.failed.count + (result.refused?.count ?? 0)
 
         let gone = done.union(result.missing ?? [])
-        items.removeAll { gone.contains($0.id) }
-        selected.subtract(gone)
-        updateDockBadge()
 
         let message = Removal.doneMessage(freed: freed, notMoved: notMoved, permanent: permanent,
                                           changed: done.count, missing: result.missing?.count ?? 0)
         toast = message
         Notifier.post(tr("Limpeza concluída", "Cleanup finished", "Limpieza terminada"), message)
         // Old Downloads may also be large files or copies, and app caches count in the app
-        // suggestions, so the review lists drop what went and the apps are measured again.
-        ToolsModel.shared.forgetLargeFiles(removed: gone)
-        DuplicatesModel.shared.forget(removed: gone)
-        if !gone.isEmpty && !isBusy && ToolsModel.shared.appsPhase == .loaded {
-            ToolsModel.shared.loadAppsQuietly(cancel: Engine.ToolCancel())
-        }
+        // suggestions, so every page drops what went and the apps are measured again.
+        RemovedPaths.announce(gone)
     }
 
-    /// Drops items that were removed from a tool page, so the categories don't offer them again.
-    func forget(removed: Set<String>) {
+    /// Notes paths removed while an analysis runs, so they don't come back with its lists.
+    func rememberIfScanning(_ gone: Set<String>) {
+        guard isBusy else { return }
+        removedDuringScan.formUnion(gone)
+    }
+
+    /// Takes the paths removed while the analysis ran off a list the analysis just handed over.
+    func dropRemovedDuringScan() {
+        RemovedPaths.announce(removedDuringScan, remeasureApps: false)
+    }
+
+    /// Drops items that were removed, here or from another page, so the categories don't offer
+    /// them again. `sizes` says what removed paths weighed, so an item holding one shrinks.
+    /// Called through `RemovedPaths.announce`, which sets the Dock badge once every list is pruned.
+    func forget(removed: Set<String>, sizes: [String: Int64] = [:]) {
         guard !removed.isEmpty else { return }
         items.removeAll { RemovedPaths.covers(removed, $0.id) }
         selected = selected.filter { !RemovedPaths.covers(removed, $0) }
-        updateDockBadge()
+        shrinkItems(holding: sizes)
     }
 
+    /// A cleanup item that held a removed path, like a cache folder with one file deleted from
+    /// the disk map, gets smaller by what that path weighed, so its size and the totals stay true.
+    private func shrinkItems(holding sizes: [String: Int64]) {
+        guard !sizes.isEmpty, !items.isEmpty else { return }
+        let indexByPath = Dictionary(items.indices.map { (items[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        for (path, size) in sizes {
+            var parent = (path as NSString).deletingLastPathComponent
+            while parent.count > 1 {
+                if let index = indexByPath[parent] {
+                    items[index].size = max(0, items[index].size - size)
+                    break
+                }
+                parent = (parent as NSString).deletingLastPathComponent
+            }
+        }
+    }
+
+    /// Drops the items a new "never delete" rule covers, so they leave the lists at once.
+    func dropProtected(by rules: [ExclusionRule]) {
+        items.removeAll { NeverDelete.protects(rules, $0.id) }
+        selected = selected.filter { !NeverDelete.protects(rules, $0) }
+    }
+
+    /// Adds the item to "never delete" and takes it off the list. The toast can undo both.
     func protect(_ item: FoundItem) {
         let date = Fmt.day(Date())
-        SettingsStore.shared.protect(path: item.url.path,
-                                     note: tr("Adicionado por você em \(date)", "Added by you on \(date)",
-                                              "Añadido por ti el \(date)"))
+        let settings = SettingsStore.shared
+        let rulesBefore = settings.rules
+        let index = items.firstIndex { $0.id == item.id }
+        let wasSelected = selected.contains(item.id)
+        let scan = lastScan
+        // Adding the rule takes the item, and anything else it covers, off every list.
+        settings.protect(path: item.url.path,
+                         note: tr("Adicionado por você em \(date)", "Added by you on \(date)",
+                                  "Añadido por ti el \(date)"))
+        let added = settings.rules.filter { !rulesBefore.contains($0) }
         items.removeAll { $0.id == item.id }
         selected.remove(item.id)
         updateDockBadge()
-        toast = tr("\(item.name) não vai mais aparecer.", "\(item.name) won't show up again.",
-                   "\(item.name) ya no volverá a aparecer.")
+        showToast(tr("\(item.name) não vai mais aparecer.", "\(item.name) won't show up again.",
+                     "\(item.name) ya no volverá a aparecer."),
+                  action: ToastAction(title: tr("Desfazer", "Undo", "Deshacer")) {
+                      AppModel.shared.unprotect(item, removing: added, at: index, selected: wasSelected, scan: scan)
+                  })
+    }
+
+    /// Takes back what `protect` did: the rule it added goes, and the item comes back where it
+    /// was, unless a new scan has replaced the list since.
+    private func unprotect(_ item: FoundItem, removing added: [ExclusionRule], at index: Int?, selected wasSelected: Bool,
+                           scan: Date?) {
+        SettingsStore.shared.rules.removeAll { added.contains($0) }
+        if lastScan == scan && !items.contains(where: { $0.id == item.id }) {
+            items.insert(item, at: min(index ?? items.count, items.count))
+            if wasSelected { selected.insert(item.id) }
+            updateDockBadge()
+        }
+        toast = tr("\(item.name) voltou para a lista.", "\(item.name) is back on the list.",
+                   "\(item.name) volvió a la lista.")
     }
 
     func revealInFinder(_ item: FoundItem) {
@@ -255,6 +368,26 @@ final class AppModel: ObservableObject {
         let open = NSWorkspace.shared.runningApplications
         return Engine.Running(bundleIds: open.compactMap { $0.bundleIdentifier },
                               names: open.compactMap { $0.localizedName })
+    }
+
+    /// Reads Full Disk Access again, off the main thread: at launch, each time AllClean comes back
+    /// to the front (the person may have just allowed it in System Settings) and on the tour.
+    func refreshFullDiskAccess() {
+        Task.detached(priority: .utility) {
+            let granted = Engine.hasFullDiskAccess()
+            await MainActor.run { AppModel.shared.adoptFullDiskAccess(granted) }
+        }
+    }
+
+    private func adoptFullDiskAccess(_ granted: Bool) {
+        guard granted != hasFullDiskAccess else { return }
+        hasFullDiskAccess = granted
+        // Results from before the access was allowed miss what it opens up.
+        if granted && lastScan != nil && !isBusy {
+            toast = tr("Acesso Total ao Disco liberado. Analise de novo para ver o que faltava.",
+                       "Full Disk Access is on. Scan again to see what was missing.",
+                       "Acceso total al disco activado. Analiza de nuevo para ver lo que faltaba.")
+        }
     }
 
     func openFullDiskAccessSettings() {
@@ -273,6 +406,40 @@ final class AppModel: ObservableObject {
 
 /// Paths removed by one page, checked against another page's list.
 enum RemovedPaths {
+    /// Tells every page that `gone` left the disk, so no list offers those paths again or counts
+    /// their size. Every removal ends here, whatever page started it: the cleanup categories,
+    /// the disk map, large files, duplicates, worktrees and the uninstaller. `sizes` holds what
+    /// removed paths weighed, when the page knows it, so a cleanup item that held one shrinks.
+    /// The apps are measured again in the background unless the page that removed them
+    /// reads them itself. The Dock badge is set last, once every list is pruned.
+    @MainActor
+    static func announce(_ gone: Set<String>, sizes: [String: Int64] = [:], remeasureApps: Bool = true) {
+        guard !gone.isEmpty else { return }
+        let model = AppModel.shared
+        let tools = ToolsModel.shared
+        model.rememberIfScanning(gone)
+        model.forget(removed: gone, sizes: sizes)
+        tools.forgetLargeFiles(removed: gone)
+        tools.forgetApps(removed: gone)
+        DuplicatesModel.shared.forget(removed: gone)
+        DiskMapModel.shared.forget(removed: gone)
+        BranchesModel.shared.forget(removed: gone)
+        if remeasureApps && !model.isBusy && tools.appsPhase == .loaded {
+            tools.loadAppsQuietly(cancel: Engine.ToolCancel())
+        }
+        model.updateDockBadge()
+    }
+
+    /// What each removed path weighed, read from the list a page removed it from.
+    static func sizes<Entry>(of list: [Entry], in gone: Set<String>, path: (Entry) -> String,
+                             size: (Entry) -> Int64) -> [String: Int64] {
+        var sizes: [String: Int64] = [:]
+        for entry in list where gone.contains(path(entry)) {
+            sizes[path(entry)] = size(entry)
+        }
+        return sizes
+    }
+
     /// True when `path` is one of the removed paths or sits inside one of them.
     static func covers(_ removed: Set<String>, _ path: String) -> Bool {
         if removed.contains(path) { return true }

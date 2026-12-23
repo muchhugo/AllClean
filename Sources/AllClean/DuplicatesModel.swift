@@ -98,11 +98,31 @@ final class DuplicatesModel: ObservableObject {
         phase = .loaded
     }
 
-    /// Drops copies that were removed from another page, so this list doesn't offer them again.
+    /// Drops copies that were removed, here or from another page, so this list doesn't offer
+    /// them again.
     func forget(removed: Set<String>) {
         guard !removed.isEmpty, !removing else { return }
         drop { RemovedPaths.covers(removed, $0) }
         selected = selected.filter { !RemovedPaths.covers(removed, $0) }
+    }
+
+    /// Shows copies that a new "never delete" rule covers as protected, as the engine would list
+    /// them, and unpicks them.
+    func markProtected(by rules: [ExclusionRule]) {
+        guard !removing else { return }
+        var changed = false
+        let updated = groups.map { group -> Engine.DuplicateGroup in
+            var copy = group
+            for index in copy.files.indices
+            where !copy.files[index].protected && NeverDelete.protects(rules, copy.files[index].path) {
+                copy.files[index].protected = true
+                changed = true
+            }
+            return copy
+        }
+        guard changed else { return }
+        groups = updated
+        selected = selected.filter { !NeverDelete.protects(rules, $0) }
     }
 
     /// Stops the running search. The last results, if any, stay on screen.
@@ -211,15 +231,26 @@ final class DuplicatesModel: ObservableObject {
     private func finishRemoval(_ result: Engine.TrashResult, permanent: Bool) {
         removing = false
         let done = Set(result.done)
-        let freed = drop { done.contains($0) }
         let missing = Set(result.missing ?? [])
-        drop { missing.contains($0) }
         let gone = done.union(missing)
+        let removedSizes = sizes(of: gone)
+        let freed = drop { done.contains($0) }
+        drop { missing.contains($0) }
         selected.subtract(gone)
         AppModel.shared.toast = Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
                                                     permanent: permanent, changed: done.count, missing: missing.count)
-        ToolsModel.shared.forgetLargeFiles(removed: gone)
-        AppModel.shared.forget(removed: gone)
+        RemovedPaths.announce(gone, sizes: removedSizes)
+    }
+
+    /// What each copy in `paths` weighs, read before the copies leave their groups.
+    private func sizes(of paths: Set<String>) -> [String: Int64] {
+        var sizes: [String: Int64] = [:]
+        for group in groups {
+            for file in group.files where paths.contains(file.path) {
+                sizes[file.path] = group.size
+            }
+        }
+        return sizes
     }
 
     /// Takes the copies whose path `isGone` out of their groups, drops groups left with one

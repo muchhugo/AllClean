@@ -58,7 +58,13 @@ final class SettingsStore: ObservableObject {
 
     private let defaults = UserDefaults.standard
 
-    @Published var rules: [ExclusionRule] { didSet { save() } }
+    @Published var rules: [ExclusionRule] {
+        didSet {
+            save()
+            // A new rule takes what it covers off the lists now, not at the next scan.
+            NeverDelete.apply(NeverDelete.added(from: oldValue, to: rules))
+        }
+    }
     @Published var skipRecentDays: Int { didSet { save() } }
     @Published var skipDirtyWorktrees: Bool { didSet { save() } }
     @Published var skipRunningApps: Bool { didSet { save() } }
