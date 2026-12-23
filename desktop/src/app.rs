@@ -13,7 +13,7 @@ use allclean_engine::{
     Category, Item, ScanRequest, TrashRequest, TrashTarget, Volume, move_to_trash, scan_cancellable,
 };
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, Subscription,
+    App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, ScrollHandle, Subscription,
     UniformListScrollHandle, Window,
 };
 
@@ -21,7 +21,9 @@ use crate::app_icons::AppIcons;
 use crate::autostart;
 use crate::i18n::{self, tr};
 use crate::input::{InputEvent, TextInput};
-use crate::settings::{Appearance, CleanupMode, Language, ScanGroup, ScanMode, Settings};
+use crate::settings::{
+    Appearance, CleanupMode, Language, ScanGroup, ScanMode, ScanSummary, Settings,
+};
 use crate::system;
 use crate::theme::Theme;
 use crate::tools::branches::{self, Branches};
@@ -46,6 +48,10 @@ pub const CATEGORIES: [Category; 6] = [
 
 const TOAST_SECONDS: u64 = 5;
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// A check that failed (no network, GitHub busy) is tried again sooner.
+const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
+/// How often the app looks whether a check is due.
+const UPDATE_TICK: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(80);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,7 +64,6 @@ pub enum Page {
     Trashes,
     Startup,
     Branches,
-    Protection,
     Settings,
 }
 
@@ -156,6 +161,8 @@ pub struct Root {
     pub search: Entity<TextInput>,
     pub pattern: Entity<TextInput>,
     pub list_scroll: UniformListScrollHandle,
+    /// The sidebar's list, so its scroll bar can be drawn.
+    pub sidebar_scroll: ScrollHandle,
 
     pub large: LargeFiles,
     pub disk_map: DiskMap,
@@ -170,6 +177,8 @@ pub struct Root {
     pub volumes_loading: bool,
     pub trashing: bool,
     pub confirm: Option<Confirm>,
+    /// Quit was asked while something was being cleaned: it happens when that ends.
+    quit_pending: bool,
 
     pub update: UpdateStatus,
     pub update_checked: Option<SystemTime>,
@@ -182,6 +191,8 @@ pub struct Root {
     toast_id: u64,
     pub disk: Option<(u64, u64)>,
     tray: Option<Tray>,
+    /// This desktop can show a tray icon at all.
+    pub tray_supported: bool,
     /// Counts icons shown, so a stale listener can't clear a newer icon.
     tray_generation: u64,
     /// The step of the first-launch presentation on screen, if it is open.
@@ -191,6 +202,8 @@ pub struct Root {
     pub entrance: Option<crate::ui::entrance::Entrance>,
     pub focus: FocusHandle,
     pub dialog_focus: FocusHandle,
+    /// The confirm button of the same dialog.
+    pub dialog_accept: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -268,6 +281,7 @@ impl Root {
             search,
             pattern,
             list_scroll: UniformListScrollHandle::new(),
+            sidebar_scroll: ScrollHandle::new(),
             large: LargeFiles::default(),
             disk_map: DiskMap::default(),
             dupes: Duplicates::default(),
@@ -279,6 +293,7 @@ impl Root {
             volumes_loading: false,
             trashing: false,
             confirm: None,
+            quit_pending: false,
             update: UpdateStatus::NotChecked,
             update_checked: None,
             update_dismissed: false,
@@ -287,12 +302,14 @@ impl Root {
             toast_id: 0,
             disk: None,
             tray: None,
+            tray_supported: tray::available(),
             tray_generation: 0,
             tour: (!settings_done).then_some(0),
             tour_focus: cx.focus_handle(),
             entrance: None,
             focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
+            dialog_accept: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
         root.refresh_disk();
@@ -602,6 +619,23 @@ impl Root {
             // Safe choice first: Enter on the dialog cancels until the user moves focus.
             window.focus(&self.dialog_focus, cx);
             cx.notify();
+        }
+    }
+
+    /// Tab and Shift+Tab. With a question on screen they only move between its two
+    /// buttons, so the keyboard never reaches the page behind it.
+    pub fn move_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            let next = if self.dialog_focus.is_focused(window) {
+                &self.dialog_accept
+            } else {
+                &self.dialog_focus
+            };
+            window.focus(next, cx);
+        } else if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
         }
     }
 
@@ -956,6 +990,9 @@ impl Root {
     }
 
     pub fn toggle_tray(&mut self, cx: &mut Context<Self>) {
+        if !self.tray_supported {
+            return;
+        }
         self.settings.show_tray = !self.settings.show_tray;
         self.settings.save();
         self.apply_tray(cx);
@@ -981,6 +1018,40 @@ impl Root {
         cx.notify();
     }
 
+    // Quitting
+
+    /// Something on disk is being moved or deleted: a cleanup, emptying the trash bins,
+    /// or deleting branches.
+    pub fn writing(&self) -> bool {
+        self.trashing || self.trashes.emptying || self.branches.deleting
+    }
+
+    /// Quits now, or as soon as the cleanup under way ends, so nothing is left half done.
+    pub fn request_quit(&mut self, cx: &mut Context<Self>) {
+        match quit_step(self.writing(), self.quit_pending) {
+            QuitStep::Now => cx.quit(),
+            QuitStep::Wait => {
+                self.quit_pending = true;
+                self.show_toast(
+                    tr(
+                        "O AllClean fecha assim que a limpeza terminar.",
+                        "AllClean will quit as soon as the cleanup ends.",
+                        "AllClean se cerrará en cuanto termine la limpieza.",
+                    ),
+                    cx,
+                );
+            }
+            QuitStep::AlreadyWaiting => {}
+        }
+    }
+
+    /// Quits if a quit was waiting for the work that just ended.
+    fn quit_if_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.quit_pending && !self.writing() {
+            cx.quit();
+        }
+    }
+
     pub fn tray_running(&self) -> bool {
         self.tray.is_some()
     }
@@ -988,6 +1059,10 @@ impl Root {
     pub fn toggle_update_checks(&mut self, cx: &mut Context<Self>) {
         self.settings.check_for_updates = !self.settings.check_for_updates;
         self.settings.save();
+        if self.settings.check_for_updates {
+            // Turned on: look now instead of at the next scheduled check.
+            self.check_for_update(cx);
+        }
         cx.notify();
     }
 
@@ -1032,20 +1107,23 @@ impl Root {
         }
     }
 
+    /// Checks at launch and then whenever [`update_due`] says so.
     fn schedule_update_checks(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
-                let wanted = this
+                let alive = this
                     .update(cx, |this, cx| {
-                        if this.settings.check_for_updates {
+                        if this.settings.check_for_updates
+                            && update_due(&this.update, this.update_checked, SystemTime::now())
+                        {
                             this.check_for_update(cx);
                         }
                     })
                     .is_ok();
-                if !wanted {
+                if !alive {
                     break;
                 }
-                cx.background_executor().timer(UPDATE_EVERY).await;
+                cx.background_executor().timer(UPDATE_TICK).await;
             }
         })
         .detach();
@@ -1061,7 +1139,7 @@ impl Root {
         if self.tray.is_some() {
             return;
         }
-        let Some((tray, events)) = Tray::start(self.tray_total()) else {
+        let Some((tray, events)) = Tray::start(self.tray_summary()) else {
             return;
         };
         self.tray = Some(tray);
@@ -1080,8 +1158,8 @@ impl Root {
                     match events.try_recv() {
                         Ok(tray::Event::Open) => open = true,
                         Ok(tray::Event::Quit) => {
-                            cx.update(|cx| cx.quit());
-                            return;
+                            // Waits for a cleanup under way; the icon stays until then.
+                            let _ = this.update(cx, |this, cx| this.request_quit(cx));
                         }
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => {
@@ -1103,26 +1181,42 @@ impl Root {
         .detach();
     }
 
-    /// The same total as the overview, scan groups included.
-    fn tray_total(&self) -> String {
-        if self.never_scanned() {
-            String::new()
-        } else {
-            i18n::bytes(self.freeable().total())
-        }
+    /// The same total as the overview, scan groups included, or the last one saved.
+    fn tray_summary(&self) -> Option<String> {
+        let current = (!self.never_scanned()).then(|| self.freeable().total());
+        tray::summary(current, self.settings.last_scan)
     }
 
     // Shared
 
     pub(crate) fn after_change(&mut self, cx: &mut Context<Self>) {
         self.refresh_disk();
-        self.update_tray();
+        self.totals_changed();
         cx.notify();
     }
 
-    pub(crate) fn update_tray(&self) {
+    /// Keeps the tray and the saved summary in step with what is on screen.
+    pub(crate) fn totals_changed(&mut self) {
+        self.remember_scan();
         if let Some(tray) = &self.tray {
-            tray.set_total(self.tray_total());
+            tray.set_summary(self.tray_summary());
+        }
+    }
+
+    /// Saves this session's total, so the tray can show it after the next start.
+    fn remember_scan(&mut self) {
+        let Some(scanned) = self.last_scan else {
+            return;
+        };
+        let summary = ScanSummary {
+            total: self.freeable().total(),
+            scanned_at: scanned
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+        };
+        if self.settings.last_scan != Some(summary) {
+            self.settings.last_scan = Some(summary);
+            self.settings.save();
         }
     }
 
@@ -1190,12 +1284,46 @@ impl Root {
                     Err(TryRecvError::Empty) => continue,
                 };
                 if let Some(done) = done.take() {
-                    this.update(cx, |this, cx| done(this, result, cx)).ok();
+                    this.update(cx, |this, cx| {
+                        done(this, result, cx);
+                        this.quit_if_waiting(cx);
+                    })
+                    .ok();
                 }
                 return;
             }
         })
         .detach();
+    }
+}
+
+/// Whether the update check should run again: 6 hours after the last answer, or 15 minutes
+/// after a check that failed.
+fn update_due(status: &UpdateStatus, checked: Option<SystemTime>, now: SystemTime) -> bool {
+    let wait = match status {
+        UpdateStatus::Checking => return false,
+        UpdateStatus::Failed => UPDATE_RETRY,
+        _ => UPDATE_EVERY,
+    };
+    // A clock moved back past the last check counts as due, so checks never stop.
+    checked.is_none_or(|at| now.duration_since(at).map_or(true, |since| since >= wait))
+}
+
+/// What a request to quit does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuitStep {
+    Now,
+    /// Wait for the cleanup under way, and say so.
+    Wait,
+    /// Already waiting: say nothing again.
+    AlreadyWaiting,
+}
+
+fn quit_step(writing: bool, pending: bool) -> QuitStep {
+    match (writing, pending) {
+        (false, _) => QuitStep::Now,
+        (true, false) => QuitStep::Wait,
+        (true, true) => QuitStep::AlreadyWaiting,
     }
 }
 
@@ -1235,21 +1363,35 @@ pub fn clean_message(
     };
     if left > 0 {
         message.push(' ');
-        message.push_str(&if permanent {
-            tr(
-                &format!("{left} itens não puderam ser apagados."),
-                &format!("{left} items couldn't be deleted."),
-                &format!("{left} elementos no se pudieron borrar."),
-            )
-        } else {
-            tr(
-                &format!("{left} itens não puderam ser movidos."),
-                &format!("{left} items couldn't be moved."),
-                &format!("{left} elementos no se pudieron mover."),
-            )
-        });
+        message.push_str(&not_cleaned(left, permanent));
     }
     with_missing(message, missing)
+}
+
+/// "1 item não pôde ser movido." / "3 itens não puderam ser movidos.", in every language.
+fn not_cleaned(left: usize, permanent: bool) -> String {
+    match (left == 1, permanent) {
+        (true, true) => tr(
+            "1 item não pôde ser apagado.",
+            "1 item couldn't be deleted.",
+            "1 elemento no se pudo borrar.",
+        ),
+        (true, false) => tr(
+            "1 item não pôde ser movido.",
+            "1 item couldn't be moved.",
+            "1 elemento no se pudo mover.",
+        ),
+        (false, true) => tr(
+            &format!("{left} itens não puderam ser apagados."),
+            &format!("{left} items couldn't be deleted."),
+            &format!("{left} elementos no se pudieron borrar."),
+        ),
+        (false, false) => tr(
+            &format!("{left} itens não puderam ser movidos."),
+            &format!("{left} items couldn't be moved."),
+            &format!("{left} elementos no se pudieron mover."),
+        ),
+    }
 }
 
 fn with_missing(mut message: String, missing: usize) -> String {
@@ -1287,6 +1429,24 @@ pub fn trash_name_es() -> &'static str {
     } else {
         "Papelera"
     }
+}
+
+/// The title of the page that lists every trash: "Recycle Bins" on Windows.
+pub fn trash_bins_title() -> String {
+    if cfg!(windows) {
+        tr("Lixeiras", "Recycle Bins", "Papeleras de reciclaje")
+    } else {
+        tr("Lixeiras", "Trash bins", "Papeleras")
+    }
+}
+
+/// What Windows and Linux desktops call the programs that open at sign-in.
+pub fn startup_title() -> String {
+    tr(
+        "Aplicativos de inicialização",
+        "Startup apps",
+        "Aplicaciones de inicio",
+    )
 }
 
 pub fn trash_name() -> String {
@@ -1402,6 +1562,38 @@ mod tests {
         assert!(message.contains('3'), "{message}");
         assert!(!message.contains("2 MB"), "{message}");
         assert!(!message.contains('≈'), "{message}");
+    }
+
+    #[test]
+    fn one_item_left_is_never_counted_in_plural() {
+        // Other tests switch the language, so check the plural in every language.
+        for permanent in [false, true] {
+            let message = clean_message(0, 1, permanent, 0, 0);
+            for plural in ["1 itens", "1 items", "1 elementos"] {
+                assert!(!message.contains(plural), "{message}");
+            }
+            assert!(message.contains('1'), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_failed_update_check_is_tried_again_sooner() {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let later = |minutes: u64| at + Duration::from_secs(minutes * 60);
+        assert!(update_due(&UpdateStatus::NotChecked, None, at));
+        assert!(!update_due(&UpdateStatus::Failed, Some(at), later(14)));
+        assert!(update_due(&UpdateStatus::Failed, Some(at), later(15)));
+        assert!(!update_due(&UpdateStatus::UpToDate, Some(at), later(15)));
+        assert!(update_due(&UpdateStatus::UpToDate, Some(at), later(6 * 60)));
+        assert!(!update_due(&UpdateStatus::Checking, None, later(6 * 60)));
+    }
+
+    #[test]
+    fn quitting_waits_for_a_cleanup_under_way() {
+        assert_eq!(quit_step(false, false), QuitStep::Now);
+        assert_eq!(quit_step(true, false), QuitStep::Wait);
+        assert_eq!(quit_step(true, true), QuitStep::AlreadyWaiting);
+        assert_eq!(quit_step(false, true), QuitStep::Now);
     }
 
     #[test]

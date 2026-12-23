@@ -332,7 +332,14 @@ pub fn worktrees_message(moved: usize, left: usize, permanent: bool) -> String {
             &format!("{moved} worktrees borrados para siempre."),
         ),
     };
-    if left > 0 {
+    if left == 1 {
+        message.push(' ');
+        message.push_str(&tr(
+            "1 ficou onde estava.",
+            "1 stayed where it was.",
+            "1 se quedó donde estaba.",
+        ));
+    } else if left > 1 {
         message.push(' ');
         message.push_str(&tr(
             &format!("{left} ficaram onde estavam."),
@@ -405,5 +412,9 @@ mod tests {
     fn worktree_message_counts() {
         assert!(worktrees_message(3, 0, false).contains('3'));
         assert!(worktrees_message(2, 1, true) != worktrees_message(2, 1, false));
+        let one_left = worktrees_message(2, 1, false);
+        for plural in ["1 ficaram", "1 stayed where they", "1 se quedaron"] {
+            assert!(!one_left.contains(plural), "{one_left}");
+        }
     }
 }

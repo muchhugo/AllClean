@@ -10,7 +10,8 @@ use std::time::Duration;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::i18n::tr;
+use crate::i18n::{self, tr};
+use crate::settings::ScanSummary;
 
 const ICON: &[u8] = include_bytes!("../assets/brand/tray-32.rgba");
 
@@ -24,11 +25,11 @@ pub enum Event {
 
 enum Command {
     Show {
-        total: String,
+        summary: Option<String>,
         events: Sender<Event>,
         ready: Sender<bool>,
     },
-    Total(String),
+    Summary(Option<String>),
     Hide,
 }
 
@@ -40,7 +41,7 @@ pub struct Tray {
 impl Tray {
     /// Shows the icon. Events arrive on the returned receiver, which disconnects
     /// if the icon goes away. None when this desktop can't show one.
-    pub fn start(total: String) -> Option<(Tray, Receiver<Event>)> {
+    pub fn start(summary: Option<String>) -> Option<(Tray, Receiver<Event>)> {
         if !available() {
             crate::log::line("no tray support on this desktop");
             return None;
@@ -50,7 +51,7 @@ impl Tray {
         let (ready_out, ready) = mpsc::channel();
         commands
             .send(Command::Show {
-                total,
+                summary,
                 events: events_out,
                 ready: ready_out,
             })
@@ -62,8 +63,9 @@ impl Tray {
         Some((Tray { commands }, events))
     }
 
-    pub fn set_total(&self, text: String) {
-        let _ = self.commands.send(Command::Total(text));
+    /// The line at the top of the menu, from [`summary`]; None before any scan.
+    pub fn set_summary(&self, summary: Option<String>) {
+        let _ = self.commands.send(Command::Summary(summary));
     }
 }
 
@@ -73,16 +75,36 @@ impl Drop for Tray {
     }
 }
 
-pub fn total_label(text: &str) -> String {
-    if text.is_empty() {
-        tr("Ainda não analisado", "Not scanned yet", "Aún no analizado")
-    } else {
-        tr(
-            &format!("{text} para liberar"),
-            &format!("{text} to free"),
-            &format!("{text} para liberar"),
-        )
+/// What the menu says can be freed: this session's scan, or the last one saved, with its
+/// day, after a restart. None when no scan ever ran.
+pub fn summary(current: Option<u64>, saved: Option<ScanSummary>) -> Option<String> {
+    if let Some(total) = current {
+        let size = i18n::bytes(total);
+        return Some(tr(
+            &format!("{size} para liberar"),
+            &format!("{size} to free"),
+            &format!("{size} para liberar"),
+        ));
     }
+    let saved = saved?;
+    let size = i18n::bytes(saved.total);
+    let day = i18n::date(saved.scanned_at as f64);
+    Some(tr(
+        &format!("Última análise ({day}): {size} para liberar"),
+        &format!("Last scan ({day}): {size} to free"),
+        &format!("Último análisis ({day}): {size} para liberar"),
+    ))
+}
+
+fn summary_label(summary: Option<&str>) -> String {
+    summary.map_or_else(
+        || tr("Ainda não analisado", "Not scanned yet", "Aún no analizado"),
+        str::to_string,
+    )
+}
+
+fn tooltip(summary: Option<&str>) -> String {
+    summary.map_or_else(|| "AllClean".to_string(), |s| format!("AllClean · {s}"))
 }
 
 /// The one tray thread for the whole process. GTK may only be started on one
@@ -131,25 +153,20 @@ fn run(inbox: Receiver<Command>) {
         }
         match inbox.recv_timeout(Duration::from_millis(50)) {
             Ok(Command::Show {
-                total,
+                summary,
                 events,
                 ready,
             }) => {
                 shown = None;
                 if started {
-                    shown = build(&total, events);
+                    shown = build(summary.as_deref(), events);
                 }
                 let _ = ready.send(shown.is_some());
             }
-            Ok(Command::Total(text)) => {
+            Ok(Command::Summary(summary)) => {
                 if let Some(s) = &shown {
-                    s.summary.set_text(total_label(&text));
-                    let tip = if text.is_empty() {
-                        "AllClean".to_string()
-                    } else {
-                        format!("AllClean · {}", total_label(&text))
-                    };
-                    let _ = s.tray.set_tooltip(Some(tip));
+                    s.summary.set_text(summary_label(summary.as_deref()));
+                    let _ = s.tray.set_tooltip(Some(tooltip(summary.as_deref())));
                 }
             }
             Ok(Command::Hide) => {
@@ -162,8 +179,8 @@ fn run(inbox: Receiver<Command>) {
     }
 }
 
-fn build(total: &str, events: Sender<Event>) -> Option<Shown> {
-    let summary = MenuItem::new(total_label(total), false, None);
+fn build(text: Option<&str>, events: Sender<Event>) -> Option<Shown> {
+    let summary = MenuItem::new(summary_label(text), false, None);
     let open = MenuItem::new(
         tr("Abrir AllClean", "Open AllClean", "Abrir AllClean"),
         true,
@@ -176,7 +193,7 @@ fn build(total: &str, events: Sender<Event>) -> Option<Shown> {
     let icon = Icon::from_rgba(ICON.to_vec(), 32, 32).ok()?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("AllClean")
+        .with_tooltip(tooltip(text))
         .with_icon(icon)
         .build()
         .map_err(|error| crate::log::line(&format!("tray: {error}")))
@@ -243,8 +260,15 @@ fn pump() {
     }
 }
 
+/// Whether this desktop can show a tray icon. Asked once: the answer comes from the
+/// session bus, which can take a moment.
+pub fn available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(probe)
+}
+
 /// On Linux the tray needs the AppIndicator library; without it the crate would panic.
-fn available() -> bool {
+fn probe() -> bool {
     #[cfg(target_os = "linux")]
     {
         use std::ffi::CStr;
@@ -297,4 +321,23 @@ fn has_status_host() -> bool {
     .ok()
     .and_then(|reply| reply.get::<(bool,)>())
     .is_some_and(|(owned,)| owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn after_a_restart_the_tray_shows_the_last_scan() {
+        assert_eq!(summary(None, None), None);
+        let saved = ScanSummary {
+            total: 3_000_000_000,
+            scanned_at: 1_767_225_600,
+        };
+        let text = summary(None, Some(saved)).unwrap();
+        assert!(text.contains("2026") && text.contains('3'), "{text}");
+        // This session's scan wins over the saved one.
+        let text = summary(Some(5_000_000_000), Some(saved)).unwrap();
+        assert!(text.starts_with('5') && !text.contains("2026"), "{text}");
+    }
 }

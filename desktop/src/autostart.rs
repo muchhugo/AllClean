@@ -4,6 +4,9 @@
 //! under HKCU\Software\Microsoft\Windows\CurrentVersion\Run (the installer writes the same
 //! value), Linux as an XDG autostart entry in ~/.config/autostart. The switch in Settings
 //! reads it back from there, so it never says something the system doesn't do.
+//!
+//! On Windows, Task Manager (and AllClean's own startup page) turn a Run value off without
+//! removing it, with a flag under Explorer\StartupApproved\Run. That flag counts too.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,6 +28,13 @@ pub fn set_enabled(on: bool) -> io::Result<()> {
     } else {
         imp::disable()
     }
+}
+
+/// Whether Windows starts AllClean: the Run value is there, and Task Manager's
+/// StartupApproved flag for it, if any, doesn't say off.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_starts(run_value: bool, approved: Option<&[u8]>) -> bool {
+    run_value && allclean_engine::startup::windows::approved(approved)
 }
 
 /// The program to start. An AppImage runs from a temporary mount, so its own file is used.
@@ -120,6 +130,8 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use allclean_engine::startup::windows::{approval_value, approved};
+    use allclean_engine::winreg::{Key, Root, Value, View, set_binary};
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
     use windows_sys::Win32::System::Registry::{
         HKEY_CURRENT_USER, REG_SZ, RRF_RT_ANY, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
@@ -127,6 +139,9 @@ mod imp {
 
     const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const VALUE_NAME: &str = "AllClean";
+    /// Where Task Manager keeps its on/off switch for each Run value of this user.
+    const APPROVED_KEY: &str =
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
@@ -141,6 +156,18 @@ mod imp {
     }
 
     pub fn is_enabled() -> bool {
+        windows_starts(has_run_value(), approved_bytes().as_deref())
+    }
+
+    /// Task Manager's flag for AllClean, when it has written one.
+    fn approved_bytes() -> Option<Vec<u8>> {
+        match Key::open(Root::CurrentUser, APPROVED_KEY, View::Default)?.value(VALUE_NAME)? {
+            Value::Binary(bytes) => Some(bytes),
+            _ => None,
+        }
+    }
+
+    fn has_run_value() -> bool {
         let (key, value) = (wide(RUN_KEY), wide(VALUE_NAME));
         let mut size = 0u32;
         // SAFETY: both names end with 0; with no buffer the call only reports the size.
@@ -172,7 +199,14 @@ mod imp {
                 command.as_ptr().cast(),
                 bytes,
             )
-        })
+        })?;
+        // A value turned off in Task Manager stays off until its flag says on again.
+        if !approved(approved_bytes().as_deref()) {
+            let on = approval_value(true, std::time::SystemTime::now());
+            set_binary(APPROVED_KEY, VALUE_NAME, &on)
+                .map_err(|code| io::Error::from_raw_os_error(code as i32))?;
+        }
+        Ok(())
     }
 
     pub fn disable() -> io::Result<()> {
@@ -200,6 +234,20 @@ mod imp {
 
     pub fn disable() -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod windows_tests {
+    use super::windows_starts;
+
+    #[test]
+    fn a_run_value_turned_off_in_task_manager_does_not_start() {
+        assert!(windows_starts(true, None));
+        assert!(windows_starts(true, Some(&[2, 0, 0, 0])));
+        assert!(!windows_starts(true, Some(&[3, 0, 0, 0, 1, 2, 3, 4])));
+        assert!(!windows_starts(false, None));
+        assert!(!windows_starts(false, Some(&[2])));
     }
 }
 

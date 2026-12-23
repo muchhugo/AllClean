@@ -243,11 +243,7 @@ impl Root {
         };
         let label = match hovered {
             Some(_) => format!("{small}: {big}, {caption}"),
-            None => tr(
-                &format!("{count} itens encontrados"),
-                &format!("{count} items found"),
-                &format!("{count} elementos encontrados"),
-            ),
+            None => found_label(count),
         };
         let middle = div()
             .absolute()
@@ -299,10 +295,32 @@ impl Root {
     }
 }
 
+/// The line in the middle of the ring: "1 item encontrado" / "3 itens encontrados".
+fn found_label(count: usize) -> String {
+    if count == 1 {
+        tr("1 item encontrado", "1 item found", "1 elemento encontrado")
+    } else {
+        tr(
+            &format!("{count} itens encontrados"),
+            &format!("{count} items found"),
+            &format!("{count} elementos encontrados"),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use gpui::size;
+
+    #[test]
+    fn one_item_found_is_singular() {
+        let label = found_label(1);
+        for plural in ["1 itens", "1 items", "1 elementos"] {
+            assert!(!label.contains(plural), "{label}");
+        }
+        assert!(found_label(2).starts_with('2'));
+    }
 
     fn ring() -> Bounds<Pixels> {
         Bounds::new(point(px(0.0), px(0.0)), size(px(168.0), px(168.0)))

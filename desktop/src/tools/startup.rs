@@ -1,4 +1,4 @@
-//! The login items tool: what opens by itself when the person signs in, and turning one
+//! The startup apps tool: what opens by itself when the person signs in, and turning one
 //! on or off. Nothing is deleted here, and turning an item off can always be undone.
 
 use std::collections::HashSet;
@@ -15,7 +15,7 @@ use crate::i18n::{self, tr};
 pub struct Startup {
     pub phase: Phase,
     pub items: Vec<StartupItem>,
-    /// The system can list its login items.
+    /// The system can list its startup apps.
     pub supported: bool,
     /// Ids of the items being turned on or off right now.
     pub changing: HashSet<String>,
@@ -35,7 +35,7 @@ pub fn can_switch(item: &StartupItem) -> bool {
 }
 
 impl Root {
-    /// Lists the login items again, off the UI thread.
+    /// Lists the startup apps again, off the UI thread.
     pub fn load_startup(&mut self, cx: &mut Context<Self>) {
         self.startup.generation += 1;
         let generation = self.startup.generation;

@@ -2,7 +2,7 @@
 //! protections and the project folders the scan looks in.
 
 use allclean_engine::RuleKind;
-use gpui::{Context, Div, FontWeight, IntoElement, Role, SharedString, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, Role, SharedString, div, prelude::*, px};
 
 use crate::app::Root;
 use crate::i18n::tr;
@@ -12,37 +12,6 @@ use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 
 impl Root {
-    pub(super) fn protection_page(
-        &self,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        div()
-            .id("protection")
-            .size_full()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .p(px(space::XL))
-                    .max_w(px(820.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(space::XL))
-                    .child(kit::page_header(
-                        Icon::Shield,
-                        theme.brand,
-                        tr("Nunca apagar", "Never delete", "Nunca borrar"),
-                        tr(
-                            "O que estiver aqui nunca aparece na análise e nunca é apagado.",
-                            "Anything here never shows up in a scan and is never deleted.",
-                            "Lo que esté aquí nunca aparece en un análisis y nunca se borra.",
-                        ),
-                        theme,
-                    ))
-                    .child(self.protection_content(theme, cx)),
-            )
-    }
-
     pub(super) fn protection_content(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let mut rules = kit::panel(theme).flex().flex_col().overflow_hidden();
         if self.settings.rules.is_empty() {

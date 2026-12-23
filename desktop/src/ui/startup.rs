@@ -1,11 +1,11 @@
-//! Login items: what opens by itself when the person signs in, split into theirs and the
+//! Startup apps: what opens by itself when the person signs in, split into theirs and the
 //! ones for everyone, each with a switch when it can be changed from here.
 
 use allclean_engine::Category;
 use allclean_engine::startup::{StartupItem, StartupScope};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, img, prelude::*, px};
 
-use crate::app::{Phase, Root};
+use crate::app::{Phase, Root, startup_title};
 use crate::i18n::tr;
 use crate::theme::{Theme, radius, space, text_size};
 use crate::tools::startup::can_switch;
@@ -27,7 +27,7 @@ impl Root {
                 kit::page_header(
                     Icon::Power,
                     theme.tint(Category::Orphans),
-                    tr("Itens de login", "Login items", "Elementos de inicio"),
+                    startup_title(),
                     tr(
                         "O que abre sozinho quando você entra. Desligar não apaga nada e dá para ligar de novo.",
                         "What opens by itself when you sign in. Turning one off deletes nothing and can be undone.",
@@ -99,9 +99,9 @@ impl Root {
                 .child(kit::state_icon(Icon::Alert, theme.warning))
                 .child(kit::state_title(
                     tr(
-                        "Não deu para ler os itens de login.",
-                        "The login items couldn't be read.",
-                        "No se pudieron leer los elementos de inicio.",
+                        "Não deu para ler os aplicativos de inicialização.",
+                        "The startup apps couldn't be read.",
+                        "No se pudieron leer las aplicaciones de inicio.",
                     ),
                     theme,
                 ))
@@ -119,9 +119,9 @@ impl Root {
                 .child(kit::state_icon(Icon::Power, theme.text_secondary))
                 .child(kit::state_title(
                     tr(
-                        "Este sistema não mostra os itens de login.",
-                        "This system doesn't show its login items.",
-                        "Este sistema no muestra sus elementos de inicio.",
+                        "Este sistema não mostra os aplicativos de inicialização.",
+                        "This system doesn't show its startup apps.",
+                        "Este sistema no muestra sus aplicaciones de inicio.",
                     ),
                     theme,
                 )),

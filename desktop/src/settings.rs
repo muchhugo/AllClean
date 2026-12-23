@@ -305,6 +305,19 @@ pub struct Settings {
     pub scan_mode: ScanMode,
     /// The groups ticked for a custom scan.
     pub custom_scan: ScanGroups,
+    /// What the last scan found, so the tray has something to say after a restart.
+    #[serde(deserialize_with = "summary_or_none")]
+    pub last_scan: Option<ScanSummary>,
+}
+
+/// The total a scan left to free, and when that scan ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanSummary {
+    /// Bytes, as the overview's total.
+    pub total: u64,
+    /// Seconds since 1970.
+    pub scanned_at: u64,
 }
 
 impl Default for Settings {
@@ -323,6 +336,7 @@ impl Default for Settings {
             onboarding_done: false,
             scan_mode: ScanMode::Full,
             custom_scan: ScanGroups::ALL,
+            last_scan: None,
         }
     }
 }
@@ -463,6 +477,14 @@ fn scan_mode_or_default<'de, D: serde::Deserializer<'de>>(
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+/// A summary that can't be read is dropped instead of setting the whole file aside.
+fn summary_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ScanSummary>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 fn read_limited(path: &Path) -> std::io::Result<Option<String>> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
@@ -563,6 +585,26 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"scanMode": "deep"}"#).unwrap();
         assert_eq!(s.scan_mode, ScanMode::Full);
         assert_eq!(ScanMode::Full.groups(ScanGroups::NONE), ScanGroups::ALL);
+    }
+
+    #[test]
+    fn the_last_scan_is_kept_and_a_broken_one_is_dropped() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.last_scan, None);
+        let s = Settings {
+            last_scan: Some(ScanSummary {
+                total: 3_000_000_000,
+                scanned_at: 1_800_000_000,
+            }),
+            ..Settings::default()
+        };
+        let saved = serde_json::to_string(&s).unwrap();
+        let read: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.last_scan, s.last_scan);
+        let read: Settings =
+            serde_json::from_str(r#"{"lastScan": "soon", "showTray": false}"#).unwrap();
+        assert_eq!(read.last_scan, None);
+        assert!(!read.show_tray);
     }
 
     #[test]

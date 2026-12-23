@@ -49,7 +49,20 @@ impl Root {
         }
         let content = match self.settings_tab {
             SettingsTab::General => self.general_tab(theme, cx).into_any_element(),
-            SettingsTab::NeverDelete => self.protection_content(theme, cx).into_any_element(),
+            SettingsTab::NeverDelete => div()
+                .flex()
+                .flex_col()
+                .gap(px(space::M))
+                .child(kit::footnote(
+                    tr(
+                        "O que estiver aqui nunca aparece na análise e nunca é apagado.",
+                        "Anything here never shows up in a scan and is never deleted.",
+                        "Lo que esté aquí nunca aparece en un análisis y nunca se borra.",
+                    ),
+                    theme,
+                ))
+                .child(self.protection_content(theme, cx))
+                .into_any_element(),
             SettingsTab::Updates => self.updates_tab(theme, cx).into_any_element(),
             SettingsTab::About => self.about_tab(theme, cx).into_any_element(),
         };
@@ -147,7 +160,8 @@ impl Root {
     /// Starting with the computer and the tray icon, which go together: a start with the
     /// computer waits in the tray.
     fn system_section(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let tray_missing = self.settings.show_tray && !self.tray_running();
+        let tray_missing =
+            !self.tray_supported || (self.settings.show_tray && !self.tray_running());
         let mut rows = kit::panel(theme)
             .p(px(space::L))
             .flex()
@@ -182,7 +196,7 @@ impl Root {
             .child(
                 kit::switch(
                     "show-tray",
-                    self.settings.show_tray,
+                    self.settings.show_tray && self.tray_supported,
                     tr(
                         "Mostrar na bandeja",
                         "Show in the tray",
@@ -190,7 +204,13 @@ impl Root {
                     ),
                     theme,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx))),
+                // Without a tray there is nothing to switch on.
+                .when(!self.tray_supported, |s| {
+                    s.opacity(0.45).tab_stop(false).cursor_default()
+                })
+                .when(self.tray_supported, |s| {
+                    s.on_click(cx.listener(|this, _, _, cx| this.toggle_tray(cx)))
+                }),
             ),
         );
         let note = if tray_missing {

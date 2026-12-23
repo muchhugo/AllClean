@@ -114,7 +114,7 @@ impl Root {
             self.next_group(cx);
         }
         // Its list now counts in the total the tray shows.
-        self.update_tray();
+        self.totals_changed();
     }
 
     /// Stops the group running now and drops the rest. Pages keep what they already had,
