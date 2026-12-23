@@ -33,6 +33,7 @@ use crate::tools::disk_map::DiskMap;
 use crate::tools::duplicates::Duplicates;
 use crate::tools::failures::{self, Failure};
 use crate::tools::large_files::LargeFiles;
+use crate::tools::receipt::CleanupReceipt;
 use crate::tools::startup::Startup;
 use crate::tools::trashes::Trashes;
 use crate::tray::{self, Tray};
@@ -194,6 +195,9 @@ pub struct Root {
 
     pub toast: Option<String>,
     toast_id: u64,
+    /// What the cleanup behind the toast moved to the Trash, while its buttons can still
+    /// empty it from the Trash or put it back.
+    pub toast_receipt: Option<CleanupReceipt>,
     /// The toast offers "See details", the list of what the last cleanup left.
     pub toast_details: bool,
     /// What the last cleanup left where it was, and why.
@@ -311,6 +315,7 @@ impl Root {
             starts_with_computer: autostart::is_enabled(),
             toast: None,
             toast_id: 0,
+            toast_receipt: None,
             toast_details: false,
             failures: Vec::new(),
             showing_failures: false,
@@ -332,6 +337,7 @@ impl Root {
         root.load_trashes(cx);
         root.apply_tray(cx);
         root.schedule_update_checks(cx);
+        root.schedule_watch(cx);
         root
     }
 
@@ -788,7 +794,7 @@ impl Root {
                         result.missing.len(),
                     )
                 };
-                this.show_cleanup_toast(message, &result, cx);
+                this.show_cleanup_toast(message, &result, freed, cx);
                 if confirm == Confirm::Worktrees {
                     // A branch that was checked out there may be free to delete now.
                     this.load_branches(cx);
@@ -1275,28 +1281,42 @@ impl Root {
     }
 
     pub fn show_toast(&mut self, message: String, cx: &mut Context<Self>) {
-        self.put_toast(message, false, cx);
+        self.put_toast(message, false, None, cx);
     }
 
     /// The toast after a cleanup. When something stayed, it offers "See details", which
-    /// lists each item that stayed and why.
+    /// lists each item that stayed and why. When things went to the Trash, it offers to
+    /// empty from the Trash just those, or to put them back.
     fn show_cleanup_toast(
         &mut self,
         message: String,
         result: &TrashResult,
+        freed: u64,
         cx: &mut Context<Self>,
     ) {
         self.failures = failures::of(result);
         let details = !self.failures.is_empty();
-        self.put_toast(message, details, cx);
+        let receipt = result.receipt.clone().map(|receipt| CleanupReceipt {
+            receipt,
+            bytes: freed,
+        });
+        self.put_toast(message, details, receipt, cx);
     }
 
-    fn put_toast(&mut self, message: String, details: bool, cx: &mut Context<Self>) {
+    fn put_toast(
+        &mut self,
+        message: String,
+        details: bool,
+        receipt: Option<CleanupReceipt>,
+        cx: &mut Context<Self>,
+    ) {
         self.toast_id += 1;
         let id = self.toast_id;
-        let time = failures::toast_time(&message, details);
+        let buttons = usize::from(details) + if receipt.is_some() { 2 } else { 0 };
+        let time = failures::toast_time(&message, buttons);
         self.toast = Some(message);
         self.toast_details = details;
+        self.toast_receipt = receipt;
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(time).await;
@@ -1304,6 +1324,7 @@ impl Root {
                 if this.toast_id == id {
                     this.toast = None;
                     this.toast_details = false;
+                    this.toast_receipt = None;
                     cx.notify();
                 }
             })
@@ -1316,6 +1337,7 @@ impl Root {
     pub fn open_failures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toast = None;
         self.toast_details = false;
+        self.toast_receipt = None;
         self.showing_failures = true;
         window.focus(&self.dialog_focus, cx);
         cx.notify();

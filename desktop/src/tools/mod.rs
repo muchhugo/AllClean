@@ -9,5 +9,6 @@ pub mod failures;
 pub mod freeable;
 pub mod large_files;
 pub mod places;
+pub mod receipt;
 pub mod startup;
 pub mod trashes;

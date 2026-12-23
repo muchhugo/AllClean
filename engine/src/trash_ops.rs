@@ -8,6 +8,7 @@ use crate::git;
 use crate::guard::Guard;
 use crate::model::{FailReason, TrashRequest, TrashResult, TrashTarget};
 use crate::options::Exclusions;
+use crate::receipts::{Bin, Recorder, SystemBin};
 use crate::sweep;
 use crate::volumes;
 
@@ -96,9 +97,11 @@ fn kept_copy_is_there(item: &TrashTarget) -> bool {
 /// request says so. Items the guard does not allow are refused and left in place either way.
 /// Afterwards, tells git about worktrees deleted for good or already gone. A worktree moved
 /// to the Trash stays known to git, so "Put Back" gives a working worktree again.
+///
+/// What went to the Trash is kept under the result's `receipt`, so it alone can later be
+/// emptied from the Trash or put back ([`crate::receipts`]).
 pub fn move_to_trash(request: &TrashRequest) -> TrashResult {
-    let ctx = context();
-    move_with(request, &|p| ctx.delete(p).map_err(trash_error))
+    move_with(request, &system_trash, &SystemBin)
 }
 
 /// Turns what the Trash said into an I/O error whose kind keeps the cause, so the reason
@@ -164,8 +167,49 @@ fn refusal_reason(guard: &Guard, path: &Path) -> FailReason {
     }
 }
 
-/// [`move_to_trash`], with `to_trash` doing the move to the Trash.
-fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>) -> TrashResult {
+/// Moves `path` to this computer's Trash. Gives back where it went when the system says.
+#[cfg(not(target_os = "macos"))]
+fn system_trash(path: &Path) -> io::Result<Option<PathBuf>> {
+    context().delete(path).map_err(trash_error)?;
+    Ok(None)
+}
+
+/// The Mac says where the item went, the way Finder's "Move to Trash" does it.
+#[cfg(target_os = "macos")]
+fn system_trash(path: &Path) -> io::Result<Option<PathBuf>> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let full = match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => std::fs::canonicalize(parent)?.join(name),
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let Some(text) = full.to_str() else {
+        // Not UTF-8: moved the usual way, without knowing where it went.
+        context().delete(path).map_err(trash_error)?;
+        return Ok(None);
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(text));
+    let mut landed = None;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut landed))
+        .map_err(|e| {
+            trash_error(trash::Error::Unknown {
+                description: e.to_string(),
+            })
+        })?;
+    Ok(landed
+        .and_then(|url| url.path())
+        .map(|p| PathBuf::from(p.to_string())))
+}
+
+/// [`move_to_trash`], with `to_trash` doing the move to the Trash and `bin` telling where
+/// each item went.
+fn move_with(
+    request: &TrashRequest,
+    to_trash: &dyn Fn(&Path) -> io::Result<Option<PathBuf>>,
+    bin: &dyn Bin,
+) -> TrashResult {
+    let recorder = Recorder::new(bin);
+    let to_trash = |p: &Path| recorder.trash(p, to_trash);
     let roots = roots_for(request);
     let guard = guard_for(request, &roots);
     let swept = catalog::swept_places(&roots);
@@ -248,6 +292,9 @@ fn move_with(request: &TrashRequest, to_trash: &dyn Fn(&Path) -> io::Result<()>)
     }
     for repo in repos {
         git::prune(&repo);
+    }
+    if !request.permanent {
+        result.receipt = recorder.finish();
     }
     result
 }
@@ -458,7 +505,11 @@ mod tests {
         };
         let trash = s.home.join("Trash/app-feature");
         std::fs::create_dir_all(trash.parent().unwrap()).unwrap();
-        let res = move_with(&s.request(false, false), &|p| std::fs::rename(p, &trash));
+        let res = move_with(
+            &s.request(false, false),
+            &|p| std::fs::rename(p, &trash).map(|()| None),
+            &crate::receipts::SystemBin,
+        );
         assert_eq!(res.done.len(), 1);
         assert!(!s.worktree.exists());
         assert!(
@@ -635,6 +686,52 @@ mod tests {
         std::fs::remove_dir_all(&base).ok();
     }
 
+    #[test]
+    fn a_cleanup_to_the_trash_keeps_a_receipt_of_what_it_moved() {
+        use crate::receipts::tests::{FakeBin, empty_from};
+        let base = std::env::temp_dir().join(format!("allclean-receipt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (home, temp) = (base.join("home"), base.join("temp"));
+        let caches = home.join("Library/Caches/com.example.receipt");
+        std::fs::create_dir_all(&caches).unwrap();
+        std::fs::write(caches.join("blob.bin"), b"x").unwrap();
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(temp.join("old.log"), b"x").unwrap();
+        std::fs::write(temp.join("older.log"), b"x").unwrap();
+        let bin = FakeBin::new(&base.join("bin"));
+        // Someone else's file, already in the Trash.
+        std::fs::write(home.join("notes.txt"), b"keep").unwrap();
+        bin.take(&home.join("notes.txt")).unwrap();
+        let target = |p: &Path| TrashTarget {
+            path: p.to_string_lossy().into_owned(),
+            ..TrashTarget::default()
+        };
+        let req = TrashRequest {
+            items: vec![target(&caches), target(&temp)],
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(temp.to_string_lossy().into_owned()),
+            ..TrashRequest::default()
+        };
+        let res = two_days_later(|| move_with(&req, &|p| bin.take(p), &bin));
+        assert_eq!(res.done.len(), 2);
+        // The cache folder, and each entry swept out of the temporary folder.
+        let receipt = res.receipt.expect("a receipt");
+        assert_eq!(receipt.count, 3);
+        assert_eq!(empty_from(&bin, receipt.id).done.len(), 3);
+        assert_eq!(bin.len(), 1, "only what this cleanup moved left the Trash");
+
+        // Deleting for good keeps no receipt: there is nothing to put back.
+        std::fs::create_dir_all(&caches).unwrap();
+        std::fs::write(caches.join("blob.bin"), b"x").unwrap();
+        let req = TrashRequest {
+            items: vec![target(&caches)],
+            permanent: true,
+            ..req
+        };
+        assert!(move_with(&req, &|p| bin.take(p), &bin).receipt.is_none());
+        std::fs::remove_dir_all(&base).ok();
+    }
+
     const TWO_DAYS: Duration = Duration::from_secs(2 * 86_400);
 
     /// Runs `f` as if two days had passed: files can't be made to have arrived earlier.
@@ -806,12 +903,13 @@ mod tests {
     fn a_failed_move_says_why() {
         let (home, cache, request) = home_with_cache("reason-failed");
         let key = cache.to_string_lossy().into_owned();
+        let bin = crate::receipts::tests::FakeBin::new(&home.join("bin"));
         for (kind, reason) in [
             (io::ErrorKind::ResourceBusy, FailReason::InUse),
             (io::ErrorKind::PermissionDenied, FailReason::NoPermission),
             (io::ErrorKind::Other, FailReason::Other),
         ] {
-            let res = move_with(&request, &|_| Err(io::Error::from(kind)));
+            let res = move_with(&request, &|_| Err(io::Error::from(kind)), &bin);
             assert_eq!(res.failed, vec![key.clone()]);
             assert_eq!(res.reasons.get(&key), Some(&reason), "{kind:?}");
         }

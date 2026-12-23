@@ -240,7 +240,7 @@ final class DuplicatesModel: ObservableObject {
         AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
                                                              permanent: permanent, changed: done.count,
                                                              missing: missing.count),
-                                         result: result)
+                                         result: result, freed: freed)
         RemovedPaths.announce(gone, sizes: removedSizes)
     }
 

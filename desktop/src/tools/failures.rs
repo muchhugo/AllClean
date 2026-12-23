@@ -1,5 +1,5 @@
 //! What a cleanup left where it was, and why, for the "See details" list the toast offers.
-//! The toast itself stays long enough to read, and longer when it has a button.
+//! The toast itself stays long enough to read, and longer when it has buttons.
 
 use std::path::Path;
 use std::time::Duration;
@@ -13,6 +13,7 @@ const READING_CHARS_PER_SECOND: f32 = 15.0;
 const SHORTEST: f32 = 4.0;
 /// A toast with a button stays at least this long, so there's time to reach it.
 const SHORTEST_WITH_BUTTON: f32 = 8.0;
+/// Also how long a toast with two buttons or more stays at least, so there's time to choose.
 const LONGEST: f32 = 12.0;
 
 /// One item that stayed, with the engine's reason when it gave one.
@@ -86,14 +87,14 @@ pub fn reason_text(reason: Option<FailReason>) -> String {
     }
 }
 
-/// How long a toast stays: long enough to read it, between 4 and 12 seconds, and at least
-/// 8 when it has a button.
-pub fn toast_time(message: &str, has_button: bool) -> Duration {
+/// How long a toast stays: long enough to read it, between 4 and 12 seconds, at least 8
+/// with one button and the full 12 with two or more.
+pub fn toast_time(message: &str, buttons: usize) -> Duration {
     let reading = message.chars().count() as f32 / READING_CHARS_PER_SECOND;
-    let shortest = if has_button {
-        SHORTEST_WITH_BUTTON
-    } else {
-        SHORTEST
+    let shortest = match buttons {
+        0 => SHORTEST,
+        1 => SHORTEST_WITH_BUTTON,
+        _ => LONGEST,
     };
     Duration::from_secs_f32(reading.clamp(shortest, LONGEST))
 }
@@ -128,10 +129,12 @@ mod tests {
 
     #[test]
     fn a_long_toast_stays_long_enough_to_read() {
-        assert_eq!(toast_time("Pronto.", false), Duration::from_secs(4));
-        assert_eq!(toast_time("Pronto.", true), Duration::from_secs(8));
+        assert_eq!(toast_time("Pronto.", 0), Duration::from_secs(4));
+        assert_eq!(toast_time("Pronto.", 1), Duration::from_secs(8));
+        // "Empty from the Trash" and "Undo" get the most time to choose.
+        assert_eq!(toast_time("Pronto.", 2), Duration::from_secs(12));
         let long = "x".repeat(150);
-        assert_eq!(toast_time(&long, false), Duration::from_secs(10));
-        assert_eq!(toast_time(&"x".repeat(400), true), Duration::from_secs(12));
+        assert_eq!(toast_time(&long, 0), Duration::from_secs(10));
+        assert_eq!(toast_time(&"x".repeat(400), 1), Duration::from_secs(12));
     }
 }

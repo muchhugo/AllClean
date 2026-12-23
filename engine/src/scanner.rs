@@ -12,6 +12,7 @@ use crate::fsutil::{self, children, is_real_dir};
 use crate::git;
 use crate::guard::{self, Guard};
 use crate::l10n::Lang;
+use crate::linux_tools;
 use crate::model::{Category, Item, ScanRequest, ScanResult, TagKind};
 use crate::options::Exclusions;
 use crate::orphans;
@@ -708,6 +709,54 @@ impl Scanner<'_, '_> {
         if cfg!(all(unix, not(target_os = "macos"))) {
             self.scan_xdg_cache();
         }
+        if cfg!(target_os = "linux") {
+            self.scan_snap_caches();
+            // Asks the system's own package tools: only for this computer's home.
+            if self.req.home.is_none() {
+                self.scan_package_tools();
+            }
+        }
+    }
+
+    /// Snap apps keep a cache per revision, and one shared by all: `~/snap/<app>/<rev>/.cache`
+    /// and `~/snap/<app>/common/.cache`. The `current` link points at a revision already seen.
+    fn scan_snap_caches(&mut self) {
+        for app in children(&self.home.join("snap")) {
+            let name = fsutil::file_name(&app);
+            if self.req.skip_running_apps && self.apps.is_running(&name) {
+                continue;
+            }
+            for revision in children(&app) {
+                let cache = revision.join(".cache");
+                if !is_real_dir(&revision) || !is_real_dir(&cache) {
+                    continue;
+                }
+                self.add(
+                    &cache,
+                    format!("{}: {name} (Snap)", self.cache_word()),
+                    Category::System,
+                    Add {
+                        cache: true,
+                        app: Some(&name),
+                        ..Add::default()
+                    },
+                );
+            }
+        }
+    }
+
+    /// Old Snap revisions, unused Flatpak runtimes and what Docker could prune, listed for
+    /// review with the command that frees them. Never moved: see [`linux_tools`].
+    fn scan_package_tools(&mut self) {
+        let places = linux_tools::Places::of_this_system(&self.home);
+        for item in linux_tools::items(&linux_tools::run_tool, &places, self.lang) {
+            let path = Path::new(&item.path);
+            if self.stopped() || self.exclusions.is_excluded(path) || self.overlaps_claimed(path) {
+                continue;
+            }
+            self.claimed.insert(path.to_path_buf());
+            self.items.push(item);
+        }
     }
 
     /// Chromium and Electron apps (Slack, Discord, Teams, Notion, Figma and many more) keep
@@ -1162,6 +1211,43 @@ mod tests {
         for p in path.ancestors().take_while(|p| !p.ends_with("Library")) {
             File::open(p).unwrap().set_modified(when).unwrap();
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn snap_caches_are_offered_once_each() {
+        let home =
+            std::env::temp_dir().join(format!("allclean-snap-caches-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let app = home.join("snap/allclean-test-app");
+        for folder in ["2356/.cache", "common/.cache"] {
+            std::fs::create_dir_all(app.join(folder)).unwrap();
+            std::fs::write(app.join(folder).join("blob.bin"), vec![1u8; 2_000_000]).unwrap();
+        }
+        // Not a cache: the app's own data stays out of it.
+        std::fs::write(app.join("2356/settings.json"), vec![1u8; 2_000_000]).unwrap();
+        std::os::unix::fs::symlink("2356", app.join("current")).unwrap();
+        let request = ScanRequest {
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(home.join("tmp").to_string_lossy().into_owned()),
+            ..ScanRequest::default()
+        };
+        let mut found: Vec<String> = scan(&request, &mut |_| {})
+            .items
+            .into_iter()
+            .filter(|i| i.path.contains("/snap/"))
+            .map(|i| {
+                assert!(i.safe_cache && !i.read_only, "{}", i.path);
+                i.path
+            })
+            .collect();
+        found.sort();
+        let expected: Vec<String> = ["2356/.cache", "common/.cache"]
+            .iter()
+            .map(|f| app.join(f).to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(found, expected);
+        std::fs::remove_dir_all(&home).ok();
     }
 
     /// Runs only the Mac search for leftovers of removed apps on a fake home folder.

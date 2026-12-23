@@ -183,6 +183,10 @@ pub struct TrashResult {
     /// refused add nothing, so this replaces that item's scanned size.
     #[serde(default)]
     pub swept_bytes: BTreeMap<String, u64>,
+    /// What went to the Trash, for emptying just that from the Trash or putting it back
+    /// later in this session. Absent when deleting for good, or when nothing went.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<crate::receipts::Receipt>,
     /// Why each path in `failed` or `refused` stayed, when the engine can tell. Missing
     /// from older engines, and a path without an entry has no known reason.
     #[serde(default)]

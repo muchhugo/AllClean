@@ -76,6 +76,10 @@ impl Root {
 
     pub(super) fn toast_view(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let message = self.toast.clone()?;
+        let buttons = self
+            .toast_receipt
+            .is_some()
+            .then(|| receipt_buttons(theme, cx));
         let details = self.toast_details.then(|| {
             kit::button(
                 "toast-details",
@@ -108,8 +112,9 @@ impl Root {
                             .items_center()
                             .gap(px(space::M))
                             .text_size(px(text_size::CALLOUT))
-                            .child(div().min_w_0().child(message))
-                            .children(details),
+                            .child(div().flex_1().min_w_0().child(message))
+                            .children(details)
+                            .children(buttons),
                     ),
             )
             .with_priority(1)
@@ -755,4 +760,38 @@ pub(super) fn resize_edges() -> Vec<AnyElement> {
             strip.into_any_element()
         })
         .collect()
+}
+
+/// "Empty from the Trash" and "Undo", for what the cleanup behind the toast moved there.
+fn receipt_buttons(theme: &Theme, cx: &mut Context<Root>) -> AnyElement {
+    let trash = trash_name();
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(space::S))
+        .child(
+            kit::button(
+                "toast-empty-receipt",
+                tr(
+                    &format!("Esvaziar da {trash}"),
+                    &format!("Empty from {trash}"),
+                    &format!("Vaciar de la {trash}"),
+                ),
+                Kind::Secondary,
+                true,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.empty_receipt(cx))),
+        )
+        .child(
+            kit::button(
+                "toast-put-back",
+                tr("Desfazer", "Undo", "Deshacer"),
+                Kind::Secondary,
+                true,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.put_back_receipt(cx))),
+        )
+        .into_any_element()
 }

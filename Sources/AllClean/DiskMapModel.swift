@@ -165,7 +165,7 @@ final class DiskMapModel: ObservableObject {
         AppModel.shared.showCleanupToast(Removal.doneMessage(freed: freed, notMoved: Removal.notRemoved(result),
                                                              permanent: permanent, changed: done.count,
                                                              missing: result.missing?.count ?? 0),
-                                         result: result)
+                                         result: result, freed: freed)
         // The map itself is pruned there too, with every other page.
         RemovedPaths.announce(gone, sizes: chosen.filter { gone.contains($0.key) })
     }

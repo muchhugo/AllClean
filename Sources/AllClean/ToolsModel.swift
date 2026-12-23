@@ -322,7 +322,7 @@ final class ToolsModel: ObservableObject {
                                                                      notMoved: Removal.notRemoved(result),
                                                                      permanent: permanent, changed: done.count,
                                                                      missing: result.missing?.count ?? 0),
-                                                 result: result)
+                                                 result: result, freed: freed)
                 model.clearing = nil
                 let gone = done.union(result.missing ?? [])
                 let sizes = RemovedPaths.sizes(of: chosen, in: gone, path: { $0.path }, size: { $0.size })
@@ -404,7 +404,7 @@ final class ToolsModel: ObservableObject {
                                                                      notMoved: Removal.notRemoved(result),
                                                                      permanent: permanent, changed: done.count,
                                                                      missing: result.missing?.count ?? 0),
-                                                 result: result)
+                                                 result: result, freed: freed)
                 let sizes = RemovedPaths.sizes(of: movable, in: gone, path: { $0.path }, size: { $0.size })
                 RemovedPaths.announce(gone, sizes: sizes)
             }
