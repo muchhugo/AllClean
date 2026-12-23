@@ -315,6 +315,40 @@ extension Engine {
         var cancelled: Bool
     }
 
+    // MARK: - What an uninstall removes besides the app
+
+    /// Removes what an app left outside the home folder, behind one password prompt.
+    struct SystemRemovalRequest: Codable {
+        var name: String
+        var fileStem: String
+        var bundleId: String
+        var items: [SystemLeftover]
+        var prompt: String
+    }
+
+    struct SystemRemovalResult: Codable {
+        var done: [String]
+        var failed: [String]
+        /// The person closed the password prompt. Nothing was removed.
+        var cancelled: Bool?
+    }
+
+    struct UnloadAgentsRequest: Codable {
+        var paths: [String]
+    }
+
+    struct UnloadAgentsResult: Codable {
+        var unloaded: [String]
+    }
+
+    struct EmptyFolderRequest: Codable {
+        var path: String
+    }
+
+    struct EmptyFolderResult: Codable {
+        var removed: Bool
+    }
+
     // MARK: - Stopping long calls
 
     /// Stops a disk map or a duplicate search soon after `cancel()`.
@@ -447,6 +481,36 @@ extension Engine {
             }
         }
         return decodeResult(ReviewFindings.self, data)
+    }
+
+    /// Removes the chosen items an app left outside the home folder. macOS asks for the
+    /// administrator's password once, with `prompt`, and the items are deleted for good. The
+    /// engine refuses any item it doesn't find for this app itself. Blocks until the person
+    /// answers, so call it off the main thread.
+    static func removeSystemLeftovers(of app: InstalledApp, items: [SystemLeftover],
+                                      prompt: String) -> SystemRemovalResult {
+        let stem = URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent
+        let request = SystemRemovalRequest(name: app.name, fileStem: stem, bundleId: app.bundleId,
+                                           items: items, prompt: prompt)
+        let data = encodeRequest(request).withCString { allclean_remove_system_leftovers($0) }
+        return decodeResult(SystemRemovalResult.self, readResult(data))
+            ?? SystemRemovalResult(done: [], failed: items.map(\.path), cancelled: nil)
+    }
+
+    /// Stops the launch agents among `paths` (files in ~/Library/LaunchAgents), so they don't
+    /// keep running once they are in the Trash. Call it off the main thread.
+    @discardableResult
+    static func unloadLaunchAgents(_ paths: [String]) -> [String] {
+        let data = encodeRequest(UnloadAgentsRequest(paths: paths)).withCString { allclean_unload_launch_agents($0) }
+        return decodeResult(UnloadAgentsResult.self, readResult(data))?.unloaded ?? []
+    }
+
+    /// Removes the folder an uninstalled app sat in, like /Applications/Adobe X, if nothing but
+    /// a .DS_Store is left in it. Call it off the main thread.
+    @discardableResult
+    static func removeEmptyAppFolder(_ path: String) -> Bool {
+        let data = encodeRequest(EmptyFolderRequest(path: path)).withCString { allclean_remove_empty_app_folder($0) }
+        return decodeResult(EmptyFolderResult.self, readResult(data))?.removed ?? false
     }
 
     // MARK: - JSON helpers (same behaviour as the private ones in Engine.swift)

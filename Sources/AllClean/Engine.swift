@@ -149,6 +149,22 @@ enum Engine {
 
         /// Found only by the app's name, so it waits for the person to tick it.
         var foundByName: Bool { matchedBy == "name" }
+        /// Found by the team that signs the app, so it waits for the person to tick it too.
+        var foundByTeam: Bool { matchedBy == "team" }
+        /// Not named after the bundle id: it starts unticked, so nothing goes unseen.
+        var needsLook: Bool { foundByName || foundByTeam }
+    }
+
+    /// Something an app left outside the home folder. Only an administrator can remove it,
+    /// and it is deleted for good.
+    struct SystemLeftover: Codable, Hashable {
+        /// "launchDaemon", "launchAgent", "helperTool", "appSupport" or "receipt".
+        var kind: String
+        /// The file's path. For a receipt, the installer package's id.
+        var path: String
+        var size: Int64
+
+        var isReceipt: Bool { kind == "receipt" }
     }
 
     struct InstalledApp: Codable, Hashable, Identifiable {
@@ -163,6 +179,11 @@ enum Engine {
         /// The caches among the leftovers, and the cache folders inside its data folders.
         var caches: [Leftover]?
         var cacheSize: Int64?
+        /// What it left outside the home folder, which needs the administrator's password.
+        /// Missing from older engines.
+        var systemLeftovers: [SystemLeftover]?
+        /// The folder it sits in, like /Applications/Adobe X, when that folder holds nothing else.
+        var vendorFolder: String?
 
         var id: String { path }
         var total: Int64 { size + leftoverSize }

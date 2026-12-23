@@ -142,6 +142,11 @@ pub fn is_real_dir(p: &Path) -> bool {
     fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
 }
 
+/// A file, not a folder or a link.
+pub fn is_regular_file(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
 pub fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }

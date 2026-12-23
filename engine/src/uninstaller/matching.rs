@@ -23,6 +23,10 @@ pub(crate) struct AppIdentity {
     /// The bundle's file name without ".app".
     pub file_stem: String,
     pub bundle_id: String,
+    /// The program inside the bundle (`CFBundleExecutable`), which names its crash reports.
+    pub executable: String,
+    /// The team that signs the app, like `UBF8T346G9`, when it is known.
+    pub team_id: Option<String>,
 }
 
 /// A file or folder that belongs to an app, and how it was tied to it.
@@ -225,7 +229,7 @@ fn push_keys(words: &[String], out: &mut Vec<String>) {
     }
 }
 
-fn is_usable_key(key: &str) -> bool {
+pub(crate) fn is_usable_key(key: &str) -> bool {
     key.chars().count() >= MIN_KEY_LEN
         && key.chars().any(char::is_alphabetic)
         && !SHARED_NAMES.contains(&key)
@@ -246,7 +250,22 @@ pub(crate) fn find_leftovers(
     tools: &HashSet<String>,
 ) -> Vec<Vec<Candidate>> {
     let index = HomeIndex::read(home, tools);
-    let found: Vec<Vec<Candidate>> = apps.iter().map(|app| index.candidates(app)).collect();
+    // A team's shared folders are offered only with the one app it signs: with two, they
+    // could be either's.
+    let mut teams: HashMap<String, usize> = HashMap::new();
+    for team in apps.iter().filter_map(|app| app.team_id.as_deref()) {
+        *teams.entry(team.to_lowercase()).or_default() += 1;
+    }
+    let found: Vec<Vec<Candidate>> = apps
+        .iter()
+        .map(|app| {
+            let team_is_its_own = app
+                .team_id
+                .as_deref()
+                .is_some_and(|team| teams.get(&team.to_lowercase()) == Some(&1));
+            index.candidates(app, team_is_its_own)
+        })
+        .collect();
 
     // Who claims each path, and who claims something inside it.
     let mut owners: HashMap<String, HashSet<usize>> = HashMap::new();
@@ -333,6 +352,11 @@ struct HomeIndex {
     group_containers: Vec<PathBuf>,
     launch_agents: Vec<PathBuf>,
     by_host: Vec<PathBuf>,
+    containers: Vec<PathBuf>,
+    app_scripts: Vec<PathBuf>,
+    preferences: Vec<PathBuf>,
+    /// Crash, hang and spin reports in `Logs/DiagnosticReports`.
+    crash_reports: Vec<PathBuf>,
 }
 
 impl HomeIndex {
@@ -347,14 +371,15 @@ impl HomeIndex {
                     .push(path);
             }
         }
+        let preferences = fsutil::children(&lib.join("Preferences"));
         let mut plain_preferences: HashMap<String, Vec<PathBuf>> = HashMap::new();
-        for path in fsutil::children(&lib.join("Preferences")) {
-            let name = fsutil::file_name(&path);
+        for path in &preferences {
+            let name = fsutil::file_name(path);
             if let Some(stem) = name.strip_suffix(".plist").filter(|s| !s.contains('.')) {
                 plain_preferences
                     .entry(normalize(stem))
                     .or_default()
-                    .push(path);
+                    .push(path.clone());
             }
         }
         let tools: HashSet<String> = tools.iter().map(|t| normalize(t)).collect();
@@ -371,6 +396,13 @@ impl HomeIndex {
             group_containers: fsutil::children(&lib.join("Group Containers")),
             launch_agents: fsutil::children(&lib.join("LaunchAgents")),
             by_host: fsutil::children(&lib.join("Preferences/ByHost")),
+            containers: fsutil::children(&lib.join("Containers")),
+            app_scripts: fsutil::children(&lib.join("Application Scripts")),
+            crash_reports: fsutil::children(&lib.join("Logs/DiagnosticReports"))
+                .into_iter()
+                .filter(|p| is_crash_report_name(&fsutil::file_name(p)))
+                .collect(),
+            preferences,
             home: home.to_path_buf(),
             lib,
             by_name,
@@ -380,17 +412,26 @@ impl HomeIndex {
     }
 
     /// Everything the app could own, before checking whether another app could own it too.
-    fn candidates(&self, app: &AppIdentity) -> Vec<Candidate> {
+    /// `team_is_its_own` says no other installed app is signed by the app's team.
+    fn candidates(&self, app: &AppIdentity, team_is_its_own: bool) -> Vec<Candidate> {
         let mut found = Vec::new();
-        let by_id = self.by_id(&app.bundle_id);
-        found.extend(by_id.into_iter().map(|path| Candidate {
-            path,
-            matched_by: MatchKind::BundleId,
-        }));
-        found.extend(self.by_name(app).into_iter().map(|path| Candidate {
-            path,
-            matched_by: MatchKind::Name,
-        }));
+        let tagged = |paths: Vec<PathBuf>, matched_by: MatchKind| {
+            paths
+                .into_iter()
+                .map(move |path| Candidate { path, matched_by })
+        };
+        found.extend(tagged(
+            self.by_id(&app.bundle_id, app.team_id.as_deref()),
+            MatchKind::BundleId,
+        ));
+        found.extend(tagged(self.crash_reports_of(app), MatchKind::BundleId));
+        found.extend(tagged(self.by_name(app), MatchKind::Name));
+        if team_is_its_own {
+            found.extend(tagged(
+                self.by_team(app.team_id.as_deref()),
+                MatchKind::Team,
+            ));
+        }
 
         let mut seen = HashSet::new();
         let found: Vec<Candidate> = found
@@ -410,7 +451,7 @@ impl HomeIndex {
     }
 
     /// Files named after the bundle id, in the places macOS gives each app.
-    fn by_id(&self, id: &str) -> Vec<PathBuf> {
+    fn by_id(&self, id: &str, team: Option<&str>) -> Vec<PathBuf> {
         if id.is_empty() {
             return Vec::new();
         }
@@ -418,6 +459,8 @@ impl HomeIndex {
         let mut paths = vec![
             lib.join("Application Support").join(id),
             lib.join("Caches").join(id),
+            // Where Electron apps download their updates.
+            lib.join("Caches").join(format!("{id}.ShipIt")),
             lib.join("Containers").join(id),
             lib.join("Application Scripts").join(id),
             lib.join("HTTPStorages").join(id),
@@ -449,6 +492,39 @@ impl HomeIndex {
                 })
                 .cloned(),
         );
+        // Its extensions' containers and scripts are "<id>.<extension>", and its preference
+        // files "<id>.<part>.plist". A longer id ("<id>.beta") may be another app's: when
+        // that app is installed, it claims the same file and neither gets it.
+        let extended = |path: &&PathBuf| {
+            fsutil::file_name(path)
+                .to_lowercase()
+                .strip_prefix(&format!("{lower}."))
+                .is_some_and(|rest| !rest.is_empty())
+        };
+        paths.extend(self.containers.iter().filter(extended).cloned());
+        paths.extend(self.app_scripts.iter().filter(extended).cloned());
+        paths.extend(
+            self.preferences
+                .iter()
+                .filter(extended)
+                .filter(|p| {
+                    fsutil::file_name(p)
+                        .to_lowercase()
+                        .strip_prefix(&format!("{lower}."))
+                        .and_then(|rest| rest.strip_suffix(".plist"))
+                        .is_some_and(|part| !part.is_empty())
+                })
+                .cloned(),
+        );
+        if let Some(team) = team {
+            let name = format!("{}.{lower}", team.to_lowercase());
+            paths.extend(
+                self.app_scripts
+                    .iter()
+                    .filter(|p| fsutil::file_name(p).to_lowercase() == name)
+                    .cloned(),
+            );
+        }
         // Group containers are "<team id>.<id>" or "group.<id>".
         paths.extend(
             self.group_containers
@@ -463,6 +539,49 @@ impl HomeIndex {
                 .cloned(),
         );
         paths
+    }
+
+    /// The group containers of the app's team, like `<team id>.shared`. Only called when no
+    /// other installed app has that team.
+    fn by_team(&self, team: Option<&str>) -> Vec<PathBuf> {
+        let Some(team) = team.filter(|t| crate::uninstaller::runner::is_team_id(t)) else {
+            return Vec::new();
+        };
+        let prefix = format!("{}.", team.to_lowercase());
+        self.group_containers
+            .iter()
+            .filter(|p| {
+                fsutil::file_name(p)
+                    .to_lowercase()
+                    .strip_prefix(&prefix)
+                    .is_some_and(|rest| !rest.is_empty())
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The crash reports of the app: named after its program or its name, like
+    /// `Slack_2026-01-02-030405_Mac.crash` or `Slack-2026-01-02-030405.ips`, and naming its
+    /// bundle id inside, so another app's program with the same name is never taken.
+    fn crash_reports_of(&self, app: &AppIdentity) -> Vec<PathBuf> {
+        if app.bundle_id.is_empty() {
+            return Vec::new();
+        }
+        let names: Vec<String> = [&app.executable, &app.name, &app.file_stem]
+            .into_iter()
+            .map(|n| n.trim().to_lowercase())
+            .filter(|n| !n.is_empty())
+            .collect();
+        self.crash_reports
+            .iter()
+            .filter(|p| {
+                let file = fsutil::file_name(p).to_lowercase();
+                names.iter().any(|name| is_report_of(&file, name))
+            })
+            .filter(|p| fsutil::is_regular_file(p))
+            .filter(|p| report_names_bundle(p, &app.bundle_id))
+            .cloned()
+            .collect()
     }
 
     /// Folders and files named like the app, in the Library and as dot-folders at home.
@@ -502,6 +621,64 @@ impl HomeIndex {
         }
         paths
     }
+}
+
+/// The kinds of files the system writes when a program crashes, hangs or spins.
+fn is_crash_report_name(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or_default().to_lowercase();
+    name.contains('.') && matches!(ext.as_str(), "ips" | "crash" | "diag" | "hang" | "spin")
+}
+
+/// `file` (lowercase) is `<name>_<digit>…` or `<name>-<digit>…`: a report of the program
+/// called `name`, followed by the date it was written.
+fn is_report_of(file: &str, name: &str) -> bool {
+    file.strip_prefix(name).is_some_and(|rest| {
+        let mut chars = rest.chars();
+        matches!(chars.next(), Some('_' | '-')) && chars.next().is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
+/// The report says it is about the app with bundle id `id`: in the JSON header of an `.ips`
+/// file (`"bundleID"`), or on an `Identifier:` line of an older report.
+fn report_names_bundle(path: &Path, id: &str) -> bool {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = Vec::new();
+    if file.take(64 * 1024).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&head);
+    let header: Option<serde_json::Value> = text
+        .lines()
+        .next()
+        .and_then(|line| serde_json::from_str(line).ok());
+    let in_header = header
+        .as_ref()
+        .and_then(|h| h.get("bundleID"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|b| b.eq_ignore_ascii_case(id));
+    in_header
+        || text.lines().any(|line| {
+            line.strip_prefix("Identifier:")
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case(id))
+        })
+}
+
+/// True when the home folder's Library holds group containers or scripts named after a team
+/// id, the only places a team id is needed for. Reading it costs a call to codesign per app.
+pub(crate) fn has_team_named_items(home: &Path) -> bool {
+    let lib = home.join("Library");
+    ["Group Containers", "Application Scripts"]
+        .iter()
+        .flat_map(|folder| fsutil::children(&lib.join(folder)))
+        .any(|p| {
+            fsutil::file_name(&p)
+                .split('.')
+                .next()
+                .is_some_and(crate::uninstaller::runner::is_team_id)
+        })
 }
 
 /// Sorts a leftover by the Library folder it sits in. Anything else, like a dot-folder at
@@ -578,6 +755,7 @@ mod tests {
             name: name.into(),
             file_stem: stem.into(),
             bundle_id: id.into(),
+            ..AppIdentity::default()
         }
     }
 
@@ -914,6 +1092,151 @@ mod tests {
         let caches = cache_paths(&lib, &leftovers);
         assert_eq!(caches.len(), 2, "{caches:?}");
         assert!(caches.iter().all(|c| c.matched_by == MatchKind::Name));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    fn with_team(mut app: AppIdentity, team: &str) -> AppIdentity {
+        app.team_id = Some(team.into());
+        app
+    }
+
+    #[test]
+    fn updater_extension_and_preference_files_are_found_by_id() {
+        let home = sandbox("extensions");
+        let lib = home.join("Library");
+        for name in [
+            "Caches/com.acme.notepad.ShipIt/update.zip",
+            "Containers/com.acme.notepad.ShareExtension/Data/x",
+            "Containers/com.acme.notepadpro.ShareExtension/Data/x",
+            "Application Scripts/com.acme.notepad.FinderSync/x",
+            "Application Scripts/ABCDE12345.com.acme.notepad/x",
+            "Application Scripts/ZZZZZ99999.com.acme.notepad/x",
+            "Preferences/com.acme.notepad.helper.plist",
+            "Preferences/com.acme.notepad.plist.lockfile",
+            "Preferences/com.acme.notepadpro.plist",
+        ] {
+            write(&lib.join(name));
+        }
+        let notepad = with_team(app("Notepad", "Notepad", "com.acme.notepad"), "ABCDE12345");
+        let first = found(&home, std::slice::from_ref(&notepad));
+        let mut list = paths(&first[0]);
+        list.sort();
+        assert_eq!(
+            list,
+            vec![
+                "Library/Application Scripts/ABCDE12345.com.acme.notepad",
+                "Library/Application Scripts/com.acme.notepad.FinderSync",
+                "Library/Caches/com.acme.notepad.ShipIt",
+                "Library/Containers/com.acme.notepad.ShareExtension",
+                "Library/Preferences/com.acme.notepad.helper.plist",
+            ]
+        );
+        assert!(
+            first[0]
+                .iter()
+                .all(|(_, kind)| *kind == MatchKind::BundleId)
+        );
+        assert_eq!(
+            kind_of(&lib, &lib.join("Caches/com.acme.notepad.ShipIt")),
+            LeftoverKind::Cache
+        );
+
+        // An installed app whose id is longer claims its own extension, so neither gets it.
+        write(&lib.join("Containers/com.acme.notepad.beta/Data/x"));
+        let beta = app("Notepad Beta", "Notepad Beta", "com.acme.notepad.beta");
+        let found = found(&home, &[notepad, beta]);
+        assert!(
+            !paths(&found[0]).iter().any(|p| p.ends_with("notepad.beta")),
+            "{found:?}"
+        );
+        assert!(found[1].is_empty(), "{found:?}");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn team_group_containers_go_only_with_the_one_app_of_the_team() {
+        let home = sandbox("teams");
+        let lib = home.join("Library");
+        write(&lib.join("Group Containers/UBF8T346G9.Office/db"));
+        write(&lib.join("Group Containers/UBF8T346G9.com.microsoft.word/db"));
+        let word = with_team(app("Word", "Word", "com.microsoft.word"), "UBF8T346G9");
+        let alone = found(&home, std::slice::from_ref(&word));
+        let mut list = alone[0].clone();
+        list.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            list,
+            vec![
+                (
+                    "Library/Group Containers/UBF8T346G9.Office".to_string(),
+                    MatchKind::Team
+                ),
+                (
+                    "Library/Group Containers/UBF8T346G9.com.microsoft.word".to_string(),
+                    MatchKind::BundleId
+                ),
+            ]
+        );
+        // Another app of the same team could own the shared container too.
+        let excel = with_team(app("Excel", "Excel", "com.microsoft.excel"), "UBF8T346G9");
+        let shared = found(&home, &[word.clone(), excel]);
+        assert_eq!(
+            paths(&shared[0]),
+            vec!["Library/Group Containers/UBF8T346G9.com.microsoft.word"]
+        );
+        assert!(shared[1].is_empty(), "{shared:?}");
+        // Without a known team, nothing is taken by team.
+        let unknown = found(&home, &[app("Word", "Word", "com.microsoft.word")]);
+        assert_eq!(unknown[0].len(), 1, "{unknown:?}");
+        assert!(has_team_named_items(&home));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn crash_reports_are_found_by_the_bundle_id_they_name() {
+        let home = sandbox("crashes");
+        let reports = home.join("Library/Logs/DiagnosticReports");
+        let ips = |name: &str, id: &str| {
+            let path = reports.join(name);
+            fs::create_dir_all(&reports).unwrap();
+            fs::write(
+                &path,
+                format!("{{\"app_name\":\"Notepad\",\"bundleID\":\"{id}\",\"bug_type\":\"309\"}}\n{{}}\n"),
+            )
+            .unwrap();
+        };
+        ips("Notepad-2026-01-02-030405.ips", "com.acme.notepad");
+        ips("Notepad-2026-01-03-030405.ips", "com.other.notepad");
+        ips("NotepadPro-2026-01-02-030405.ips", "com.acme.notepad");
+        ips("Notepad.ips", "com.acme.notepad");
+        fs::write(
+            reports.join("NotepadCore_2026-01-02-030405_Mac.crash"),
+            "Process:  NotepadCore [123]\nIdentifier:            com.acme.notepad\n",
+        )
+        .unwrap();
+        fs::write(
+            reports.join("Notepad-2026-01-02-030405.txt"),
+            "com.acme.notepad",
+        )
+        .unwrap();
+        let mut notepad = app("Notepad", "Notepad", "com.acme.notepad");
+        notepad.executable = "NotepadCore".into();
+        let found = found(&home, &[notepad]);
+        let mut list = paths(&found[0]);
+        list.sort();
+        assert_eq!(
+            list,
+            vec![
+                "Library/Logs/DiagnosticReports/Notepad-2026-01-02-030405.ips",
+                "Library/Logs/DiagnosticReports/NotepadCore_2026-01-02-030405_Mac.crash",
+            ]
+        );
+        assert_eq!(
+            kind_of(
+                &home.join("Library"),
+                &reports.join("Notepad-2026-01-02-030405.ips")
+            ),
+            LeftoverKind::Logs
+        );
         let _ = fs::remove_dir_all(&home);
     }
 }
