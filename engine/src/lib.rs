@@ -16,6 +16,7 @@ pub mod apps;
 pub mod catalog;
 pub mod disk_map;
 pub mod duplicates;
+pub mod elevated;
 pub mod ffi;
 pub mod file_id;
 pub mod fsutil;

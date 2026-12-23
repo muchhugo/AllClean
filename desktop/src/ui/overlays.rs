@@ -9,7 +9,7 @@ use gpui::{
 use crate::app::{Confirm, Root, category_title, file_manager, trash_name};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, radius, space, text_size};
-use crate::tools::failures;
+use crate::tools::{admin_clean, failures};
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, Kind};
 
@@ -139,6 +139,13 @@ impl Root {
     fn clean_question(&self, confirm: Confirm) -> Question {
         let plan = self.clean_plan(confirm);
         let (count, size) = (plan.count(), plan.size());
+        // System items only an administrator can clean go for good, whatever the mode.
+        let only_admin = plan.targets.is_empty() && !plan.admin.is_empty();
+        let admin_note = if plan.admin.is_empty() {
+            String::new()
+        } else {
+            admin_clean::confirm_note(plan.admin.len(), only_admin)
+        };
         let size = i18n::bytes(size);
         let files = matches!(confirm, Confirm::LargeFiles | Confirm::Duplicates);
         let what = if files {
@@ -204,7 +211,7 @@ impl Root {
         } else {
             String::new()
         };
-        if self.settings.cleanup_mode.is_permanent() {
+        if self.settings.cleanup_mode.is_permanent() || only_admin {
             return Question {
                 title: tr(
                     &format!("Apagar {what} para sempre?"),
@@ -223,7 +230,8 @@ impl Root {
                         "{es_the} {es_deleted} ahora, sin pasar por la {}. Esto no se puede deshacer.",
                         trash_name()
                     ),
-                ) + &one_stays,
+                ) + &one_stays
+                    + &admin_note,
                 action: tr(
                     &format!("Apagar {size} para sempre"),
                     &format!("Delete {size} forever"),
@@ -266,13 +274,14 @@ impl Root {
                     file_manager()
                 ),
             ) + &freed_later
-                + &one_stays,
+                + &one_stays
+                + &admin_note,
             action: tr(
                 &format!("Mover {size} à Lixeira"),
                 &format!("Move {size} to the {}", trash_name()),
                 &format!("Mover {size} a la {}", trash_name()),
             ),
-            permanent: false,
+            permanent: !plan.admin.is_empty(),
             ..Question::default()
         }
     }

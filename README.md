@@ -137,7 +137,7 @@ Each system has its own list of known places. The main ones:
 | **Developer** | Git worktrees, idle `node_modules`, Xcode DerivedData and caches for npm, Yarn, pnpm, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo and Go | Git worktrees, idle `node_modules` and caches for VS Code, npm, Yarn, pnpm, Bun, pip, uv, NuGet, Maven, Gradle, Cargo, Go, Electron and Playwright | Git worktrees, idle `node_modules` and caches for VS Code, JetBrains, npm, Yarn, pnpm, Bun, node-gyp, pip, uv, Maven, Gradle, Cargo, Go, Electron and Playwright |
 | **Old files** | Forgotten `.dmg` and `.pkg` files in Downloads | Forgotten `.exe`, `.msi` and `.iso` files in Downloads | Forgotten `.deb`, `.rpm`, `.AppImage` and `.iso` files in Downloads |
 
-Places marked to review (like Windows Prefetch, which makes apps open slower for a few days) say why on the list, are never pre-checked and never join the one-click clean. Places only an administrator can change show a lock. Temp folders lose only what nothing touched for a day, and files in use are skipped.
+Places marked to review (like Windows Prefetch, which makes apps open slower for a few days) say why on the list, are never pre-checked and never join the one-click clean. Places only an administrator can change show a lock. On Windows and Linux the system ones (Windows Update downloads, Windows' own Temp, crash dumps, the journal, package caches) can be chosen too: the clean then asks for the administrator password once and deletes them for good. Temp folders lose only what nothing touched for a day, and files in use are skipped.
 
 Review leftover folders before removing them: a match is an estimate, and these folders can contain settings and other app data.
 

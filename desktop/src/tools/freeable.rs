@@ -22,6 +22,7 @@ use allclean_engine::{Category, DuplicateGroup, Item, LargeFile};
 
 use crate::app::{CATEGORIES, Root};
 use crate::settings::ScanGroup;
+use crate::tools::admin_clean;
 use crate::tools::deep_scan::GroupState;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,8 +121,8 @@ pub fn cleanable_size<'a>(items: impl IntoIterator<Item = &'a Item>) -> u64 {
 }
 
 /// What cleaning everything ticked takes, by cleanup category, in the order the categories
-/// show: how many items and their size. Read-only items are only shown, and categories with
-/// nothing ticked are left out. The scan groups (large files, duplicates, branches) have
+/// show: how many items and their size. Read-only items are only shown, unless a clean as
+/// administrator can take them, and categories with nothing ticked are left out. The scan groups (large files, duplicates, branches) have
 /// their own lists, so they are never part of it.
 pub fn chosen_by_category(
     items: &[Item],
@@ -130,9 +131,11 @@ pub fn chosen_by_category(
     CATEGORIES
         .into_iter()
         .map(|category| {
-            let chosen = items
-                .iter()
-                .filter(|i| i.category == category && !i.read_only && selected.contains(&i.path));
+            let chosen = items.iter().filter(|i| {
+                i.category == category
+                    && admin_clean::can_be_chosen(i)
+                    && selected.contains(&i.path)
+            });
             chosen.fold((category, 0, 0), |(c, n, size), i| {
                 (c, n + 1, size + i.size)
             })
