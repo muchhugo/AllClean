@@ -20,6 +20,7 @@ mod startup;
 pub mod tour;
 mod trashes;
 mod treemap;
+mod uninstaller;
 
 use gpui::{
     App, Context, Decorations, FontWeight, IntoElement, KeyBinding, Render, Role, SharedString,
@@ -28,7 +29,7 @@ use gpui::{
 
 use crate::app::{
     CATEGORIES, Page, Phase, Root, SettingsTab, category_icon, category_title, group_icon,
-    group_page, startup_title, trash_bins_title,
+    group_page, startup_title, trash_bins_title, uninstaller_title,
 };
 use crate::i18n::{self, tr};
 use crate::settings::ScanGroup;
@@ -76,6 +77,7 @@ impl Render for Root {
             Page::Duplicates => self.duplicates_page(&theme, cx).into_any_element(),
             Page::Trashes => self.trashes_page(&theme, cx).into_any_element(),
             Page::Startup => self.startup_page(&theme, cx).into_any_element(),
+            Page::Uninstaller => self.uninstaller_page(&theme, cx).into_any_element(),
             Page::Branches => self.branches_page(&theme, cx).into_any_element(),
             Page::Settings => self.settings_page(&theme, window, cx).into_any_element(),
         };
@@ -247,6 +249,15 @@ impl Root {
                 Page::Startup,
                 Icon::Power,
                 startup_title(),
+                0,
+                theme,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-uninstaller",
+                Page::Uninstaller,
+                Icon::Package,
+                uninstaller_title(),
                 0,
                 theme,
                 cx,

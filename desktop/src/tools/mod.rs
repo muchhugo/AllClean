@@ -13,3 +13,4 @@ pub mod places;
 pub mod receipt;
 pub mod startup;
 pub mod trashes;
+pub mod uninstaller;

@@ -14,7 +14,7 @@ use crate::fsutil;
 use crate::l10n::Lang;
 
 /// With fewer installed programs than this, the list could not be read and nothing is offered.
-const MIN_KNOWN: usize = 10;
+pub(crate) const MIN_KNOWN: usize = 10;
 /// Shortest name compared by "contains": shorter ones would match almost anything.
 const MIN_CONTAINED: usize = 4;
 /// Shortest folder name that is judged at all.
@@ -380,6 +380,16 @@ fn is_shared(name: &str, list: &[&str], prefixes: &[&str]) -> bool {
         || prefixes.iter().any(|p| lower.starts_with(p))
 }
 
+/// A folder of Windows itself or one that several programs share, never anyone's leftover.
+pub(crate) fn is_shared_windows(name: &str) -> bool {
+    is_shared(name, WINDOWS_SHARED, &["regid.", "windows"])
+}
+
+/// A folder of the Linux desktop or one that several programs share.
+pub(crate) fn is_shared_linux(name: &str) -> bool {
+    is_shared(name, LINUX_SHARED, LINUX_SHARED_PREFIXES)
+}
+
 /// Real folders right inside `dir` whose names match nothing installed.
 fn leftovers_in(
     dir: &Path,
@@ -411,7 +421,7 @@ pub fn windows_leftovers(
     if known.len() < MIN_KNOWN {
         return Vec::new();
     }
-    let shared = |name: &str| is_shared(name, WINDOWS_SHARED, &["regid.", "windows"]);
+    let shared = |name: &str| is_shared_windows(name);
     let mut found = leftovers_in(
         &home.join("AppData/Local"),
         Place::WindowsLocal,
@@ -435,7 +445,7 @@ pub fn linux_leftovers(home: &Path, known: &KnownApps) -> Vec<Leftover> {
     if known.len() < MIN_KNOWN {
         return Vec::new();
     }
-    let shared = |name: &str| is_shared(name, LINUX_SHARED, LINUX_SHARED_PREFIXES);
+    let shared = |name: &str| is_shared_linux(name);
     [
         (".config", Place::LinuxConfig),
         (".cache", Place::LinuxCache),
@@ -549,7 +559,7 @@ fn user_program_dirs(home: &Path, root: &Path) -> Vec<PathBuf> {
 
 /// The name of an AppImage without its version and machine: "LM-Studio-0.3.5-x64.AppImage"
 /// gives "LM-Studio".
-fn appimage_name(file_name: &str) -> Option<String> {
+pub(crate) fn appimage_name(file_name: &str) -> Option<String> {
     let lower = file_name.to_lowercase();
     let stem = file_name.get(..lower.strip_suffix(".appimage")?.len())?;
     let words: Vec<&str> = stem

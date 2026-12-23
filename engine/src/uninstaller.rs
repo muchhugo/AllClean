@@ -24,7 +24,7 @@ use matching::{AppIdentity, Candidate};
 use runner::CommandRunner;
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-mod matching;
+pub(crate) mod matching;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod runner;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

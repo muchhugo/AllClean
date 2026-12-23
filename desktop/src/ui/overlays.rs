@@ -6,6 +6,8 @@ use gpui::{
     SharedString, Window, deferred, div, prelude::*, px,
 };
 
+use allclean_engine::programs::{ProgramKind, ProgramScope};
+
 use crate::app::{Confirm, Root, category_title, file_manager, trash_name};
 use crate::i18n::{self, tr};
 use crate::theme::{Theme, radius, space, text_size};
@@ -128,6 +130,7 @@ impl Root {
             Confirm::EmptyTrashes => self.empty_trashes_question(),
             Confirm::Worktrees => self.worktrees_question(),
             Confirm::DeleteBranches => self.delete_branches_question(),
+            Confirm::Uninstall => self.uninstall_question()?,
             Confirm::TrayNotice => tray_notice(),
             Confirm::AllChosen => self.all_chosen_question(),
             confirm => self.clean_question(confirm),
@@ -309,6 +312,110 @@ impl Root {
             details,
             ..self.clean_question(Confirm::AllChosen)
         }
+    }
+
+    /// Before a program goes: who removes it, and whether the system will ask for a password.
+    fn uninstall_question(&self) -> Option<Question> {
+        let program = self.uninstaller.open.as_ref()?;
+        let name = program.name.clone();
+        let admin = program.scope == ProgramScope::System;
+        let question = match (program.kind, program.removal) {
+            (ProgramKind::AppImage, _) => {
+                let permanent = self.settings.cleanup_mode.is_permanent();
+                Question {
+                    title: tr(
+                        &format!("Desinstalar {name}?"),
+                        &format!("Uninstall {name}?"),
+                        &format!("¿Desinstalar {name}?"),
+                    ),
+                    message: if permanent {
+                        tr(
+                            "O arquivo do app e o atalho dele vão ser apagados para sempre. Isso não pode ser desfeito.",
+                            "The app's file and its launcher will be deleted forever. This can't be undone.",
+                            "El archivo de la app y su acceso directo se borrarán para siempre. Esto no se puede deshacer.",
+                        )
+                    } else {
+                        tr(
+                            "O arquivo do app e o atalho dele vão para a Lixeira.",
+                            &format!(
+                                "The app's file and its launcher will be moved to the {}.",
+                                trash_name()
+                            ),
+                            &format!(
+                                "El archivo de la app y su acceso directo irán a la {}.",
+                                trash_name()
+                            ),
+                        )
+                    },
+                    action: if permanent {
+                        tr(
+                            "Apagar para sempre",
+                            "Delete forever",
+                            "Borrar para siempre",
+                        )
+                    } else {
+                        tr(
+                            "Mover à Lixeira",
+                            &format!("Move to the {}", trash_name()),
+                            &format!("Mover a la {}", trash_name()),
+                        )
+                    },
+                    permanent,
+                    ..Question::default()
+                }
+            }
+            (ProgramKind::Windows, _) => Question {
+                title: tr(
+                    &format!("Desinstalar {name}?"),
+                    &format!("Uninstall {name}?"),
+                    &format!("¿Desinstalar {name}?"),
+                ),
+                message: tr(
+                    "O desinstalador do próprio app vai abrir. Siga os passos dele. Quando ele fechar, o AllClean procura o que sobrou.",
+                    "The app's own uninstaller will open. Follow its steps. When it closes, AllClean looks for what was left behind.",
+                    "Se abrirá el desinstalador de la propia app. Sigue sus pasos. Cuando se cierre, AllClean busca lo que quedó.",
+                ) + &if admin {
+                    tr(
+                        " O Windows pode pedir permissão de administrador.",
+                        " Windows may ask for administrator permission.",
+                        " Windows puede pedir permiso de administrador.",
+                    )
+                } else {
+                    String::new()
+                },
+                action: tr(
+                    "Abrir o desinstalador",
+                    "Open the uninstaller",
+                    "Abrir el desinstalador",
+                ),
+                permanent: false,
+                ..Question::default()
+            },
+            _ => Question {
+                title: tr(
+                    &format!("Desinstalar {name}?"),
+                    &format!("Uninstall {name}?"),
+                    &format!("¿Desinstalar {name}?"),
+                ),
+                message: tr(
+                    "O app vai ser removido do sistema. Depois o AllClean procura o que sobrou.",
+                    "The app will be removed from the system. Then AllClean looks for what was left behind.",
+                    "La app se quitará del sistema. Después AllClean busca lo que quedó.",
+                ) + &if admin {
+                    tr(
+                        " O sistema pode pedir sua senha.",
+                        " The system may ask for your password.",
+                        " El sistema puede pedir tu contraseña.",
+                    )
+                } else {
+                    String::new()
+                },
+                action: tr("Desinstalar", "Uninstall", "Desinstalar"),
+                permanent: false,
+                ..Question::default()
+            },
+        };
+        Some(question)
     }
 
     /// Emptying deletes for good, so the question says so plainly and wears the warning color.
