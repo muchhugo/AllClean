@@ -48,7 +48,7 @@ cargo run --bin allclean -- scan
 You need a Mac with Xcode 26 (or Swift 6.2) and Rust.
 
 ```bash
-./scripts/build-app.sh 0.1.1
+./scripts/build-app.sh 0.2.0
 open "build/$(uname -m)/AllClean.app"
 ```
 
@@ -66,10 +66,10 @@ cargo run --release
 To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run this from the repository root:
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.1 packaging\windows\allclean.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 packaging\windows\allclean.iss
 ```
 
-The installer ends up in `build\AllClean-0.1.1-windows-x64-setup.exe`.
+The installer ends up in `build\AllClean-0.2.0-windows-x64-setup.exe`.
 
 ### Linux
 
@@ -88,10 +88,10 @@ To build the packages, after `cargo build --release` in `desktop/`:
 ```bash
 # .deb
 cargo install cargo-deb --locked --version 3.8.0
-cd desktop && cargo deb --no-build --deb-version 0.1.1 -o ../build/AllClean-0.1.1-linux-amd64.deb && cd ..
+cd desktop && cargo deb --no-build --deb-version 0.2.0 -o ../build/AllClean-0.2.0-linux-amd64.deb && cd ..
 
 # AppImage (download appimagetool from github.com/AppImage/appimagetool)
-packaging/linux/build-appimage.sh 0.1.1 desktop/target/release/allclean build ./appimagetool-x86_64.AppImage
+packaging/linux/build-appimage.sh 0.2.0 desktop/target/release/allclean build ./appimagetool-x86_64.AppImage
 ```
 
 ## Before you open a pull request

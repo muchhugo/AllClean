@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds AllClean.app once per Mac chip and puts each in its own disk image (DMG)
 # with the usual "drag to Applications" window, in build/.
-# Usage: ./scripts/build-app.sh [version] [arches]   e.g. ./scripts/build-app.sh 0.1.1 "arm64 x86_64"
+# Usage: ./scripts/build-app.sh [version] [arches]   e.g. ./scripts/build-app.sh 0.2.0 "arm64 x86_64"
 # Making the DMG needs dmgbuild (pip install dmgbuild); without it only the .app is built.
 set -euo pipefail
 
