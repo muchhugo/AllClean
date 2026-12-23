@@ -2,12 +2,14 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::apps::InstalledApps;
 use crate::catalog::{self, Roots};
 use crate::fsutil;
 use crate::git;
 use crate::guard::Guard;
 use crate::model::{FailReason, Rule, TrashRequest, TrashResult, TrashTarget};
 use crate::options::Exclusions;
+use crate::privacy;
 use crate::receipts::{Bin, Recorder, SystemBin};
 use crate::sweep;
 use crate::volumes;
@@ -229,11 +231,25 @@ fn move_with(
     let roots = roots_for(request);
     let guard = guard_for(request, &roots);
     let swept = catalog::swept_places(&roots);
+    let running = InstalledApps::running_only(&request.running);
+    let remove = |p: &Path| {
+        if request.permanent {
+            delete_for_good(p)
+        } else {
+            to_trash(p)
+        }
+    };
     let mut result = TrashResult::default();
     let mut repos: BTreeSet<PathBuf> = BTreeSet::new();
     for item in &request.items {
         let path = Path::new(&item.path);
         if item.path.is_empty() {
+            continue;
+        }
+        // History, cookies and recent items: only the exact files of that group, and only
+        // while its browser is closed.
+        if item.privacy {
+            clean_privacy(&mut result, item, &roots.home, &guard, &running, &remove);
             continue;
         }
         // A folder cleaned from the inside, like the temporary folder: the folder stays,
@@ -286,12 +302,7 @@ fn move_with(
             refuse(&mut result, item, FailReason::KeptCopyGone);
             continue;
         }
-        let removed = if request.permanent {
-            delete_for_good(path)
-        } else {
-            to_trash(path)
-        };
-        match removed {
+        match remove(path) {
             Ok(()) => result.done.push(item.path.clone()),
             Err(_) if is_missing(path) => result.missing.push(item.path.clone()),
             Err(error) => {
@@ -313,6 +324,38 @@ fn move_with(
         result.receipt = recorder.finish();
     }
     result
+}
+
+/// Cleans the privacy item `item` (history, cookies, recent items) with `remove`, and files
+/// it under done, missing, refused or failed, with the reason when it stayed.
+fn clean_privacy(
+    result: &mut TrashResult,
+    item: &TrashTarget,
+    home: &Path,
+    guard: &Guard,
+    running: &InstalledApps,
+    remove: &dyn Fn(&Path) -> io::Result<()>,
+) {
+    // The first file the system refused tells why the item stayed.
+    let first_error = std::cell::Cell::new(None);
+    let remove = |p: &Path| {
+        remove(p).inspect_err(|error| {
+            if first_error.get().is_none() {
+                first_error.set(Some(failure_reason(error)));
+            }
+        })
+    };
+    let path = Path::new(&item.path);
+    match privacy::clean(path, home, privacy::Os::current(), guard, running, &remove) {
+        privacy::Outcome::Done => result.done.push(item.path.clone()),
+        privacy::Outcome::Missing => result.missing.push(item.path.clone()),
+        privacy::Outcome::Refused(reason) => refuse(result, item, reason),
+        privacy::Outcome::Failed => {
+            result.failed.push(item.path.clone());
+            let reason = first_error.get().unwrap_or(FailReason::Other);
+            result.reasons.insert(item.path.clone(), reason);
+        }
+    }
 }
 
 /// Leaves `item` where it is, saying why.

@@ -75,6 +75,11 @@ fn tint_pair(category: Category) -> Pair {
             light: 0xFF2D55,
             dark: 0xFF375F,
         },
+        // A quiet gray: this category is about what a browser remembers, not space.
+        Category::Privacy => Pair {
+            light: 0x8E8E93,
+            dark: 0x98989D,
+        },
     }
 }
 

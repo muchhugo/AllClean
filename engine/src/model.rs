@@ -13,6 +13,9 @@ pub enum Category {
     Orphans,
     Developer,
     OldFiles,
+    /// History, cookies and lists of recent items. Only scanned when the person turns it
+    /// on in Settings, and nothing in it is ever ticked on its own.
+    Privacy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -66,6 +69,9 @@ pub struct ScanRequest {
     pub home: Option<String>,
     /// Only for tests: a different temporary folder.
     pub temp_dir: Option<String>,
+    /// Also lists browser history, cookies and recent items ([`Category::Privacy`]).
+    /// Off unless the person turned it on in Settings.
+    pub privacy: bool,
 }
 
 impl Default for ScanRequest {
@@ -80,8 +86,33 @@ impl Default for ScanRequest {
             running: RunningApps::default(),
             home: None,
             temp_dir: None,
+            privacy: false,
         }
     }
+}
+
+/// What a privacy item holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrivacyKind {
+    History,
+    Cookies,
+    /// Pages a browser saved to show them faster.
+    Cache,
+    /// The lists of recently opened files the system keeps.
+    RecentItems,
+}
+
+/// For an item of [`Category::Privacy`]: what it is, whose it is and what the person loses.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyInfo {
+    pub kind: PrivacyKind,
+    /// The browser and its profile, like "Google Chrome (Ana)", or the system.
+    pub owner: String,
+    /// One sentence for the question before cleaning, like "You'll be signed out of every
+    /// site in Google Chrome (Ana)."
+    pub loss: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,6 +144,9 @@ pub struct Item {
     /// One line on what this is and what happens when it goes, for places worth a look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Only for items of [`Category::Privacy`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<PrivacyInfo>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -138,6 +172,9 @@ pub struct TrashTarget {
     /// For a duplicate: the copy that stays. The item goes only while that copy is still
     /// there, as another file of the same size.
     pub duplicate_of: Option<String>,
+    /// An item of [`Category::Privacy`]. The engine finds its files again, removes only
+    /// those, and refuses it while its browser is open.
+    pub privacy: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -157,6 +194,8 @@ pub struct TrashRequest {
     /// `/Volumes/Backup` or `D:\`. The engine checks each against its own list of mounted
     /// disks and ignores any that isn't one. Empty keeps cleaning to the usual places.
     pub volumes: Vec<String>,
+    /// Apps open right now. A privacy item whose browser is among them is refused.
+    pub running: RunningApps,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -688,7 +688,7 @@ impl Root {
     fn summary_line(&self) -> String {
         let when = self.last_scan.map(i18n::relative).unwrap_or_default();
         let scan = self.last_scan_mode.scan_name();
-        let count = self.items.len();
+        let count = self.cleanup_item_count();
         if count == 0 {
             return tr(
                 &format!("A última {scan} ({when}) não achou caches nem lixo para limpar."),

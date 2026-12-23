@@ -207,6 +207,7 @@ mod tests {
             app_icon: None,
             read_only,
             note: None,
+            privacy: None,
         }
     }
 

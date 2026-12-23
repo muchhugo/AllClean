@@ -319,7 +319,8 @@ impl Root {
                             .child(shown_path),
                     }),
             )
-            .child(if !item.read_only {
+            // A privacy item is only shown while its browser is open: its tag says so.
+            .child(if !item.read_only || item.category == Category::Privacy {
                 div()
                     .flex_none()
                     .text_size(px(text_size::CAPTION))

@@ -104,6 +104,7 @@ fn read_only_item(
         app_icon: None,
         read_only: true,
         note: Some(note.to_string()),
+        privacy: None,
     })
 }
 

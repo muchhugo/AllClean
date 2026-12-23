@@ -50,6 +50,8 @@ struct ScanOptions {
     var skipDirtyWorktrees: Bool
     var skipRunningApps: Bool
     var devRoots: [String]
+    /// Also lists history, cookies and recent items.
+    var privacy: Bool
 }
 
 @MainActor
@@ -98,6 +100,14 @@ final class SettingsStore: ObservableObject {
     @Published var scanMode: ScanMode { didSet { save() } }
     /// The review groups a custom scan adds to the quick one.
     @Published var customScanGroups: Set<ReviewGroup> { didSet { save() } }
+    /// Shows the Privacy category: history, cookies and recent items. Off unless turned on.
+    /// Turned off, what it listed leaves the lists at once.
+    @Published var showPrivacyCleanup: Bool {
+        didSet {
+            save()
+            if !showPrivacyCleanup { AppModel.shared.dropPrivacyItems() }
+        }
+    }
 
     /// The review groups the chosen mode runs after the quick part.
     var scanGroups: [ReviewGroup] { scanMode.groups(custom: customScanGroups) }
@@ -145,6 +155,7 @@ final class SettingsStore: ObservableObject {
         scanMode = ScanMode(rawValue: defaults.string(forKey: "scanMode") ?? "") ?? .full
         customScanGroups = defaults.stringArray(forKey: "customScanGroups")
             .map { Set($0.compactMap(ReviewGroup.init(rawValue:))) } ?? Set(ReviewGroup.allCases)
+        showPrivacyCleanup = defaults.object(forKey: "showPrivacyCleanup") as? Bool ?? false
         translateDefaultNotes()
     }
 
@@ -167,6 +178,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(onboardingDone, forKey: "onboardingDone")
         defaults.set(scanMode.rawValue, forKey: "scanMode")
         defaults.set(customScanGroups.map(\.rawValue).sorted(), forKey: "customScanGroups")
+        defaults.set(showPrivacyCleanup, forKey: "showPrivacyCleanup")
     }
 
     func snapshot() -> ScanOptions {
@@ -174,7 +186,8 @@ final class SettingsStore: ObservableObject {
                     skipRecentDays: skipRecentDays,
                     skipDirtyWorktrees: skipDirtyWorktrees,
                     skipRunningApps: skipRunningApps,
-                    devRoots: devRoots)
+                    devRoots: devRoots,
+                    privacy: showPrivacyCleanup)
     }
 
     func protect(path: String, note: String) {

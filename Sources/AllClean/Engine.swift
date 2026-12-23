@@ -26,6 +26,16 @@ enum Engine {
         var skipRunningApps: Bool
         var devRoots: [String]
         var running: Running
+        /// Also lists history, cookies and recent items. Off unless turned on in Settings.
+        var privacy: Bool
+    }
+
+    /// For a privacy item: what it is, whose it is and what cleaning it takes away.
+    struct PrivacyInfo: Codable {
+        /// "history", "cookies", "cache" or "recentItems".
+        var kind: String
+        var owner: String
+        var loss: String
     }
 
     struct Item: Codable {
@@ -44,6 +54,10 @@ enum Engine {
         var appIcon: String?
         /// Why a place is worth a look before it goes. Missing from older engines.
         var note: String?
+        /// Only shown, never moved. Missing from older engines.
+        var readOnly: Bool?
+        /// Only on privacy items. Missing from older engines.
+        var privacy: PrivacyInfo?
     }
 
     struct ScanResult: Codable {
@@ -78,6 +92,9 @@ enum Engine {
         /// For a duplicate: the copy that stays. The engine removes the duplicate only while
         /// that copy is still there, with the same size.
         var duplicateOf: String? = nil
+        /// A privacy item: the engine finds its files again, removes only those, and refuses
+        /// it while its browser is open.
+        var privacy: Bool = false
     }
 
     struct TrashRequest: Codable {
@@ -87,6 +104,8 @@ enum Engine {
         var permanent: Bool
         /// Roots of the other disks the person chose, so the engine may clean inside them.
         var volumes: [String]
+        /// Apps open now. A privacy item whose browser is among them stays.
+        var running: Running
     }
 
     struct TrashResult: Codable {
@@ -292,7 +311,8 @@ enum Engine {
             skipDirtyWorktrees: options.skipDirtyWorktrees,
             skipRunningApps: options.skipRunningApps,
             devRoots: options.devRoots,
-            running: running)
+            running: running,
+            privacy: options.privacy)
 
         let data = withExtendedLifetime(cancel) {
             withProgress(json(request), progress) { request, callback, context in
@@ -309,8 +329,10 @@ enum Engine {
     /// The engine refuses anything protected or outside the places it cleans.
     /// `permanent` has no default on purpose: every caller passes the person's setting.
     static func moveToTrash(_ targets: [TrashTarget], rules list: [ExclusionRule],
-                            permanent: Bool, volumes: [String] = []) -> TrashResult {
-        let request = TrashRequest(items: targets, rules: rules(list), permanent: permanent, volumes: volumes)
+                            permanent: Bool, volumes: [String] = [],
+                            running: Running = Running(bundleIds: [], names: [])) -> TrashResult {
+        let request = TrashRequest(items: targets, rules: rules(list), permanent: permanent, volumes: volumes,
+                                   running: running)
         let data = json(request).withCString { allclean_move_to_trash($0) }
         return decode(TrashResult.self, take(data))
             ?? TrashResult(done: [], failed: targets.map(\.path), refused: nil)
@@ -396,6 +418,8 @@ extension FoundItem {
                   preselect: item.preselect,
                   gitRepo: item.gitRepo.map { URL(fileURLWithPath: $0) },
                   appIcon: item.appIcon.flatMap { $0.hasSuffix(".app") ? $0 : nil },
-                  note: item.note)
+                  note: item.note,
+                  readOnly: item.readOnly ?? false,
+                  privacyLoss: item.privacy?.loss)
     }
 }

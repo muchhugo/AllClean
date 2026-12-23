@@ -11,6 +11,9 @@
 //! Items AllClean only shows, because removing them needs an administrator, never count:
 //! no clean can take them. Their size is kept apart, for a line of its own.
 //!
+//! The Privacy category (history, cookies, recent items) is about what browsers remember,
+//! not space, so it never counts here either.
+//!
 //! Still counted twice, as not worth the cost to find: copies that the file system cloned,
 //! which share their blocks on disk, and hard links to one file that sit in two different
 //! items (inside one item the engine counts a file once).
@@ -70,7 +73,10 @@ pub fn add_up(
     large: Option<&[LargeFile]>,
     duplicates: Option<(&[DuplicateGroup], u64)>,
 ) -> Freeable {
-    let (shown_only, cleanable): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|i| i.read_only);
+    let (shown_only, cleanable): (Vec<&Item>, Vec<&Item>) = items
+        .iter()
+        .filter(|i| i.category != Category::Privacy)
+        .partition(|i| i.read_only);
     let mut counted: HashSet<&str> = cleanable.iter().map(|i| i.path.as_str()).collect();
     let cleanup = cleanable_size(cleanable);
     let needs_admin = shown_only.iter().map(|i| i.size).sum();
@@ -168,7 +174,7 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use allclean_engine::{Category, DuplicateFile, FileKind, TagKind};
+    use allclean_engine::{DuplicateFile, FileKind, TagKind};
 
     fn item(path: &str, size: u64) -> Item {
         Item {
@@ -186,6 +192,7 @@ mod tests {
             app_icon: None,
             read_only: false,
             note: None,
+            privacy: None,
         }
     }
 
@@ -284,6 +291,22 @@ mod tests {
         assert_eq!(freeable.duplicates, 50);
         assert_eq!(freeable.review(), 1_050);
         assert_eq!(freeable.total(), 1_150);
+    }
+
+    #[test]
+    fn privacy_items_are_not_space_to_free() {
+        let cookies = Item {
+            category: Category::Privacy,
+            ..item("/home/a/.config/google-chrome/Default/Network/Cookies", 700)
+        };
+        // An open browser's item is only shown, but it needs no administrator either.
+        let open = Item {
+            read_only: true,
+            ..cookies.clone()
+        };
+        let f = add_up(&[item("/home/a/.cache/x", 100), cookies, open], None, None);
+        assert_eq!(f.cleanup, 100);
+        assert_eq!(f.needs_admin, 0);
     }
 
     #[test]

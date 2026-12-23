@@ -29,6 +29,7 @@ pub mod large_files;
 pub mod linux_tools;
 pub mod model;
 pub mod options;
+pub mod privacy;
 pub mod programs;
 pub mod receipts;
 pub mod review;

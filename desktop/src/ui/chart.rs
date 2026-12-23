@@ -211,7 +211,7 @@ impl Root {
         .absolute()
         .inset_0();
 
-        let count = self.items.len();
+        let count = self.cleanup_item_count();
         let (big, small, caption) = match hovered {
             Some(Slice::Category(category)) => {
                 let items = self.items_in(category).count();

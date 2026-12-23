@@ -81,7 +81,7 @@ struct ScanOrb: View {
 
     /// The categories on a circle around the orb. The arc's position decides which one is lit.
     private func orbit(sweep: Double, drift: Double) -> some View {
-        let categories = CleanCategory.allCases
+        let categories = CleanCategory.spaceCategories
         let radius = size * 0.5 + 58
         return ZStack {
             ForEach(Array(categories.enumerated()), id: \.element) { index, category in
@@ -116,6 +116,7 @@ extension CleanCategory {
         case .orphans: return .orange
         case .developer: return .teal
         case .oldFiles: return .pink
+        case .privacy: return .gray
         }
     }
 }

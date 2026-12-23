@@ -6,7 +6,7 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
 
     private var categories: [(CleanCategory, Int64)] {
-        CleanCategory.allCases.map { ($0, model.total(in: $0)) }.filter { $0.1 > 0 }
+        CleanCategory.spaceCategories.map { ($0, model.total(in: $0)) }.filter { $0.1 > 0 }
     }
 
     var body: some View {

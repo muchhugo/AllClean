@@ -143,6 +143,8 @@ Revise as pastas antes de remover sobras. A identificação não é exata, e ess
 
 Favoritos, senhas e histórico dos navegadores ficam. Worktrees com mudanças não salvas e `node_modules` usados nos últimos 60 dias também.
 
+**Privacidade** é uma categoria a mais, desligada até você ligar **Mostrar limpeza de privacidade** nos Ajustes. Ela lista, por perfil de navegador, o histórico e os cookies do Chrome, Edge, Brave, Vivaldi, Opera, Chromium e Arc (Mac), os cookies e o cache do Firefox, o histórico do Safari (no Mac, com Acesso Total ao Disco) e as listas de itens recentes do sistema. Nada nela vem marcado, os itens de um navegador aberto não podem ser escolhidos, e limpar os cookies tira você de todos os sites naquele navegador, o que a pergunta antes de limpar diz pelo nome. Senhas salvas, favoritos, extensões e preenchimento automático nunca saem. O Firefox guarda o histórico no mesmo arquivo dos favoritos, então só o próprio Firefox pode apagá-lo.
+
 ## Ferramentas
 
 | Ferramenta | macOS | Windows | Linux |
