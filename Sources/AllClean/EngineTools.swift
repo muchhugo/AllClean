@@ -224,8 +224,17 @@ extension Engine {
         var ahead: Int?
         var behind: Int?
         var canDelete: Bool
+        /// Merged with "Squash and merge" or a rebase: git calls it unmerged, but every
+        /// change in it is already in the default branch. Optional for older engines.
+        var squashMerged: Bool?
+        /// Squash merged and nobody is using it: it can go once the person confirms it.
+        var canDeleteIfConfirmed: Bool?
 
         var id: String { repo + "\n" + name }
+        var isSquashMerged: Bool { squashMerged ?? false }
+        /// Only a confirmed deletion takes it, because git can't check it by itself.
+        var needsConfirmation: Bool { !canDelete && (canDeleteIfConfirmed ?? false) }
+        var canBeChosen: Bool { canDelete || needsConfirmation }
     }
 
     struct LinkedWorktree: Codable, Hashable, Identifiable {
@@ -252,6 +261,8 @@ extension Engine {
     struct BranchTarget: Codable, Hashable {
         var repo: String
         var name: String
+        /// The person confirmed deleting this squash merged branch.
+        var squashConfirmed: Bool = false
     }
 
     struct DeleteBranchesRequest: Codable {

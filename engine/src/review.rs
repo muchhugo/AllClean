@@ -623,6 +623,8 @@ mod tests {
             ahead: None,
             behind: None,
             can_delete,
+            squash_merged: false,
+            can_delete_if_confirmed: false,
         };
         let worktree = |path: &str, age: Option<i64>, dirty: bool, prunable: bool| LinkedWorktree {
             repo: "/r".into(),
