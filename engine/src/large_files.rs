@@ -115,13 +115,14 @@ pub(crate) fn find_in(
     LargeFilesResult { items }
 }
 
-/// Every entry under `root` worth judging one by one. Links are not followed, and on
-/// another disk the walk stays on that disk.
+/// Every entry under `root` worth judging one by one. Links are not followed, and the walk
+/// stays on the disk it starts on: a network share or another disk mounted in the home
+/// folder is not read file by file.
 pub(crate) fn walk(root: &ScanRoot) -> impl Iterator<Item = DirEntry> + use<> {
     let is_volume = root.is_volume();
     WalkDir::new(&root.path)
         .follow_links(false)
-        .same_file_system(is_volume)
+        .same_file_system(true)
         .into_iter()
         .filter_entry(move |e| should_enter(e, is_volume))
         .flatten()

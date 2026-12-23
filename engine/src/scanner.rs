@@ -205,7 +205,7 @@ pub fn scan_cancellable(
         apps,
         home,
         temp,
-        now: SystemTime::now(),
+        now: fsutil::now(),
         claimed: HashSet::new(),
         items: Vec::new(),
         progress,
@@ -989,7 +989,10 @@ impl Scanner<'_, '_> {
                     if wt.is_main || wt.is_prunable || !fsutil::exists(&wt.path) {
                         continue;
                     }
-                    if self.req.skip_dirty_worktrees && git::has_uncommitted_changes(&wt.path) {
+                    // A locked worktree is one its owner asked git to keep: never offered.
+                    if wt.is_locked
+                        || (self.req.skip_dirty_worktrees && git::has_work_to_lose(&wt.path))
+                    {
                         self.claimed.insert(wt.path.clone());
                         continue;
                     }
@@ -1076,7 +1079,8 @@ impl Scanner<'_, '_> {
             if name.starts_with('.') {
                 continue;
             }
-            if installers.contains(&fsutil::extension(&child).as_str()) {
+            let extension = fsutil::extension(&child);
+            if installers.contains(&extension.as_str()) {
                 self.add(
                     &child,
                     name,
@@ -1084,7 +1088,7 @@ impl Scanner<'_, '_> {
                     Add {
                         custom_tag: Some(label),
                         min_days: 14,
-                        preselect: Some(true),
+                        preselect: Some(!catalog::installer_may_be_the_app(&extension)),
                         ..Add::default()
                     },
                 );
@@ -1121,4 +1125,47 @@ pub fn dedupe(mut list: Vec<Item>) -> Vec<Item> {
         kept.push(item);
     }
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_temp_folder_is_one_item_once_its_entries_are_old_enough() {
+        let base = std::env::temp_dir().join(format!("allclean-scan-temp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let temp = base.join("tmp");
+        std::fs::create_dir_all(temp.join("leftover")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(temp.join("leftover/a.bin"), vec![7u8; 2_000_000]).unwrap();
+        let request = ScanRequest {
+            home: Some(home.to_string_lossy().into_owned()),
+            temp_dir: Some(temp.to_string_lossy().into_owned()),
+            ..ScanRequest::default()
+        };
+        let find_temp = |result: &ScanResult| {
+            result
+                .items
+                .iter()
+                .find(|i| Path::new(&i.path) == temp)
+                .cloned()
+        };
+
+        assert!(
+            find_temp(&scan(&request, &mut |_| {})).is_none(),
+            "just arrived"
+        );
+        let two_days = Duration::from_secs(2 * 86_400);
+        let later = fsutil::clock::moved_ahead(two_days, || scan(&request, &mut |_| {}));
+        let _ = std::fs::remove_dir_all(&base);
+        let item = find_temp(&later).expect("temp folder");
+        assert_eq!(item.category, Category::System);
+        assert_eq!(item.tag, "Temporary");
+        assert_eq!(item.name, "Temporary files");
+        assert!(item.safe_cache && item.preselect);
+        assert!(item.size >= 2_000_000);
+        assert!(later.items.iter().all(|i| !i.path.ends_with("leftover")));
+    }
 }

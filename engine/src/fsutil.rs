@@ -2,6 +2,104 @@ use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// The time now. Tests can move it ahead, since the time a file arrived (its status change
+/// time on a Mac or Linux) can't be set back to make it look old.
+pub fn now() -> SystemTime {
+    SystemTime::now() + clock::ahead()
+}
+
+#[cfg(not(test))]
+mod clock {
+    pub fn ahead() -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod clock {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    thread_local! {
+        static AHEAD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    pub fn ahead() -> Duration {
+        AHEAD.with(Cell::get)
+    }
+
+    /// Runs `f` with [`super::now`] moved `by` ahead, on this thread only.
+    pub fn moved_ahead<T>(by: Duration, f: impl FnOnce() -> T) -> T {
+        let before = AHEAD.with(|a| a.replace(by));
+        let out = f();
+        AHEAD.with(|a| a.set(before));
+        out
+    }
+}
+
+/// The disk (device) a file is on, from its own metadata, links not followed. None where
+/// the system doesn't say (Windows, whose mounted folders are links the walks don't follow).
+pub fn device_of(path: &Path, meta: &Metadata) -> Option<u64> {
+    #[cfg(test)]
+    if let Some(device) = other_device::of(path) {
+        return Some(device);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = path;
+        Some(meta.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, meta);
+        None
+    }
+}
+
+/// A walk's entry is on the disk the walk started on. Something whose metadata can't be
+/// read is not, so it is left alone.
+pub fn on_device(entry: &walkdir::DirEntry, device: Option<u64>) -> bool {
+    entry
+        .metadata()
+        .is_ok_and(|meta| device_of(entry.path(), &meta) == device)
+}
+
+/// The disk `path` itself is on, as [`device_of`] says.
+pub fn device_of_path(path: &Path) -> Option<u64> {
+    fs::symlink_metadata(path)
+        .ok()
+        .and_then(|meta| device_of(path, &meta))
+}
+
+/// Tests can't mount a disk, so they can say a folder is one instead.
+#[cfg(test)]
+pub(crate) mod other_device {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    thread_local! {
+        static MOUNTED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn of(path: &Path) -> Option<u64> {
+        MOUNTED.with(|m| {
+            m.borrow()
+                .iter()
+                .any(|p| path.starts_with(p))
+                .then_some(u64::MAX)
+        })
+    }
+
+    /// Runs `f` with `folder` seen as another disk mounted there, on this thread only.
+    pub fn mounted_at<T>(folder: &Path, f: impl FnOnce() -> T) -> T {
+        MOUNTED.with(|m| m.borrow_mut().push(folder.to_path_buf()));
+        let out = f();
+        MOUNTED.with(|m| m.borrow_mut().retain(|p| p != folder));
+        out
+    }
+}
+
 pub fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
@@ -87,10 +185,13 @@ pub fn measure_until(target: &Path, stop: &dyn Fn() -> bool) -> (u64, Option<Sys
     }
     let mut total = 0u64;
     let mut newest = top.modified().ok();
+    // Another disk mounted inside is not part of the folder's size.
+    let device = device_of(target, &top);
     for (index, entry) in walkdir::WalkDir::new(target)
         .min_depth(1)
         .follow_links(false)
         .into_iter()
+        .filter_entry(|e| on_device(e, device))
         .flatten()
         .enumerate()
     {
@@ -165,6 +266,21 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_disk_mounted_inside_is_not_measured() {
+        let dir = std::env::temp_dir().join(format!("allclean-measure-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("mnt")).unwrap();
+        fs::write(dir.join("own.bin"), vec![1u8; 64 * 1024]).unwrap();
+        fs::write(dir.join("mnt/big.bin"), vec![1u8; 1024 * 1024]).unwrap();
+        let whole = measure(&dir).0;
+        let own = other_device::mounted_at(&dir.join("mnt"), || measure(&dir).0);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(whole >= 1024 * 1024);
+        assert!(own < 1024 * 1024, "{own}");
+    }
 
     #[test]
     fn real_path_keeps_missing_parts_and_plain_windows_form() {
